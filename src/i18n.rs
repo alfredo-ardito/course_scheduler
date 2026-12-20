@@ -6,7 +6,7 @@ use axum::{
     routing::get,
     Router,
 };
-use chrono::Weekday;
+use chrono::{NaiveDate, Weekday};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
@@ -14,6 +14,21 @@ use crate::{models::SessionType, AppState};
 
 pub const LANG_COOKIE_NAME: &str = "lang";
 const LANG_COOKIE_MAX_AGE_SECS: i64 = 365 * 86_400;
+
+/// Format a `NaiveDate` in Italian `dd-mm-yyyy` display format.
+pub fn format_date_it(date: NaiveDate) -> String {
+    date.format("%d-%m-%Y").to_string()
+}
+
+/// Convert an ISO `YYYY-MM-DD` string into `dd-mm-yyyy`, safely returning the original if unparseable.
+pub fn format_date_str_it(s: &str) -> String {
+    let trimmed = s.trim();
+    if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        format_date_it(d)
+    } else {
+        s.to_string()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -47,6 +62,12 @@ impl Lang {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct MonthOption {
+    pub num: u32,
+    pub name: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct I18n {
     pub lang: Lang,
 }
@@ -66,6 +87,10 @@ impl I18n {
 
     pub fn is_en(&self) -> bool {
         self.lang.is_en()
+    }
+
+    pub fn format_date_str(&self, s: &str) -> String {
+        format_date_str_it(s)
     }
 
     pub fn month_name(&self, month: u32) -> &'static str {
@@ -96,6 +121,15 @@ impl I18n {
             (Lang::En, 12) => "December",
             _ => "",
         }
+    }
+
+    pub fn month_options(&self) -> Vec<MonthOption> {
+        (1..=12)
+            .map(|num| MonthOption {
+                num,
+                name: self.month_name(num),
+            })
+            .collect()
     }
 
     pub fn weekday_short(&self, w: Weekday) -> &'static str {
@@ -204,6 +238,130 @@ impl I18n {
             ),
             Lang::En => format!(
                 "Subject '{subject_name}' has no qualified employees assigned; {remaining:.2}h left unplaced."
+            ),
+        }
+    }
+
+    pub fn swap_same_entry_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Seleziona due lezioni diverse da scambiare.".to_string(),
+            Lang::En => "Please select two different lessons to swap.".to_string(),
+        }
+    }
+
+    pub fn shift_same_entry_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Seleziona una lezione di destinazione diversa per lo slittamento.".to_string(),
+            Lang::En => "Please select a different target lesson to shift to.".to_string(),
+        }
+    }
+
+    pub fn shift_same_course_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Lo slittamento è consentito solo tra lezioni dello stesso corso.".to_string(),
+            Lang::En => "Shift is only supported between lessons belonging to the same course.".to_string(),
+        }
+    }
+
+    pub fn shift_block_days_range_err(&self) -> String {
+        match self.lang {
+            Lang::It => "I giorni di spostamento devono essere diversi da zero e compresi tra -365 e 365.".to_string(),
+            Lang::En => "shift_days must be non-zero and between -365 and 365.".to_string(),
+        }
+    }
+
+    pub fn shift_block_no_entries_err(&self, from_date: &str) -> String {
+        match self.lang {
+            Lang::It => format!("Nessuna lezione corrispondente trovata dal {from_date} in poi."),
+            Lang::En => format!("No matching lessons found on or after {from_date}."),
+        }
+    }
+
+    pub fn delete_range_filter_required_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Seleziona almeno un filtro (materia, data inizio, data fine o docente) prima di eliminare.".to_string(),
+            Lang::En => "Select at least one filter (subject, from date, to date, or employee) before deleting.".to_string(),
+        }
+    }
+
+    pub fn delete_range_dates_order_err(&self) -> String {
+        match self.lang {
+            Lang::It => "La data fine deve essere uguale o successiva alla data inizio.".to_string(),
+            Lang::En => "To date must be on or after from date.".to_string(),
+        }
+    }
+
+    pub fn delete_range_no_entries_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Nessuna lezione corrisponde ai filtri selezionati.".to_string(),
+            Lang::En => "No lessons match the selected filters.".to_string(),
+        }
+    }
+
+    pub fn swap_not_found_err(&self, id: i64) -> String {
+        match self.lang {
+            Lang::It => format!("Lezione {id} non trovata."),
+            Lang::En => format!("Schedule entry {id} not found."),
+        }
+    }
+
+    pub fn swap_holiday_err(&self, date: &str, holiday: &str) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Impossibile scambiare: il {date} è un giorno festivo ({holiday})."
+            ),
+            Lang::En => format!("Cannot swap: {date} is a holiday ({holiday})."),
+        }
+    }
+
+    pub fn swap_employee_conflict_err(
+        &self,
+        emp: &str,
+        date: &str,
+        course: &str,
+        room: &str,
+        window: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Conflitto docente: {emp} è già impegnato il {date} ({window}) nel corso '{course}' ({room})."
+            ),
+            Lang::En => format!(
+                "Employee conflict: {emp} is already scheduled on {date} ({window}) for '{course}' in {room}."
+            ),
+        }
+    }
+
+    pub fn swap_classroom_conflict_err(
+        &self,
+        room: &str,
+        date: &str,
+        course: &str,
+        window: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Conflitto aula: '{room}' è già occupata il {date} ({window}) dal corso '{course}'."
+            ),
+            Lang::En => format!(
+                "Classroom conflict: '{room}' is already booked on {date} ({window}) by '{course}'."
+            ),
+        }
+    }
+
+    pub fn swap_course_conflict_err(
+        &self,
+        course: &str,
+        date: &str,
+        subject: &str,
+        window: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Conflitto corso: '{course}' ha già la lezione '{subject}' il {date} ({window})."
+            ),
+            Lang::En => format!(
+                "Course conflict: '{course}' already has '{subject}' scheduled on {date} ({window})."
             ),
         }
     }
@@ -394,6 +552,10 @@ impl I18n {
             "cal.legend_inactive" => if it { "Giorno non attivo" } else { "Non-active day" },
             "cal.legend_tap" => if it { "Clicca un giorno per pianificare o visualizzare le lezioni" } else { "Tap any day to schedule or view lessons" },
             "cal.start_badge" => if it { "Inizio" } else { "Start" },
+            "cal.go" => if it { "Vai" } else { "Go" },
+            "cal.select_month_year" => if it { "Seleziona mese e anno" } else { "Select month and year" },
+            "cal.month_label" => if it { "Mese" } else { "Month" },
+            "cal.year_label" => if it { "Anno" } else { "Year" },
             "cal.section_subjects" => if it { "Materie del Corso" } else { "Course Subjects" },
             "cal.section_students" => if it { "Allievi Iscritti" } else { "Enrolled Students" },
             "cal.section_companies" => if it { "Aziende Ospitanti Stage" } else { "Stage Host Companies" },
@@ -627,6 +789,86 @@ impl I18n {
             "users.new_pw" => if it { "Nuova Password (min 8 caratteri)" } else { "New Password (min 8 chars)" },
             "users.update_pw" => if it { "Aggiorna Password" } else { "Update Password" },
             "users.pw_updated" => if it { "Password aggiornata con successo." } else { "Password updated successfully." },
+
+            // Swap Lessons
+            "swap.btn" => if it { "Scambia" } else { "Swap" },
+            "swap.with_another" => if it { "Scambia con un'altra lezione" } else { "Swap with another lesson" },
+            "swap.with_this" => if it { "Scambia con questa lezione" } else { "Swap with this lesson" },
+            "swap.swapping" => if it { "Scambio:" } else { "Swapping:" },
+            "swap.tap_target" => if it { "Seleziona un'altra lezione da scambiare (anche in un altro mese)" } else { "Tap another lesson to swap (even in another month)" },
+            "swap.confirm_title" => if it { "Conferma Scambio Lezioni" } else { "Confirm Lesson Swap" },
+            "swap.before" => if it { "Prima" } else { "Before" },
+            "swap.after" => if it { "Dopo" } else { "After" },
+            "swap.lesson_a" => if it { "Lezione A" } else { "Lesson A" },
+            "swap.lesson_b" => if it { "Lezione B" } else { "Lesson B" },
+            "swap.confirm_btn" => if it { "Conferma Scambio" } else { "Confirm Swap" },
+            "swap.swapping_btn" => if it { "Scambio in corso..." } else { "Swapping..." },
+            "swap.success" => if it { "Lezioni scambiate con successo." } else { "Lessons swapped successfully." },
+            "swap.same_entry" => if it { "Seleziona una lezione diversa per eseguire lo scambio." } else { "Select a different lesson to swap with." },
+
+            // Shift (Ripple Move)
+            "shift.btn" => if it { "Slitta" } else { "Shift" },
+            "shift.with_another" => if it { "Slitta (sposta a cascata)" } else { "Shift (ripple move)" },
+            "shift.to_here" => if it { "Slitta fino a qui" } else { "Shift to here" },
+            "shift.shifting" => if it { "Slittamento:" } else { "Shifting:" },
+            "shift.tap_target" => if it { "Tocca la lezione di destinazione per far slittare tutte le lezioni intermedie" } else { "Tap target lesson to shift all in between" },
+            "shift.confirm_title" => if it { "Conferma Slittamento Lezioni" } else { "Confirm Lesson Shift" },
+            "shift.confirm_btn" => if it { "Conferma Slittamento" } else { "Confirm Shift" },
+            "shift.shifting_btn" => if it { "Slittamento..." } else { "Shifting..." },
+            "shift.loading_preview" => if it { "Calcolo anteprima e controllo conflitti..." } else { "Calculating shift preview and checking conflicts..." },
+            "shift.summary_prefix" => if it { "Lezioni interessate dallo slittamento:" } else { "Lessons affected by shift:" },
+            "shift.success_prefix" => if it { "Slittate" } else { "Shifted" },
+            "shift.success_suffix" => if it { "lezioni con successo." } else { "lesson(s) successfully." },
+            "shift.source_tag" => if it { "Spostata" } else { "Moved" },
+
+            // Shift Block / Insert Gap
+            "shift_block.btn" => if it { "Sposta Blocco / Spazio" } else { "Shift Block / Gap" },
+            "shift_block.title" => if it { "Sposta Blocco / Inserisci Spazio" } else { "Shift Block / Insert Gap" },
+            "shift_block.desc" => if it { "Sposta in avanti (o indietro) le lezioni dalla data scelta di N giorni didattici attivi, saltando automaticamente weekend, giorni non attivi e festività." } else { "Push lessons forward (or pull earlier) from a given date by N active teaching days, automatically skipping weekends, non-active weekdays, and holidays." },
+            "shift_block.from_date" => if it { "Dalla data" } else { "From date" },
+            "shift_block.days_label" => if it { "Sposta di (giorni didattici attivi)" } else { "Shift by (active teaching days)" },
+            "shift_block.days_hint" => if it { "Positivo per spostare avanti e aprire uno spazio (es. 10), negativo per anticipare (es. -5)." } else { "Use a positive number to push forward and open a gap (e.g. 10), or negative to pull earlier (e.g. -5)." },
+            "shift_block.scope" => if it { "Ambito lezioni" } else { "Scope" },
+            "shift_block.scope_all" => if it { "Tutte le lezioni dalla data in poi" } else { "All lessons from date onward" },
+            "shift_block.scope_stage" => if it { "Solo STAGE" } else { "Only STAGE" },
+            "shift_block.preview_btn" => if it { "Anteprima" } else { "Preview" },
+            "shift_block.previewing" => if it { "Calcolo anteprima..." } else { "Calculating preview..." },
+            "shift_block.apply_btn" => if it { "Applica Spostamento" } else { "Apply Shift" },
+            "shift_block.applying" => if it { "Applicazione..." } else { "Applying..." },
+            "shift_block.affected" => if it { "Lezioni spostate" } else { "Affected lessons" },
+            "shift_block.old_range" => if it { "Intervallo attuale" } else { "Current range" },
+            "shift_block.new_range" => if it { "Nuovo intervallo" } else { "New range" },
+            "shift_block.gap_created" => if it { "Spazio creato" } else { "Gap created" },
+            "shift_block.no_gap" => if it { "Nessuno spazio aperto (anticipo)" } else { "No forward gap (pulled earlier)" },
+            "shift_block.success_prefix" => if it { "Spostate" } else { "Shifted" },
+            "shift_block.success_mid" => if it { "lezioni" } else { "lesson(s)" },
+            "shift_block.invalid_days" => if it { "Inserisci un numero di giorni diverso da zero (tra -365 e 365)." } else { "Enter a non-zero number of active days (between -365 and 365)." },
+            "shift_block.invalid_date" => if it { "Seleziona una data iniziale." } else { "Please select a start date." },
+
+            // Delete Range
+            "del_range.btn" => if it { "Elimina Intervallo" } else { "Delete Range" },
+            "del_range.title" => if it { "Elimina Intervallo di Lezioni" } else { "Delete Lesson Range" },
+            "del_range.desc" => if it { "Elimina in modo mirato un intervallo di date, l'intero blocco STAGE o una specifica materia/docente senza svuotare l'intero calendario." } else { "Targeted deletion of a date range, the entire STAGE block, or a specific subject/employee without clearing the entire calendar." },
+            "del_range.scope" => if it { "Ambito / Materia" } else { "Scope / Subject" },
+            "del_range.all_subjects" => if it { "Tutte le materie" } else { "All subjects" },
+            "del_range.only_stage" => if it { "Solo STAGE" } else { "Only STAGE" },
+            "del_range.from_date" => if it { "Dalla data (opzionale)" } else { "From date (optional)" },
+            "del_range.to_date" => if it { "Alla data (opzionale)" } else { "To date (optional)" },
+            "del_range.employee" => if it { "Docente / Personale (opzionale)" } else { "Employee (optional)" },
+            "del_range.all_employees" => if it { "Tutto il personale" } else { "All employees" },
+            "del_range.preview_btn" => if it { "Anteprima" } else { "Preview" },
+            "del_range.previewing" => if it { "Verifica in corso..." } else { "Checking..." },
+            "del_range.delete_btn" => if it { "Elimina Selezionate" } else { "Delete Selected" },
+            "del_range.deleting" => if it { "Eliminazione..." } else { "Deleting..." },
+            "del_range.preview_heading" => if it { "Lezioni che verranno eliminate permanentemente:" } else { "Lessons that will be permanently deleted:" },
+            "del_range.matched_label" => if it { "Lezioni trovate" } else { "Matched lessons" },
+            "del_range.hours_label" => if it { "Ore totali" } else { "Total hours" },
+            "del_range.range_label" => if it { "Intervallo date" } else { "Date range" },
+            "del_range.no_matches" => if it { "Nessuna lezione corrisponde ai filtri selezionati." } else { "No lessons match the selected filters." },
+            "del_range.filter_required" => if it { "Seleziona almeno un filtro (materia, data inizio, data fine o docente)." } else { "Please select at least one filter (subject, from date, to date, or employee)." },
+            "del_range.dates_order" => if it { "La data fine deve essere uguale o successiva alla data inizio." } else { "To date must be on or after from date." },
+            "del_range.success_prefix" => if it { "Eliminate" } else { "Deleted" },
+            "del_range.success_mid" => if it { "lezioni con successo" } else { "lesson(s) successfully" },
 
             _ => "",
         }

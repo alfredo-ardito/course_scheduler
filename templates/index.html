@@ -84,8 +84,8 @@
             <div>{{ tr.t("common.classroom") }}: <strong>{{ c.classroom_name }}</strong></div>
             <div>{{ tr.t("dash.classroom_stage") }}: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
             <div>{{ tr.t("dash.days") }}: <strong>{{ c.weekdays_label }}</strong></div>
-            <div>{{ tr.t("dash.start_date") }}: <strong>{{ c.start_date }}</strong></div>
-            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ c.projected_end_date }}</strong></div>
+            <div>{{ tr.t("dash.start_date") }}: <strong>{{ tr.format_date_str(c.start_date) }}</strong></div>
+            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ tr.format_date_str(c.projected_end_date) }}</strong></div>
           </div>
 
           <div>
@@ -171,8 +171,8 @@
             <div>{{ tr.t("common.classroom") }}: <strong>{{ c.classroom_name }}</strong></div>
             <div>{{ tr.t("dash.classroom_stage") }}: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
             <div>{{ tr.t("dash.days") }}: <strong>{{ c.weekdays_label }}</strong></div>
-            <div>{{ tr.t("dash.start_date") }}: <strong>{{ c.start_date }}</strong></div>
-            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ c.projected_end_date }}</strong></div>
+            <div>{{ tr.t("dash.start_date") }}: <strong>{{ tr.format_date_str(c.start_date) }}</strong></div>
+            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ tr.format_date_str(c.projected_end_date) }}</strong></div>
           </div>
 
           <div>

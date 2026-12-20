@@ -495,7 +495,7 @@ async fn users_page(
             username: u.username,
             full_name: u.full_name.unwrap_or_default(),
             role: u.role,
-            created_at_str: u.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+            created_at_str: u.created_at.format("%d-%m-%Y %H:%M UTC").to_string(),
         })
         .collect();
 

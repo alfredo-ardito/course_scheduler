@@ -9,7 +9,39 @@
               hx-swap="innerHTML">
         &larr; {{ tr.t("common.prev") }}
       </button>
-      <h2>{{ cal.month_label }}</h2>
+      <div class="month-picker-wrap">
+        <h2 style="margin:0;">
+          <button type="button"
+                  id="master-month-picker-btn"
+                  class="month-picker-trigger"
+                  popovertarget="master-month-year-popover"
+                  aria-label="{{ tr.t("cal.select_month_year") }}">
+            <span>{{ cal.month_label }}</span>
+            <span class="month-picker-caret" aria-hidden="true">&#9662;</span>
+          </button>
+        </h2>
+        <div id="master-month-year-popover" popover="auto" class="month-picker-popover">
+          <form class="month-picker-form"
+                hx-get="/calendar/partials/grid"
+                hx-include=".mc-filter"
+                hx-target="#master-calendar-container"
+                hx-swap="innerHTML">
+            <label class="sr-only" for="master-jump-month">{{ tr.t("cal.month_label") }}</label>
+            <select id="master-jump-month" name="jump_month" aria-label="{{ tr.t("cal.month_label") }}">
+              {% for m in tr.month_options() %}
+              <option value="{{ m.num }}" {% if m.num == cal.month %}selected{% endif %}>{{ m.name }}</option>
+              {% endfor %}
+            </select>
+            <label class="sr-only" for="master-jump-year">{{ tr.t("cal.year_label") }}</label>
+            <select id="master-jump-year" name="jump_year" aria-label="{{ tr.t("cal.year_label") }}">
+              {% for y in cal.year_options %}
+              <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("cal.go") }}</button>
+          </form>
+        </div>
+      </div>
       <button type="button"
               class="btn btn-secondary btn-sm"
               hx-get="/calendar/partials/grid?month={{ cal.next_ym }}"

@@ -273,6 +273,246 @@
     <button type="submit" form="bulk-schedule-form" id="submit-bulk-schedule" class="btn btn-primary">{{ tr.t("cal.fill_range") }}</button>
   </div>
 </dialog>
+
+<dialog id="swap-confirm-dialog" closedby="any" aria-labelledby="swap-confirm-title">
+  <div class="dialog-header">
+    <h1 id="swap-confirm-title">{{ tr.t("swap.confirm_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="swap-confirm-alert" class="alert" role="alert" aria-live="polite"></div>
+    <div class="swap-compare-grid">
+      <div class="swap-compare-card" id="swap-card-a">
+        <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;">{{ tr.t("swap.lesson_a") }}</div>
+        <div id="swap-a-title" style="font-weight:700;font-size:0.95rem;"></div>
+        <div id="swap-a-teacher" style="color:var(--text-muted);"></div>
+        <div class="swap-slot-row">
+          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">{{ tr.t("swap.before") }}</span>
+          <span id="swap-a-before"></span>
+        </div>
+        <div class="swap-slot-row swap-slot-after">
+          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--success);">{{ tr.t("swap.after") }}</span>
+          <strong id="swap-a-after"></strong>
+        </div>
+      </div>
+
+      <div class="swap-compare-card" id="swap-card-b">
+        <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;">{{ tr.t("swap.lesson_b") }}</div>
+        <div id="swap-b-title" style="font-weight:700;font-size:0.95rem;"></div>
+        <div id="swap-b-teacher" style="color:var(--text-muted);"></div>
+        <div class="swap-slot-row">
+          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">{{ tr.t("swap.before") }}</span>
+          <span id="swap-b-before"></span>
+        </div>
+        <div class="swap-slot-row swap-slot-after">
+          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--success);">{{ tr.t("swap.after") }}</span>
+          <strong id="swap-b-after"></strong>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-swap-confirm" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-swap-btn" class="btn btn-primary">{{ tr.t("swap.confirm_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="shift-confirm-dialog" class="shift-dialog" closedby="any" aria-labelledby="shift-confirm-title">
+  <div class="dialog-header">
+    <h2 id="shift-confirm-title">⇥ {{ tr.t("shift.confirm_title") }}</h2>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('shift-confirm-dialog').close()" aria-label="{{ tr.t("common.close") }}">✕</button>
+  </div>
+  <div class="dialog-body">
+    <div id="shift-confirm-alert" class="alert" role="alert" style="margin-bottom:0.75rem;"></div>
+    <p id="shift-preview-summary" style="margin:0 0 0.75rem;font-size:0.88rem;color:var(--text-muted);"></p>
+    <div class="shift-preview-scroll" id="shift-preview-wrap">
+      <table class="shift-preview-table">
+        <thead>
+          <tr>
+            <th>{{ tr.t("print.col_subject") }}</th>
+            <th>{{ tr.t("print.col_employee") }}</th>
+            <th>{{ tr.t("swap.before") }}</th>
+            <th>{{ tr.t("swap.after") }}</th>
+          </tr>
+        </thead>
+        <tbody id="shift-preview-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-shift-confirm" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-shift-btn" class="btn btn-primary" disabled>{{ tr.t("shift.confirm_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="shift-block-dialog" closedby="any" aria-labelledby="shift-block-title">
+  <div class="dialog-header">
+    <h1 id="shift-block-title">{{ tr.t("shift_block.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("shift_block.desc") }}</p>
+    <div id="shift-block-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="shift-block-form" class="form-grid" novalidate>
+      <div class="form-row">
+        <div class="field">
+          <label for="sb-from-date">{{ tr.t("shift_block.from_date") }} <span aria-hidden="true">*</span></label>
+          <input id="sb-from-date" name="from_date" type="date" value="{{ header.default_shift_from_date }}" required>
+        </div>
+        <div class="field">
+          <label for="sb-days">{{ tr.t("shift_block.days_label") }} <span aria-hidden="true">*</span></label>
+          <input id="sb-days" name="shift_days" type="number" min="-365" max="365" step="1" value="10" required>
+        </div>
+      </div>
+      <div style="font-size:0.78rem;color:var(--text-muted);margin-top:-0.45rem;">{{ tr.t("shift_block.days_hint") }}</div>
+
+      <div class="field">
+        <label for="sb-scope">{{ tr.t("shift_block.scope") }}</label>
+        <select id="sb-scope" name="scope">
+          <option value="ALL">{{ tr.t("shift_block.scope_all") }}</option>
+          <option value="STAGE">{{ tr.t("shift_block.scope_stage") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+
+    <div id="sb-preview-box" class="card" style="margin-top:0.95rem;padding:0.85rem 1rem;background:var(--surface-muted);display:none;">
+      <div style="display:grid;gap:0.35rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("shift_block.affected") }}:</strong> <span id="sb-prev-count"></span></div>
+        <div><strong>{{ tr.t("shift_block.old_range") }}:</strong> <span id="sb-prev-old"></span></div>
+        <div><strong>{{ tr.t("shift_block.new_range") }}:</strong> <span id="sb-prev-new" style="color:var(--primary);font-weight:700;"></span></div>
+        <div><strong>{{ tr.t("shift_block.gap_created") }}:</strong> <span id="sb-prev-gap" style="color:var(--success);font-weight:600;"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-shift-block" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-shift-block-btn" class="btn btn-secondary">{{ tr.t("shift_block.preview_btn") }}</button>
+    <button type="button" id="apply-shift-block-btn" class="btn btn-primary">{{ tr.t("shift_block.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="delete-range-dialog" closedby="any" aria-labelledby="delete-range-title">
+  <div class="dialog-header">
+    <h1 id="delete-range-title">{{ tr.t("del_range.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("del_range.desc") }}</p>
+    <div id="delete-range-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="delete-range-form" class="form-grid" novalidate>
+      <div class="field">
+        <label for="dr-scope">{{ tr.t("del_range.scope") }}</label>
+        <select id="dr-scope" name="scope">
+          <option value="ALL">{{ tr.t("del_range.all_subjects") }}</option>
+          <option value="STAGE">{{ tr.t("del_range.only_stage") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="dr-from-date">{{ tr.t("del_range.from_date") }}</label>
+          <input id="dr-from-date" name="from_date" type="date">
+        </div>
+        <div class="field">
+          <label for="dr-to-date">{{ tr.t("del_range.to_date") }}</label>
+          <input id="dr-to-date" name="to_date" type="date">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="dr-employee">{{ tr.t("del_range.employee") }}</label>
+        <select id="dr-employee" name="employee_id">
+          <option value="">{{ tr.t("del_range.all_employees") }}</option>
+          {% for emp in bulk_employees %}
+          <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+
+    <div id="dr-preview-box" class="alert alert-warning" style="margin-top:0.95rem;margin-bottom:0;display:none;">
+      <div style="font-weight:700;margin-bottom:0.4rem;">{{ tr.t("del_range.preview_heading") }}</div>
+      <div style="display:grid;gap:0.25rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("del_range.matched_label") }}:</strong> <span id="dr-prev-count"></span></div>
+        <div><strong>{{ tr.t("del_range.hours_label") }}:</strong> <span id="dr-prev-hours"></span></div>
+        <div><strong>{{ tr.t("del_range.range_label") }}:</strong> <span id="dr-prev-range"></span></div>
+      </div>
+      <ul id="dr-prev-subjects" style="margin:0.45rem 0 0 1.2rem;padding:0;font-size:0.83rem;"></ul>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-delete-range" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-delete-range-btn" class="btn btn-secondary">{{ tr.t("del_range.preview_btn") }}</button>
+    <button type="button" id="confirm-delete-range-btn" class="btn btn-danger" disabled>{{ tr.t("del_range.delete_btn") }}</button>
+  </div>
+</dialog>
+
+<div id="swap-floating-banner" class="swap-floating-banner" role="status" aria-live="polite" hidden>
+  <div id="swap-banner-text"></div>
+  <button type="button" id="cancel-swap-mode-btn" class="btn btn-secondary btn-sm">{{ tr.t("common.cancel") }}</button>
+</div>
+
+<div id="swap-i18n" hidden
+     data-btn="{{ tr.t("swap.btn") }}"
+     data-with-another="{{ tr.t("swap.with_another") }}"
+     data-with-this="{{ tr.t("swap.with_this") }}"
+     data-swapping="{{ tr.t("swap.swapping") }}"
+     data-tap-target="{{ tr.t("swap.tap_target") }}"
+     data-confirm-btn="{{ tr.t("swap.confirm_btn") }}"
+     data-swapping-btn="{{ tr.t("swap.swapping_btn") }}"
+     data-success="{{ tr.t("swap.success") }}"
+     data-same-entry="{{ tr.t("swap.same_entry") }}"
+     data-delete-btn="{{ tr.t("common.delete") }}"
+     data-close-label="{{ tr.t("common.close") }}"
+     data-shift-btn="{{ tr.t("shift.btn") }}"
+     data-shift-with-another="{{ tr.t("shift.with_another") }}"
+     data-shift-to-here="{{ tr.t("shift.to_here") }}"
+     data-shift-shifting="{{ tr.t("shift.shifting") }}"
+     data-shift-tap-target="{{ tr.t("shift.tap_target") }}"
+     data-shift-confirm-btn="{{ tr.t("shift.confirm_btn") }}"
+     data-shift-shifting-btn="{{ tr.t("shift.shifting_btn") }}"
+     data-shift-loading="{{ tr.t("shift.loading_preview") }}"
+     data-shift-summary-prefix="{{ tr.t("shift.summary_prefix") }}"
+     data-shift-success-prefix="{{ tr.t("shift.success_prefix") }}"
+     data-shift-success-suffix="{{ tr.t("shift.success_suffix") }}"
+     data-shift-source-tag="{{ tr.t("shift.source_tag") }}"
+     data-sb-scope-all="{{ tr.t("shift_block.scope_all") }}"
+     data-sb-scope-stage="{{ tr.t("shift_block.scope_stage") }}"
+     data-sb-preview-btn="{{ tr.t("shift_block.preview_btn") }}"
+     data-sb-previewing="{{ tr.t("shift_block.previewing") }}"
+     data-sb-apply-btn="{{ tr.t("shift_block.apply_btn") }}"
+     data-sb-applying="{{ tr.t("shift_block.applying") }}"
+     data-sb-gap-created="{{ tr.t("shift_block.gap_created") }}"
+     data-sb-no-gap="{{ tr.t("shift_block.no_gap") }}"
+     data-sb-success-prefix="{{ tr.t("shift_block.success_prefix") }}"
+     data-sb-success-mid="{{ tr.t("shift_block.success_mid") }}"
+     data-sb-invalid-days="{{ tr.t("shift_block.invalid_days") }}"
+     data-sb-invalid-date="{{ tr.t("shift_block.invalid_date") }}"
+     data-dr-all-subjects="{{ tr.t("del_range.all_subjects") }}"
+     data-dr-only-stage="{{ tr.t("del_range.only_stage") }}"
+     data-dr-preview-btn="{{ tr.t("del_range.preview_btn") }}"
+     data-dr-previewing="{{ tr.t("del_range.previewing") }}"
+     data-dr-delete-btn="{{ tr.t("del_range.delete_btn") }}"
+     data-dr-deleting="{{ tr.t("del_range.deleting") }}"
+     data-dr-no-matches="{{ tr.t("del_range.no_matches") }}"
+     data-dr-filter-required="{{ tr.t("del_range.filter_required") }}"
+     data-dr-dates-order="{{ tr.t("del_range.dates_order") }}"
+     data-dr-success-prefix="{{ tr.t("del_range.success_prefix") }}"
+     data-dr-success-mid="{{ tr.t("del_range.success_mid") }}"></div>
 {% endblock %}
 
 {% block scripts %}
@@ -330,16 +570,361 @@
     }
   }
 
-  // Delegate clicks on calendar day cells (works across HTMX month swaps)
-  document.getElementById('calendar-container').addEventListener('click', (e) => {
+  // --- Cross-Month Swap, Ripple Shift & Drag-and-Drop ---
+  const SWAP_STORAGE_KEY = 'cs_swap_source';
+  const SWAP_I18N = { ...document.getElementById('swap-i18n').dataset };
+
+  const swapBanner = document.getElementById('swap-floating-banner');
+  const swapBannerText = document.getElementById('swap-banner-text');
+  const swapConfirmDialog = document.getElementById('swap-confirm-dialog');
+  const confirmSwapBtn = document.getElementById('confirm-swap-btn');
+  const shiftConfirmDialog = document.getElementById('shift-confirm-dialog');
+  const confirmShiftBtn = document.getElementById('confirm-shift-btn');
+  const shiftPreviewSummary = document.getElementById('shift-preview-summary');
+  const shiftPreviewTbody = document.getElementById('shift-preview-tbody');
+  let pendingSwapPair = null;
+  let pendingShiftPair = null;
+
+  function getSwapSource() {
+    try {
+      const raw = sessionStorage.getItem(SWAP_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.id) return null;
+      parsed.mode = parsed.mode === 'shift' ? 'shift' : 'swap';
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function setSwapSource(src, mode = 'swap') {
+    if (src) {
+      const payload = {
+        ...src,
+        mode: mode === 'shift' ? 'shift' : 'swap',
+        courseId: COURSE_ID
+      };
+      sessionStorage.setItem(SWAP_STORAGE_KEY, JSON.stringify(payload));
+    } else {
+      sessionStorage.removeItem(SWAP_STORAGE_KEY);
+    }
+    syncSwapUI();
+  }
+
+  function chipToLessonInfo(chip) {
+    return {
+      id: parseInt(chip.dataset.entryId, 10),
+      employee: chip.dataset.employee || '',
+      subject: chip.dataset.subject || '',
+      classroom: chip.dataset.classroom || '',
+      date: chip.dataset.date || '',
+      time: chip.dataset.time || '',
+      color: chip.dataset.color || '#4f46e5'
+    };
+  }
+
+  function syncSwapUI() {
+    const src = getSwapSource();
+    if (src) {
+      const isShift = src.mode === 'shift';
+      swapBanner.hidden = false;
+      swapBannerText.innerHTML = '';
+      const strong = document.createElement('strong');
+      strong.textContent = isShift
+        ? `⇥ ${SWAP_I18N.shiftShifting} `
+        : `⇄ ${SWAP_I18N.swapping} `;
+      const details = document.createElement('span');
+      const fmtDate = formatDateIt(src.date);
+      details.textContent = isShift
+        ? `${src.employee} · ${fmtDate} ${src.time} — ${SWAP_I18N.shiftTapTarget}`
+        : `${src.employee} · ${fmtDate} ${src.time} — ${SWAP_I18N.tapTarget}`;
+      swapBannerText.appendChild(strong);
+      swapBannerText.appendChild(details);
+    } else {
+      swapBanner.hidden = true;
+      swapBannerText.textContent = '';
+    }
+
+    for (const chip of document.querySelectorAll('[data-entry-chip="1"]')) {
+      const cid = parseInt(chip.dataset.entryId, 10);
+      chip.classList.toggle('swap-source-active', Boolean(src && cid === src.id));
+      chip.classList.toggle('swap-target-ready', Boolean(src && cid !== src.id));
+    }
+  }
+
+  function openSwapConfirmModal(lessonA, lessonB) {
+    if (!lessonA || !lessonB || lessonA.id === lessonB.id) {
+      showCalendarActionBanner(SWAP_I18N.sameEntry, [], 'warning');
+      return;
+    }
+    pendingSwapPair = { a: lessonA, b: lessonB };
+    showAlert('swap-confirm-alert', '');
+
+    document.getElementById('swap-card-a').style.borderInlineStartColor = lessonA.color || '#4f46e5';
+    document.getElementById('swap-a-title').textContent = lessonA.subject;
+    document.getElementById('swap-a-teacher').textContent = lessonA.employee;
+    document.getElementById('swap-a-before').textContent = `${formatDateIt(lessonA.date)} · ${lessonA.time} · ${lessonA.classroom}`;
+    document.getElementById('swap-a-after').textContent = `${formatDateIt(lessonB.date)} · ${lessonB.time} · ${lessonB.classroom}`;
+
+    document.getElementById('swap-card-b').style.borderInlineStartColor = lessonB.color || '#4f46e5';
+    document.getElementById('swap-b-title').textContent = lessonB.subject;
+    document.getElementById('swap-b-teacher').textContent = lessonB.employee;
+    document.getElementById('swap-b-before').textContent = `${formatDateIt(lessonB.date)} · ${lessonB.time} · ${lessonB.classroom}`;
+    document.getElementById('swap-b-after').textContent = `${formatDateIt(lessonA.date)} · ${lessonA.time} · ${lessonA.classroom}`;
+
+    swapConfirmDialog.showModal();
+  }
+
+  function renderShiftAlertList(messages) {
+    const el = document.getElementById('shift-confirm-alert');
+    if (!el) return;
+    if (!messages || messages.length === 0) {
+      el.className = 'alert';
+      el.innerHTML = '';
+      return;
+    }
+    el.className = 'alert alert-error';
+    el.innerHTML = '';
+    if (messages.length === 1) {
+      el.textContent = messages[0];
+      return;
+    }
+    const ul = document.createElement('ul');
+    ul.style.margin = '0 0 0 1.15rem';
+    ul.style.padding = '0';
+    for (const msg of messages) {
+      const li = document.createElement('li');
+      li.textContent = msg;
+      ul.appendChild(li);
+    }
+    el.appendChild(ul);
+  }
+
+  async function openShiftConfirmModal(sourceLesson, targetLesson) {
+    if (!sourceLesson || !targetLesson || sourceLesson.id === targetLesson.id) {
+      showCalendarActionBanner(SWAP_I18N.sameEntry, [], 'warning');
+      return;
+    }
+    pendingShiftPair = { source: sourceLesson, target: targetLesson };
+    renderShiftAlertList([]);
+    shiftPreviewSummary.textContent = SWAP_I18N.shiftLoading;
+    shiftPreviewTbody.innerHTML = '';
+    confirmShiftBtn.disabled = true;
+    confirmShiftBtn.textContent = SWAP_I18N.shiftConfirmBtn;
+    shiftConfirmDialog.showModal();
+
+    try {
+      const res = await apiRequest('/api/schedule/shift', 'POST', {
+        source_entry_id: sourceLesson.id,
+        target_entry_id: targetLesson.id,
+        dry_run: true
+      });
+      shiftPreviewSummary.textContent = `${SWAP_I18N.shiftSummaryPrefix} ${res.moved_count} (${formatDateIt(sourceLesson.date)} ⇥ ${formatDateIt(targetLesson.date)})`;
+
+      for (const item of res.changes || []) {
+        const tr = document.createElement('tr');
+        if (item.is_source) tr.className = 'shift-row-source';
+
+        const tdSubj = document.createElement('td');
+        const dot = document.createElement('span');
+        dot.className = 'teacher-dot';
+        dot.style.background = item.employee_color || '#4f46e5';
+        dot.style.display = 'inline-block';
+        dot.style.marginInlineEnd = '0.4rem';
+        tdSubj.appendChild(dot);
+        tdSubj.appendChild(document.createTextNode(item.subject_name));
+        if (item.is_source) {
+          const tag = document.createElement('span');
+          tag.className = 'badge badge-primary';
+          tag.style.marginInlineStart = '0.4rem';
+          tag.style.fontSize = '0.7rem';
+          tag.textContent = SWAP_I18N.shiftSourceTag;
+          tdSubj.appendChild(tag);
+        }
+
+        const tdEmp = document.createElement('td');
+        tdEmp.textContent = item.employee_name;
+
+        const tdBefore = document.createElement('td');
+        tdBefore.className = 'shift-slot-cell';
+        tdBefore.textContent = `${formatDateIt(item.before_date)} · ${item.before_time}`;
+
+        const tdAfter = document.createElement('td');
+        tdAfter.className = 'shift-slot-cell shift-slot-after';
+        const roomSuffix = item.after_classroom !== item.before_classroom
+          ? ` · ${item.after_classroom}`
+          : '';
+        tdAfter.textContent = `→ ${formatDateIt(item.after_date)} · ${item.after_time}${roomSuffix}`;
+
+        tr.appendChild(tdSubj);
+        tr.appendChild(tdEmp);
+        tr.appendChild(tdBefore);
+        tr.appendChild(tdAfter);
+        shiftPreviewTbody.appendChild(tr);
+      }
+
+      if (!res.ok || (res.conflicts && res.conflicts.length > 0)) {
+        renderShiftAlertList(res.conflicts || []);
+        confirmShiftBtn.disabled = true;
+      } else {
+        renderShiftAlertList([]);
+        confirmShiftBtn.disabled = false;
+      }
+    } catch (err) {
+      shiftPreviewSummary.textContent = '';
+      renderShiftAlertList([err.message]);
+      confirmShiftBtn.disabled = true;
+    }
+  }
+
+  document.getElementById('cancel-swap-mode-btn')?.addEventListener('click', () => setSwapSource(null));
+  document.getElementById('cancel-swap-confirm')?.addEventListener('click', () => swapConfirmDialog.close());
+  document.getElementById('cancel-shift-confirm')?.addEventListener('click', () => shiftConfirmDialog.close());
+
+  confirmSwapBtn?.addEventListener('click', async () => {
+    if (!pendingSwapPair) return;
+    showAlert('swap-confirm-alert', '');
+    confirmSwapBtn.disabled = true;
+    confirmSwapBtn.textContent = SWAP_I18N.swappingBtn;
+    try {
+      await apiRequest('/api/schedule/swap', 'POST', {
+        entry_a_id: pendingSwapPair.a.id,
+        entry_b_id: pendingSwapPair.b.id
+      });
+      const summary = `${SWAP_I18N.success} (${formatDateIt(pendingSwapPair.a.date)} ⇄ ${formatDateIt(pendingSwapPair.b.date)})`;
+      pendingSwapPair = null;
+      setSwapSource(null);
+      swapConfirmDialog.close();
+      showCalendarActionBanner(summary, [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      showAlert('swap-confirm-alert', err.message, 'error');
+    } finally {
+      confirmSwapBtn.disabled = false;
+      confirmSwapBtn.textContent = SWAP_I18N.confirmBtn;
+    }
+  });
+
+  confirmShiftBtn?.addEventListener('click', async () => {
+    if (!pendingShiftPair) return;
+    renderShiftAlertList([]);
+    confirmShiftBtn.disabled = true;
+    confirmShiftBtn.textContent = SWAP_I18N.shiftShiftingBtn;
+    try {
+      const res = await apiRequest('/api/schedule/shift', 'POST', {
+        source_entry_id: pendingShiftPair.source.id,
+        target_entry_id: pendingShiftPair.target.id,
+        dry_run: false
+      });
+      const summary = `${SWAP_I18N.shiftSuccessPrefix} ${res.moved_count} ${SWAP_I18N.shiftSuccessSuffix} (${formatDateIt(pendingShiftPair.source.date)} ⇥ ${formatDateIt(pendingShiftPair.target.date)})`;
+      pendingShiftPair = null;
+      setSwapSource(null);
+      shiftConfirmDialog.close();
+      showCalendarActionBanner(summary, [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      renderShiftAlertList(String(err.message || '').split(' | ').filter(Boolean));
+      confirmShiftBtn.disabled = false;
+    } finally {
+      confirmShiftBtn.textContent = SWAP_I18N.shiftConfirmBtn;
+    }
+  });
+
+  // Delegate clicks & drag-and-drop on calendar container (survives HTMX month swaps)
+  const calContainer = document.getElementById('calendar-container');
+  let draggedLesson = null;
+
+  calContainer.addEventListener('click', (e) => {
+    const src = getSwapSource();
+    const chip = e.target.closest('[data-entry-chip="1"]');
+    if (src && chip) {
+      e.stopPropagation();
+      const target = chipToLessonInfo(chip);
+      if (target.id === src.id) {
+        showCalendarActionBanner(SWAP_I18N.sameEntry, [], 'warning');
+      } else if (src.mode === 'shift') {
+        openShiftConfirmModal(src, target);
+      } else {
+        openSwapConfirmModal(src, target);
+      }
+      return;
+    }
+
     const cell = e.target.closest('[data-day-cell="1"]');
     if (!cell) return;
     openDayModal(cell.dataset.date, cell.dataset.holiday || '', cell.dataset.active === 'true');
   });
 
+  document.body.addEventListener('htmx:afterSwap', (e) => {
+    if (e.target && e.target.id === 'calendar-container') {
+      syncSwapUI();
+    }
+  });
+
+  calContainer.addEventListener('dragstart', (e) => {
+    const chip = e.target.closest('[data-entry-chip="1"]');
+    if (!chip) return;
+    draggedLesson = chipToLessonInfo(chip);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(draggedLesson.id));
+    chip.classList.add('swap-source-active');
+  });
+
+  calContainer.addEventListener('dragover', (e) => {
+    if (!draggedLesson) return;
+    const chip = e.target.closest('[data-entry-chip="1"]');
+    const cell = e.target.closest('[data-day-cell="1"]');
+    if (chip && parseInt(chip.dataset.entryId, 10) !== draggedLesson.id) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      chip.classList.add('drag-over');
+    } else if (cell) {
+      const cellChips = cell.querySelectorAll('[data-entry-chip="1"]');
+      if (cellChips.length === 1 && parseInt(cellChips[0].dataset.entryId, 10) !== draggedLesson.id) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        cell.classList.add('drag-over');
+      }
+    }
+  });
+
+  calContainer.addEventListener('dragleave', (e) => {
+    e.target.closest('[data-entry-chip="1"]')?.classList.remove('drag-over');
+    e.target.closest('[data-day-cell="1"]')?.classList.remove('drag-over');
+  });
+
+  calContainer.addEventListener('drop', (e) => {
+    if (!draggedLesson) return;
+    const src = draggedLesson;
+    draggedLesson = null;
+    for (const el of calContainer.querySelectorAll('.drag-over')) el.classList.remove('drag-over');
+
+    let targetChip = e.target.closest('[data-entry-chip="1"]');
+    if (!targetChip) {
+      const cell = e.target.closest('[data-day-cell="1"]');
+      const cellChips = cell ? cell.querySelectorAll('[data-entry-chip="1"]') : [];
+      if (cellChips.length === 1) targetChip = cellChips[0];
+    }
+    if (!targetChip) return;
+    e.preventDefault();
+    const target = chipToLessonInfo(targetChip);
+    if (target.id !== src.id) {
+      openSwapConfirmModal(src, target);
+    }
+  });
+
+  calContainer.addEventListener('dragend', () => {
+    draggedLesson = null;
+    for (const el of calContainer.querySelectorAll('.drag-over')) el.classList.remove('drag-over');
+    syncSwapUI();
+  });
+
+  syncSwapUI();
+
   async function openDayModal(isoDate, holidayName, isActiveWeekday) {
     showAlert('day-modal-alert', '');
-    dayTitle.textContent = `Schedule for ${isoDate}`;
+    dayTitle.textContent = `Schedule for ${formatDateIt(isoDate)}`;
     schedDateInput.value = isoDate;
     schedStartInput.value = defaultStart;
     schedEndInput.value = defaultEnd;
@@ -412,14 +997,76 @@
         info.appendChild(title);
         info.appendChild(meta);
 
+        const activeSwapSrc = getSwapSource();
+        const entryInfo = {
+          id: entry.id,
+          employee: entry.employee_name,
+          subject: entry.subject_name,
+          classroom: entry.classroom_name,
+          date: isoDate,
+          time: `${entry.start_time.slice(0, 5)}–${entry.end_time.slice(0, 5)}`,
+          color: entry.employee_color || '#4f46e5'
+        };
+
+        const actions = document.createElement('div');
+        actions.style.display = 'flex';
+        actions.style.gap = '0.35rem';
+        actions.style.flexWrap = 'wrap';
+        actions.style.flexShrink = '0';
+
+        const isSwapTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'swap' && activeSwapSrc.id !== entry.id);
+        const isShiftTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'shift' && activeSwapSrc.id !== entry.id);
+
+        const swapBtn = document.createElement('button');
+        swapBtn.type = 'button';
+        swapBtn.className = isSwapTarget
+          ? 'btn btn-primary btn-sm'
+          : 'btn btn-secondary btn-sm';
+        swapBtn.textContent = isSwapTarget
+          ? `⇄ ${SWAP_I18N.withThis}`
+          : `⇄ ${SWAP_I18N.btn}`;
+        swapBtn.title = SWAP_I18N.withAnother;
+        swapBtn.addEventListener('click', () => {
+          const currentSrc = getSwapSource();
+          if (currentSrc && currentSrc.mode === 'swap' && currentSrc.id !== entryInfo.id) {
+            dayModal.close();
+            openSwapConfirmModal(currentSrc, entryInfo);
+          } else {
+            setSwapSource(entryInfo, 'swap');
+            dayModal.close();
+          }
+        });
+
+        const shiftBtn = document.createElement('button');
+        shiftBtn.type = 'button';
+        shiftBtn.className = isShiftTarget
+          ? 'btn btn-primary btn-sm'
+          : 'btn btn-secondary btn-sm';
+        shiftBtn.textContent = isShiftTarget
+          ? `⇥ ${SWAP_I18N.shiftToHere}`
+          : `⇥ ${SWAP_I18N.shiftBtn}`;
+        shiftBtn.title = SWAP_I18N.shiftWithAnother;
+        shiftBtn.addEventListener('click', () => {
+          const currentSrc = getSwapSource();
+          if (currentSrc && currentSrc.mode === 'shift' && currentSrc.id !== entryInfo.id) {
+            dayModal.close();
+            openShiftConfirmModal(currentSrc, entryInfo);
+          } else {
+            setSwapSource(entryInfo, 'shift');
+            dayModal.close();
+          }
+        });
+
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'btn btn-danger btn-sm';
-        delBtn.textContent = 'Delete';
+        delBtn.textContent = SWAP_I18N.deleteBtn;
         delBtn.addEventListener('click', async () => {
           showAlert('day-modal-alert', '');
           try {
             await apiRequest(`/api/schedule/${entry.id}`, 'DELETE');
+            const curSrc = getSwapSource();
+            if (curSrc && curSrc.id === entry.id) setSwapSource(null);
             if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
             await Promise.all([
               refreshModalSubjectsDropdown(),
@@ -431,8 +1078,11 @@
           }
         });
 
+        actions.appendChild(swapBtn);
+        actions.appendChild(shiftBtn);
+        actions.appendChild(delBtn);
         row.appendChild(info);
-        row.appendChild(delBtn);
+        row.appendChild(actions);
         list.appendChild(row);
       }
 
@@ -746,6 +1396,9 @@
       const cap = document.getElementById('host-companies-table-caption');
       if (cap) hcToggle.querySelector('span').textContent = cap.textContent;
     }
+    if (e.detail.target && e.detail.target.id === 'calendar-container') {
+      syncSwapUI();
+    }
     if (e.detail.target && e.detail.target.id === 'course-header-container') {
       const btn = document.getElementById('open-edit-course');
       if (btn) {
@@ -975,15 +1628,31 @@
     }
   });
 
+  function dismissCalendarActionBanner() {
+    const el = document.getElementById('calendar-action-alert');
+    if (!el) return;
+    el.innerHTML = '';
+    el.className = 'alert';
+  }
+
   function showCalendarActionBanner(summaryText, warnings, type = 'success') {
     const el = document.getElementById('calendar-action-alert');
     if (!el) return;
-    el.className = `alert alert-${type}`;
+    if (!summaryText) {
+      dismissCalendarActionBanner();
+      return;
+    }
+    el.className = `alert alert-${type} alert-dismissible`;
     el.innerHTML = '';
+
+    const body = document.createElement('div');
+    body.className = 'alert-body';
+
     const p = document.createElement('div');
     p.style.fontWeight = '600';
     p.textContent = summaryText;
-    el.appendChild(p);
+    body.appendChild(p);
+
     if (warnings && warnings.length > 0) {
       const ul = document.createElement('ul');
       ul.style.margin = '0.4rem 0 0 1.2rem';
@@ -994,14 +1663,38 @@
         li.textContent = w;
         ul.appendChild(li);
       }
-      el.appendChild(ul);
+      body.appendChild(ul);
     }
+
+    const closeLabel = SWAP_I18N.closeLabel || 'Close';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', closeLabel);
+    closeBtn.title = closeLabel;
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', dismissCalendarActionBanner);
+
+    el.appendChild(body);
+    el.appendChild(closeBtn);
   }
 
   document.getElementById('course-header-container').addEventListener('click', async (e) => {
     const bulkBtn = e.target.closest('#open-bulk-schedule-btn');
     if (bulkBtn) {
       await openBulkScheduleModal();
+      return;
+    }
+
+    const shiftBlockBtn = e.target.closest('#open-shift-block-btn');
+    if (shiftBlockBtn && !shiftBlockBtn.disabled) {
+      await openShiftBlockModal(shiftBlockBtn);
+      return;
+    }
+
+    const delRangeBtn = e.target.closest('#open-delete-range-btn');
+    if (delRangeBtn && !delRangeBtn.disabled) {
+      await openDeleteRangeModal();
       return;
     }
 
@@ -1080,6 +1773,346 @@
       showAlert('clear-cal-alert', err.message, 'error');
     } finally {
       confirmClearBtn.disabled = false;
+    }
+  });
+
+  // --- Shift Block / Insert Gap Modal ---
+  const shiftBlockDialog = document.getElementById('shift-block-dialog');
+  const sbFromDateInput = document.getElementById('sb-from-date');
+  const sbDaysInput = document.getElementById('sb-days');
+  const sbScopeSelect = document.getElementById('sb-scope');
+  const sbPreviewBox = document.getElementById('sb-preview-box');
+  const sbPrevCount = document.getElementById('sb-prev-count');
+  const sbPrevOld = document.getElementById('sb-prev-old');
+  const sbPrevNew = document.getElementById('sb-prev-new');
+  const sbPrevGap = document.getElementById('sb-prev-gap');
+  const previewShiftBlockBtn = document.getElementById('preview-shift-block-btn');
+  const applyShiftBlockBtn = document.getElementById('apply-shift-block-btn');
+
+  document.getElementById('cancel-shift-block')?.addEventListener('click', () => shiftBlockDialog.close());
+
+  function renderShiftBlockAlert(messages) {
+    const el = document.getElementById('shift-block-alert');
+    if (!el) return;
+    if (!messages || messages.length === 0) {
+      el.className = 'alert';
+      el.innerHTML = '';
+      return;
+    }
+    el.className = 'alert alert-error';
+    el.innerHTML = '';
+    if (messages.length === 1) {
+      el.textContent = messages[0];
+      return;
+    }
+    const ul = document.createElement('ul');
+    ul.style.margin = '0 0 0 1.15rem';
+    ul.style.padding = '0';
+    for (const msg of messages) {
+      const li = document.createElement('li');
+      li.textContent = msg;
+      ul.appendChild(li);
+    }
+    el.appendChild(ul);
+  }
+
+  function resetShiftBlockPreview() {
+    sbPreviewBox.style.display = 'none';
+    renderShiftBlockAlert([]);
+    applyShiftBlockBtn.disabled = false;
+  }
+
+  sbFromDateInput?.addEventListener('input', resetShiftBlockPreview);
+  sbDaysInput?.addEventListener('input', resetShiftBlockPreview);
+  sbScopeSelect?.addEventListener('change', resetShiftBlockPreview);
+
+  async function refreshShiftBlockScopeOptions(preferStage) {
+    const prev = sbScopeSelect.value;
+    try {
+      const items = await apiRequest(`/api/courses/${COURSE_ID}/subjects`, 'GET');
+      sbScopeSelect.innerHTML = '';
+
+      const optAll = document.createElement('option');
+      optAll.value = 'ALL';
+      optAll.textContent = SWAP_I18N.sbScopeAll || 'All lessons from date onward';
+      sbScopeSelect.appendChild(optAll);
+
+      const optStage = document.createElement('option');
+      optStage.value = 'STAGE';
+      optStage.textContent = SWAP_I18N.sbScopeStage || 'Only STAGE';
+      sbScopeSelect.appendChild(optStage);
+
+      for (const s of items || []) {
+        const opt = document.createElement('option');
+        opt.value = String(s.subject_id);
+        opt.textContent = `${s.subject_name} [${s.category}]`;
+        sbScopeSelect.appendChild(opt);
+      }
+      if (preferStage) {
+        sbScopeSelect.value = 'STAGE';
+      } else if (prev && [...sbScopeSelect.options].some((o) => o.value === prev)) {
+        sbScopeSelect.value = prev;
+      }
+    } catch (_) {
+      if (preferStage) sbScopeSelect.value = 'STAGE';
+    }
+  }
+
+  async function openShiftBlockModal(triggerBtn) {
+    resetShiftBlockPreview();
+    const defDate = triggerBtn?.dataset?.defaultFromDate || defaultStartDate || '';
+    const hasStage = triggerBtn?.dataset?.hasStage === 'true';
+    sbFromDateInput.value = defDate;
+    sbDaysInput.value = '10';
+    shiftBlockDialog.showModal();
+    await refreshShiftBlockScopeOptions(hasStage);
+  }
+
+  function buildShiftBlockPayload(dryRun) {
+    const fromDate = (sbFromDateInput.value || '').trim();
+    const shiftDays = parseInt(sbDaysInput.value, 10);
+    if (!fromDate) {
+      renderShiftBlockAlert([SWAP_I18N.sbInvalidDate || 'Please select a start date.']);
+      return null;
+    }
+    if (!Number.isInteger(shiftDays) || shiftDays === 0 || shiftDays < -365 || shiftDays > 365) {
+      renderShiftBlockAlert([SWAP_I18N.sbInvalidDays || 'Enter a non-zero number of active days (-365..365).']);
+      return null;
+    }
+    const scope = sbScopeSelect.value;
+    let subjectId = null;
+    let onlyStage = false;
+    if (scope === 'STAGE') {
+      onlyStage = true;
+    } else if (scope && scope !== 'ALL') {
+      subjectId = parseInt(scope, 10);
+    }
+    return {
+      from_date: fromDate,
+      shift_days: shiftDays,
+      subject_id: subjectId,
+      only_stage: onlyStage,
+      dry_run: dryRun
+    };
+  }
+
+  previewShiftBlockBtn?.addEventListener('click', async () => {
+    renderShiftBlockAlert([]);
+    const payload = buildShiftBlockPayload(true);
+    if (!payload) return;
+
+    previewShiftBlockBtn.disabled = true;
+    previewShiftBlockBtn.textContent = SWAP_I18N.sbPreviewing || 'Calculating...';
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/shift-block`, 'POST', payload);
+      sbPrevCount.textContent = String(res.affected_count);
+      sbPrevOld.textContent = res.old_start && res.old_end ? `${formatDateIt(res.old_start)} → ${formatDateIt(res.old_end)}` : '—';
+      sbPrevNew.textContent = res.new_start && res.new_end ? `${formatDateIt(res.new_start)} → ${formatDateIt(res.new_end)}` : '—';
+      sbPrevGap.textContent = res.gap_start && res.gap_end
+        ? `${formatDateIt(res.gap_start)} → ${formatDateIt(res.gap_end)}`
+        : (SWAP_I18N.sbNoGap || 'No forward gap');
+      sbPreviewBox.style.display = 'block';
+
+      if (!res.ok || (res.conflicts && res.conflicts.length > 0)) {
+        renderShiftBlockAlert(res.conflicts || []);
+        applyShiftBlockBtn.disabled = true;
+      } else {
+        applyShiftBlockBtn.disabled = false;
+      }
+    } catch (err) {
+      sbPreviewBox.style.display = 'none';
+      renderShiftBlockAlert(String(err.message || '').split(' | ').filter(Boolean));
+    } finally {
+      previewShiftBlockBtn.disabled = false;
+      previewShiftBlockBtn.textContent = SWAP_I18N.sbPreviewBtn || 'Preview';
+    }
+  });
+
+  applyShiftBlockBtn?.addEventListener('click', async () => {
+    renderShiftBlockAlert([]);
+    const payload = buildShiftBlockPayload(false);
+    if (!payload) return;
+
+    applyShiftBlockBtn.disabled = true;
+    applyShiftBlockBtn.textContent = SWAP_I18N.sbApplying || 'Applying...';
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/shift-block`, 'POST', payload);
+      shiftBlockDialog.close();
+      const rangePart = res.new_start && res.new_end ? ` (${formatDateIt(res.new_start)} → ${formatDateIt(res.new_end)})` : '';
+      const gapPart = res.gap_start && res.gap_end
+        ? ` · ${SWAP_I18N.sbGapCreated || 'Gap created'}: ${formatDateIt(res.gap_start)} → ${formatDateIt(res.gap_end)}`
+        : '';
+      const summary = `${SWAP_I18N.sbSuccessPrefix || 'Shifted'} ${res.moved_count} ${SWAP_I18N.sbSuccessMid || 'lesson(s)'}${rangePart}${gapPart}`;
+      showCalendarActionBanner(summary, [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      renderShiftBlockAlert(String(err.message || '').split(' | ').filter(Boolean));
+      applyShiftBlockBtn.disabled = false;
+    } finally {
+      applyShiftBlockBtn.textContent = SWAP_I18N.sbApplyBtn || 'Apply Shift';
+    }
+  });
+
+  // --- Delete Range Modal ---
+  const deleteRangeDialog = document.getElementById('delete-range-dialog');
+  const drScopeSelect = document.getElementById('dr-scope');
+  const drFromDateInput = document.getElementById('dr-from-date');
+  const drToDateInput = document.getElementById('dr-to-date');
+  const drEmployeeSelect = document.getElementById('dr-employee');
+  const drPreviewBox = document.getElementById('dr-preview-box');
+  const drPrevCount = document.getElementById('dr-prev-count');
+  const drPrevHours = document.getElementById('dr-prev-hours');
+  const drPrevRange = document.getElementById('dr-prev-range');
+  const drPrevSubjects = document.getElementById('dr-prev-subjects');
+  const previewDeleteRangeBtn = document.getElementById('preview-delete-range-btn');
+  const confirmDeleteRangeBtn = document.getElementById('confirm-delete-range-btn');
+
+  document.getElementById('cancel-delete-range')?.addEventListener('click', () => deleteRangeDialog.close());
+
+  function resetDeleteRangePreview() {
+    drPreviewBox.style.display = 'none';
+    drPrevSubjects.innerHTML = '';
+    showAlert('delete-range-alert', '');
+    confirmDeleteRangeBtn.disabled = true;
+  }
+
+  drScopeSelect?.addEventListener('change', resetDeleteRangePreview);
+  drFromDateInput?.addEventListener('input', resetDeleteRangePreview);
+  drToDateInput?.addEventListener('input', resetDeleteRangePreview);
+  drEmployeeSelect?.addEventListener('change', resetDeleteRangePreview);
+
+  async function refreshDeleteRangeScopeOptions() {
+    try {
+      const items = await apiRequest(`/api/courses/${COURSE_ID}/subjects`, 'GET');
+      drScopeSelect.innerHTML = '';
+
+      const optAll = document.createElement('option');
+      optAll.value = 'ALL';
+      optAll.textContent = SWAP_I18N.drAllSubjects || 'All subjects';
+      drScopeSelect.appendChild(optAll);
+
+      const optStage = document.createElement('option');
+      optStage.value = 'STAGE';
+      optStage.textContent = SWAP_I18N.drOnlyStage || 'Only STAGE';
+      drScopeSelect.appendChild(optStage);
+
+      for (const s of items || []) {
+        const opt = document.createElement('option');
+        opt.value = String(s.subject_id);
+        opt.textContent = `${s.subject_name} [${s.category}]`;
+        drScopeSelect.appendChild(opt);
+      }
+    } catch (_) {
+      // Keep SSR options on transient error
+    }
+  }
+
+  async function openDeleteRangeModal() {
+    resetDeleteRangePreview();
+    drFromDateInput.value = '';
+    drToDateInput.value = '';
+    drEmployeeSelect.value = '';
+    drScopeSelect.value = 'ALL';
+    deleteRangeDialog.showModal();
+    await refreshDeleteRangeScopeOptions();
+  }
+
+  function buildDeleteRangePayload(dryRun) {
+    const scope = drScopeSelect.value;
+    const fromDate = (drFromDateInput.value || '').trim() || null;
+    const toDate = (drToDateInput.value || '').trim() || null;
+    const empRaw = (drEmployeeSelect.value || '').trim();
+    const employeeId = empRaw ? parseInt(empRaw, 10) : null;
+
+    let subjectId = null;
+    let onlyStage = false;
+    if (scope === 'STAGE') {
+      onlyStage = true;
+    } else if (scope && scope !== 'ALL') {
+      subjectId = parseInt(scope, 10);
+    }
+
+    if (!fromDate && !toDate && !subjectId && !onlyStage && !employeeId) {
+      showAlert('delete-range-alert', SWAP_I18N.drFilterRequired || 'Please select at least one filter.', 'error');
+      return null;
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      showAlert('delete-range-alert', SWAP_I18N.drDatesOrder || 'To date must be on or after from date.', 'error');
+      return null;
+    }
+
+    return {
+      from_date: fromDate,
+      to_date: toDate,
+      subject_id: subjectId,
+      only_stage: onlyStage,
+      employee_id: employeeId,
+      dry_run: dryRun
+    };
+  }
+
+  previewDeleteRangeBtn?.addEventListener('click', async () => {
+    showAlert('delete-range-alert', '');
+    const payload = buildDeleteRangePayload(true);
+    if (!payload) return;
+
+    previewDeleteRangeBtn.disabled = true;
+    previewDeleteRangeBtn.textContent = SWAP_I18N.drPreviewing || 'Checking...';
+    confirmDeleteRangeBtn.disabled = true;
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/delete-range`, 'POST', payload);
+      if (res.matched_count === 0) {
+        drPreviewBox.style.display = 'none';
+        showAlert('delete-range-alert', SWAP_I18N.drNoMatches || 'No lessons match the selected filters.', 'warning');
+        confirmDeleteRangeBtn.disabled = true;
+        return;
+      }
+
+      drPrevCount.textContent = String(res.matched_count);
+      drPrevHours.textContent = `${res.total_hours}h`;
+      drPrevRange.textContent = res.first_date && res.last_date
+        ? (res.first_date === res.last_date ? formatDateIt(res.first_date) : `${formatDateIt(res.first_date)} → ${formatDateIt(res.last_date)}`)
+        : '—';
+
+      drPrevSubjects.innerHTML = '';
+      for (const s of res.subjects_summary || []) {
+        const li = document.createElement('li');
+        li.textContent = `${s.subject_name}: ${s.count} (${s.hours}h)`;
+        drPrevSubjects.appendChild(li);
+      }
+
+      drPreviewBox.style.display = 'block';
+      confirmDeleteRangeBtn.disabled = false;
+    } catch (err) {
+      drPreviewBox.style.display = 'none';
+      showAlert('delete-range-alert', err.message, 'error');
+    } finally {
+      previewDeleteRangeBtn.disabled = false;
+      previewDeleteRangeBtn.textContent = SWAP_I18N.drPreviewBtn || 'Preview';
+    }
+  });
+
+  confirmDeleteRangeBtn?.addEventListener('click', async () => {
+    showAlert('delete-range-alert', '');
+    const payload = buildDeleteRangePayload(false);
+    if (!payload) return;
+
+    confirmDeleteRangeBtn.disabled = true;
+    confirmDeleteRangeBtn.textContent = SWAP_I18N.drDeleting || 'Deleting...';
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/delete-range`, 'POST', payload);
+      deleteRangeDialog.close();
+      const rangePart = res.first_date && res.last_date
+        ? ` (${res.first_date === res.last_date ? formatDateIt(res.first_date) : `${formatDateIt(res.first_date)} → ${formatDateIt(res.last_date)}`})`
+        : '';
+      const summary = `${SWAP_I18N.drSuccessPrefix || 'Deleted'} ${res.deleted_count} ${SWAP_I18N.drSuccessMid || 'lesson(s) successfully'} (${res.deleted_hours}h)${rangePart}.`;
+      showCalendarActionBanner(summary, [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      showAlert('delete-range-alert', err.message, 'error');
+      confirmDeleteRangeBtn.disabled = false;
+    } finally {
+      confirmDeleteRangeBtn.textContent = SWAP_I18N.drDeleteBtn || 'Delete Selected';
     }
   });
 

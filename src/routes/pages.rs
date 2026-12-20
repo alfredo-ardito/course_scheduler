@@ -149,12 +149,17 @@ pub struct CourseHeaderView {
     pub color_code: String,
     pub course_warnings: Vec<String>,
     pub missing_teachers_count: usize,
+    pub default_shift_from_date: String,
+    pub has_stage_entries: bool,
 }
 
 pub struct CalendarEntryChip {
+    pub id: i32,
     pub subject_name: String,
     pub employee_name: String,
     pub employee_color: String,
+    pub classroom_name: String,
+    pub lesson_date: String,
     pub time_window: String,
 }
 
@@ -169,6 +174,11 @@ pub struct CalendarDayView {
     pub entries: Vec<CalendarEntryChip>,
 }
 
+pub struct YearOption {
+    pub value: i32,
+    pub selected: bool,
+}
+
 pub struct CalendarMonthView {
     pub year: i32,
     pub month: u32,
@@ -177,6 +187,7 @@ pub struct CalendarMonthView {
     pub prev_month: u32,
     pub next_year: i32,
     pub next_month: u32,
+    pub year_options: Vec<YearOption>,
     pub days: Vec<CalendarDayView>,
 }
 
@@ -387,6 +398,7 @@ pub struct MasterCalendarMonthView {
     pub total_lessons: usize,
     pub total_hours: Decimal,
     pub active_days: usize,
+    pub year_options: Vec<YearOption>,
     pub days: Vec<MasterCalendarDayView>,
 }
 
@@ -519,12 +531,33 @@ struct StaffingQuery {
 #[derive(Debug, Deserialize)]
 struct CalendarQuery {
     year: Option<i32>,
-    month: Option<u32>,
+    month: Option<String>,
+}
+
+impl CalendarQuery {
+    fn resolve(&self, fallback: NaiveDate) -> (i32, u32) {
+        if let Some((y, m)) = parse_year_month(self.month.as_deref()) {
+            return (y, m);
+        }
+        let m = self
+            .month
+            .as_deref()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|m| (1..=12).contains(m))
+            .unwrap_or_else(|| fallback.month());
+        let y = self
+            .year
+            .filter(|y| (1970..=2200).contains(y))
+            .unwrap_or_else(|| fallback.year());
+        (y, m)
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct MasterCalendarQuery {
     month: Option<String>,
+    jump_year: Option<i32>,
+    jump_month: Option<u32>,
     course_id: Option<String>,
     classroom_id: Option<String>,
     employee_id: Option<String>,
@@ -754,6 +787,58 @@ async fn build_course_header(
         course.total_hours,
     );
 
+    let first_stage_date: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT MIN(se.lesson_date)
+         FROM schedule_entries se
+         JOIN subjects s ON s.id = se.subject_id
+         WHERE se.course_id = $1
+           AND UPPER(s.category) = 'STAGE'",
+    )
+    .bind(course.id)
+    .fetch_one(pool)
+    .await?;
+
+    let has_stage_entries = first_stage_date.is_some();
+
+    let default_shift_from_date = if let Some(d) = first_stage_date {
+        d.format("%Y-%m-%d").to_string()
+    } else {
+        let scheduled_dates: Vec<NaiveDate> = sqlx::query_scalar(
+            "SELECT DISTINCT lesson_date
+             FROM schedule_entries
+             WHERE course_id = $1
+               AND lesson_date >= $2
+             ORDER BY lesson_date ASC",
+        )
+        .bind(course.id)
+        .bind(course.start_date)
+        .fetch_all(pool)
+        .await?;
+
+        let scheduled_set: HashSet<NaiveDate> = scheduled_dates.into_iter().collect();
+        let active_set: HashSet<i32> = course.active_weekdays.iter().copied().collect();
+        let holidays = sqlx::query_as::<_, Holiday>(
+            "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+             FROM holidays",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let mut candidate = course.start_date;
+        let mut chosen = course.start_date;
+        for _ in 0..730 {
+            let iso_wd = candidate.weekday().number_from_monday() as i32;
+            let is_active = active_set.contains(&iso_wd)
+                && !holidays.iter().any(|h| h.matches_date(candidate));
+            if is_active && !scheduled_set.contains(&candidate) {
+                chosen = candidate;
+                break;
+            }
+            candidate += Duration::days(1);
+        }
+        chosen.format("%Y-%m-%d").to_string()
+    };
+
     Ok(CourseHeaderView {
         id: course.id,
         name: course.name.clone(),
@@ -795,6 +880,8 @@ async fn build_course_header(
         color_code: resolve_course_color(course.color_code.as_deref(), course.session_type),
         course_warnings,
         missing_teachers_count,
+        default_shift_from_date,
+        has_stage_entries,
     })
 }
 
@@ -899,9 +986,12 @@ async fn build_calendar_month(
             .entry(e.lesson_date)
             .or_default()
             .push(CalendarEntryChip {
+                id: e.id,
                 subject_name: e.subject_name,
                 employee_name: e.employee_name,
                 employee_color: e.employee_color,
+                classroom_name: e.classroom_name,
+                lesson_date: e.lesson_date.format("%Y-%m-%d").to_string(),
                 time_window: format!(
                     "{}–{}",
                     e.start_time.format("%H:%M"),
@@ -937,6 +1027,15 @@ async fn build_calendar_month(
         cur += Duration::days(1);
     }
 
+    let min_year = (today.year() - 2).min(year - 1);
+    let max_year = (today.year() + 4).max(year + 2);
+    let year_options: Vec<YearOption> = (min_year..=max_year)
+        .map(|value| YearOption {
+            value,
+            selected: value == year,
+        })
+        .collect();
+
     Ok(CalendarMonthView {
         year,
         month,
@@ -945,6 +1044,7 @@ async fn build_calendar_month(
         prev_month,
         next_year,
         next_month,
+        year_options,
         days,
     })
 }
@@ -1281,8 +1381,7 @@ async fn course_calendar_page(
     let course = fetch_course_row(&state.pool, course_id).await?;
     let header = build_course_header(&state.pool, &course, tr).await?;
 
-    let year = query.year.unwrap_or_else(|| course.start_date.year());
-    let month = query.month.unwrap_or_else(|| course.start_date.month());
+    let (year, month) = query.resolve(course.start_date);
     let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
 
     let (linked_subjects, available_subjects, all_subjects) =
@@ -1401,8 +1500,7 @@ async fn course_calendar_partial(
     Query(query): Query<CalendarQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
-    let year = query.year.unwrap_or_else(|| course.start_date.year());
-    let month = query.month.unwrap_or_else(|| course.start_date.month());
+    let (year, month) = query.resolve(course.start_date);
     let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
     Ok(HtmlTemplate(CourseCalendarGridPartialTemplate {
         tr,
@@ -1680,11 +1778,22 @@ async fn holidays_page(
     let holidays = rows
         .into_iter()
         .map(|h| {
-            let date_label = match (h.end_day, h.end_month) {
-                (Some(ed), Some(em)) => {
-                    format!("{:02}/{:02} – {:02}/{:02}", h.day, h.month, ed, em)
+            let date_label = if h.is_recurring {
+                match (h.end_day, h.end_month) {
+                    (Some(ed), Some(em)) => {
+                        format!("{:02}-{:02} – {:02}-{:02}", h.day, h.month, ed, em)
+                    }
+                    _ => format!("{:02}-{:02}", h.day, h.month),
                 }
-                _ => format!("{:02}/{:02}", h.day, h.month),
+            } else {
+                let sy = h.year.unwrap_or(0);
+                match (h.end_day, h.end_month) {
+                    (Some(ed), Some(em)) => {
+                        let ey = h.end_year.unwrap_or(sy);
+                        format!("{:02}-{:02}-{:04} – {:02}-{:02}-{:04}", h.day, h.month, sy, ed, em, ey)
+                    }
+                    _ => format!("{:02}-{:02}-{:04}", h.day, h.month, sy),
+                }
             };
             let year_str = h.year.map(|y| y.to_string()).unwrap_or_default();
             let end_day_str = h.end_day.map(|v| v.to_string()).unwrap_or_default();
@@ -1832,7 +1941,15 @@ async fn build_master_calendar(
     query: &MasterCalendarQuery,
     tr: I18n,
 ) -> Result<MasterCalendarMonthView, AppError> {
-    let (year, month) = resolve_master_month(pool, query.month.as_deref()).await?;
+    let (year, month) = if let (Some(jy), Some(jm)) = (query.jump_year, query.jump_month) {
+        if (1..=12).contains(&jm) && (1970..=2200).contains(&jy) {
+            (jy, jm)
+        } else {
+            resolve_master_month(pool, query.month.as_deref()).await?
+        }
+    } else {
+        resolve_master_month(pool, query.month.as_deref()).await?
+    };
     let course_id = parse_opt_i32(&query.course_id);
     let classroom_id = parse_opt_i32(&query.classroom_id);
     let employee_id = parse_opt_i32(&query.employee_id);
@@ -1962,6 +2079,15 @@ async fn build_master_calendar(
         cur += Duration::days(1);
     }
 
+    let min_year = (today.year() - 2).min(year - 1);
+    let max_year = (today.year() + 4).max(year + 2);
+    let year_options: Vec<YearOption> = (min_year..=max_year)
+        .map(|value| YearOption {
+            value,
+            selected: value == year,
+        })
+        .collect();
+
     Ok(MasterCalendarMonthView {
         year,
         month,
@@ -1972,6 +2098,7 @@ async fn build_master_calendar(
         total_lessons,
         total_hours,
         active_days: active_day_set.len(),
+        year_options,
         days,
     })
 }
@@ -2063,6 +2190,8 @@ async fn master_calendar_print_page(
 ) -> Result<impl IntoResponse, AppError> {
     let mc_query = MasterCalendarQuery {
         month: query.month.clone(),
+        jump_year: None,
+        jump_month: None,
         course_id: query.course_id.clone(),
         classroom_id: query.classroom_id.clone(),
         employee_id: query.employee_id.clone(),
@@ -2227,7 +2356,7 @@ async fn master_calendar_print_page(
     }
     let back_url = format!("/calendar?{}", back_params.join("&"));
 
-    let generated_at = Local::now().format("%d/%m/%Y %H:%M").to_string();
+    let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
 
     Ok(HtmlTemplate(MasterCalendarPrintTemplate {
         tr,
@@ -2376,7 +2505,7 @@ async fn course_print_page(
         .enumerate()
         .map(|(i, row)| PrintLessonRow {
             index: i + 1,
-            date: row.lesson_date.format("%d/%m/%Y").to_string(),
+            date: row.lesson_date.format("%d-%m-%Y").to_string(),
             weekday: tr.weekday_short(row.lesson_date.weekday()),
             time_window: format!(
                 "{}–{}",
@@ -2403,7 +2532,7 @@ async fn course_print_page(
         total_subject_remaining_hours += s.remaining_hours;
     }
 
-    let generated_at = Local::now().format("%d/%m/%Y %H:%M").to_string();
+    let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
 
     Ok(HtmlTemplate(CoursePrintTemplate {
         tr,

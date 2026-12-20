@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{delete, get},
-    Json, Router,
+    routing::{delete, get, post},
+    Extension, Json, Router,
 };
 use chrono::NaiveTime;
 use rust_decimal::Decimal;
@@ -12,10 +12,12 @@ use sqlx::FromRow;
 
 use crate::{
     errors::AppError,
+    i18n::{format_date_it, I18n},
     models::{
         AvailabilityQuery, AvailabilityResponse, Classroom, ClassroomAvailability,
-        CreateScheduleEntry, Employee, EmployeeAvailability, ScheduleEntry, ScheduleEntryView,
-        ScheduleQuery,
+        CreateScheduleEntry, Employee, EmployeeAvailability, Holiday, ScheduleEntry,
+        ScheduleEntryView, ScheduleQuery, ShiftChangeItem, ShiftScheduleRequest,
+        ShiftScheduleResponse, SwapScheduleRequest, SwapScheduleResponse,
     },
     AppState,
 };
@@ -23,6 +25,8 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/schedule", get(list_schedule).post(create_schedule_entry))
+        .route("/api/schedule/swap", post(swap_schedule_entries))
+        .route("/api/schedule/shift", post(shift_schedule_entries))
         .route("/api/schedule/{id}", delete(delete_schedule_entry))
         .route("/api/availability", get(check_availability))
 }
@@ -267,5 +271,639 @@ async fn check_availability(
         end_time: query.end_time,
         employees: employee_availability,
         classrooms: classroom_availability,
+    }))
+}
+
+#[derive(Debug, FromRow)]
+struct SwapConflictDetail {
+    course_name: String,
+    subject_name: String,
+    classroom_name: String,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+}
+
+async fn fetch_schedule_entry_view_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i32,
+) -> Result<Option<ScheduleEntryView>, sqlx::Error> {
+    sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+async fn check_swap_target_conflicts(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tr: I18n,
+    moving: &ScheduleEntryView,
+    target_slot: &ScheduleEntryView,
+    exclude_a: i32,
+    exclude_b: i32,
+) -> Result<(), AppError> {
+    let target_date_str = format_date_it(target_slot.lesson_date);
+
+    // 1. Employee overlap check (excluding both swapped entries)
+    let emp_conflict = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.employee_id = $1
+           AND se.id <> $2
+           AND se.id <> $3
+           AND se.lesson_range && tsrange($4::date + $5::time, $4::date + $6::time, '[)')
+         LIMIT 1",
+    )
+    .bind(moving.employee_id)
+    .bind(exclude_a)
+    .bind(exclude_b)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(c) = emp_conflict {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        return Err(AppError::Conflict(tr.swap_employee_conflict_err(
+            &moving.employee_name,
+            &target_date_str,
+            &c.course_name,
+            &c.classroom_name,
+            &win,
+        )));
+    }
+
+    // 2. Classroom overlap check (excluding both swapped entries)
+    let room_conflict = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.classroom_id = $1
+           AND se.id <> $2
+           AND se.id <> $3
+           AND se.lesson_range && tsrange($4::date + $5::time, $4::date + $6::time, '[)')
+         LIMIT 1",
+    )
+    .bind(target_slot.classroom_id)
+    .bind(exclude_a)
+    .bind(exclude_b)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(c) = room_conflict {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        return Err(AppError::Conflict(tr.swap_classroom_conflict_err(
+            &target_slot.classroom_name,
+            &target_date_str,
+            &c.course_name,
+            &win,
+        )));
+    }
+
+    // 3. Course overlap check (excluding both swapped entries)
+    let course_conflict = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND se.id <> $2
+           AND se.id <> $3
+           AND se.lesson_range && tsrange($4::date + $5::time, $4::date + $6::time, '[)')
+         LIMIT 1",
+    )
+    .bind(moving.course_id)
+    .bind(exclude_a)
+    .bind(exclude_b)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(c) = course_conflict {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        return Err(AppError::Conflict(tr.swap_course_conflict_err(
+            &moving.course_name,
+            &target_date_str,
+            &c.subject_name,
+            &win,
+        )));
+    }
+
+    Ok(())
+}
+
+async fn swap_schedule_entries(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<SwapScheduleRequest>,
+) -> Result<Json<SwapScheduleResponse>, AppError> {
+    if payload.entry_a_id == payload.entry_b_id {
+        return Err(AppError::BadRequest(tr.swap_same_entry_err()));
+    }
+
+    let a_id = i32::try_from(payload.entry_a_id)
+        .map_err(|_| AppError::BadRequest(tr.swap_not_found_err(payload.entry_a_id)))?;
+    let b_id = i32::try_from(payload.entry_b_id)
+        .map_err(|_| AppError::BadRequest(tr.swap_not_found_err(payload.entry_b_id)))?;
+
+    let mut tx = state.pool.begin().await?;
+
+    // Lock both rows in deterministic ID order to avoid deadlocks
+    let (low_id, high_id) = if a_id < b_id {
+        (a_id, b_id)
+    } else {
+        (b_id, a_id)
+    };
+    let locked_ids: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE id IN ($1, $2) ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(low_id)
+    .bind(high_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    if !locked_ids.contains(&a_id) {
+        return Err(AppError::NotFound(tr.swap_not_found_err(payload.entry_a_id)));
+    }
+    if !locked_ids.contains(&b_id) {
+        return Err(AppError::NotFound(tr.swap_not_found_err(payload.entry_b_id)));
+    }
+
+    let entry_a = fetch_schedule_entry_view_tx(&mut tx, a_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(tr.swap_not_found_err(payload.entry_a_id)))?;
+    let entry_b = fetch_schedule_entry_view_tx(&mut tx, b_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(tr.swap_not_found_err(payload.entry_b_id)))?;
+
+    // Check holidays on either target date
+    let holidays = sqlx::query_as::<_, Holiday>(
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+         FROM holidays",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    for target_date in [entry_b.lesson_date, entry_a.lesson_date] {
+        if let Some(h) = holidays.iter().find(|h| h.matches_date(target_date)) {
+            return Err(AppError::Conflict(
+                tr.swap_holiday_err(&format_date_it(target_date), &h.name),
+            ));
+        }
+    }
+
+    // Check conflicts for moving A -> B's slot and B -> A's slot
+    check_swap_target_conflicts(&mut tx, tr, &entry_a, &entry_b, a_id, b_id).await?;
+    check_swap_target_conflicts(&mut tx, tr, &entry_b, &entry_a, a_id, b_id).await?;
+
+    // Perform atomic 3-step swap inside transaction to satisfy immediate GiST exclusion constraints
+    // Step 1: Move A temporarily to a unique sentinel date outside real schedules
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = DATE '1900-01-01' + ($1::INT % 30000)
+         WHERE id = $1",
+    )
+    .bind(a_id)
+    .execute(&mut *tx)
+    .await?;
+
+    // Step 2: Move B into A's original date/time/room
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = $1,
+             start_time  = $2,
+             end_time    = $3,
+             hours_count = $4,
+             classroom_id = $5
+         WHERE id = $6",
+    )
+    .bind(entry_a.lesson_date)
+    .bind(entry_a.start_time)
+    .bind(entry_a.end_time)
+    .bind(entry_a.hours_count)
+    .bind(entry_a.classroom_id)
+    .bind(b_id)
+    .execute(&mut *tx)
+    .await?;
+
+    // Step 3: Move A into B's original date/time/room
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = $1,
+             start_time  = $2,
+             end_time    = $3,
+             hours_count = $4,
+             classroom_id = $5
+         WHERE id = $6",
+    )
+    .bind(entry_b.lesson_date)
+    .bind(entry_b.start_time)
+    .bind(entry_b.end_time)
+    .bind(entry_b.hours_count)
+    .bind(entry_b.classroom_id)
+    .bind(a_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let updated_a = fetch_schedule_entry_view_tx(&mut tx, a_id)
+        .await?
+        .ok_or_else(|| AppError::Internal("Failed to reload swapped entry A.".to_string()))?;
+    let updated_b = fetch_schedule_entry_view_tx(&mut tx, b_id)
+        .await?
+        .ok_or_else(|| AppError::Internal("Failed to reload swapped entry B.".to_string()))?;
+
+    tx.commit().await?;
+
+    Ok(Json(SwapScheduleResponse {
+        ok: true,
+        entry_a: updated_a,
+        entry_b: updated_b,
+    }))
+}
+
+async fn collect_shift_target_conflicts(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tr: I18n,
+    moving: &ScheduleEntryView,
+    target_slot: &ScheduleEntryView,
+    exclude_ids: &[i32],
+    conflicts: &mut Vec<String>,
+) -> Result<(), sqlx::Error> {
+    let target_date_str = format_date_it(target_slot.lesson_date);
+
+    // 1. External employee overlap check (excluding all entries in the shifted slice)
+    let emp_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.employee_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(moving.employee_id)
+    .bind(exclude_ids)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in emp_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg = tr.swap_employee_conflict_err(
+            &moving.employee_name,
+            &target_date_str,
+            &c.course_name,
+            &c.classroom_name,
+            &win,
+        );
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    // 2. External classroom overlap check
+    let room_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.classroom_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(target_slot.classroom_id)
+    .bind(exclude_ids)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in room_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg = tr.swap_classroom_conflict_err(
+            &target_slot.classroom_name,
+            &target_date_str,
+            &c.course_name,
+            &win,
+        );
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    // 3. Course overlap check (outside shifted slice)
+    let course_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(moving.course_id)
+    .bind(exclude_ids)
+    .bind(target_slot.lesson_date)
+    .bind(target_slot.start_time)
+    .bind(target_slot.end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in course_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg = tr.swap_course_conflict_err(
+            &moving.course_name,
+            &target_date_str,
+            &c.subject_name,
+            &win,
+        );
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    Ok(())
+}
+
+async fn shift_schedule_entries(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<ShiftScheduleRequest>,
+) -> Result<Json<ShiftScheduleResponse>, AppError> {
+    if payload.source_entry_id == payload.target_entry_id {
+        return Err(AppError::BadRequest(tr.shift_same_entry_err()));
+    }
+
+    let source_id = i32::try_from(payload.source_entry_id)
+        .map_err(|_| AppError::BadRequest(tr.swap_not_found_err(payload.source_entry_id)))?;
+    let target_id = i32::try_from(payload.target_entry_id)
+        .map_err(|_| AppError::BadRequest(tr.swap_not_found_err(payload.target_entry_id)))?;
+
+    let mut tx = state.pool.begin().await?;
+
+    // Verify both entries exist and belong to the same course
+    let source_course: Option<i32> =
+        sqlx::query_scalar("SELECT course_id FROM schedule_entries WHERE id = $1")
+            .bind(source_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(source_course_id) = source_course else {
+        return Err(AppError::NotFound(
+            tr.swap_not_found_err(payload.source_entry_id),
+        ));
+    };
+
+    let target_course: Option<i32> =
+        sqlx::query_scalar("SELECT course_id FROM schedule_entries WHERE id = $1")
+            .bind(target_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(target_course_id) = target_course else {
+        return Err(AppError::NotFound(
+            tr.swap_not_found_err(payload.target_entry_id),
+        ));
+    };
+
+    if source_course_id != target_course_id {
+        return Err(AppError::BadRequest(tr.shift_same_course_err()));
+    }
+
+    // Lock all schedule entries of this course in deterministic ID order to avoid deadlocks
+    let _locked: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(source_course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    // Fetch all entries for the course ordered chronologically
+    let course_entries = sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(source_course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let source_idx = course_entries
+        .iter()
+        .position(|e| e.id == source_id)
+        .ok_or_else(|| AppError::NotFound(tr.swap_not_found_err(payload.source_entry_id)))?;
+    let target_idx = course_entries
+        .iter()
+        .position(|e| e.id == target_id)
+        .ok_or_else(|| AppError::NotFound(tr.swap_not_found_err(payload.target_entry_id)))?;
+
+    let lo = source_idx.min(target_idx);
+    let hi = source_idx.max(target_idx);
+    let slice = &course_entries[lo..=hi];
+    let m = slice.len();
+    let moving_earlier = source_idx > target_idx;
+
+    // Build assignments in chronological order of the target (After) slot: (moving_entry, target_slot)
+    let mut assignments: Vec<(&ScheduleEntryView, &ScheduleEntryView)> = Vec::with_capacity(m);
+    if moving_earlier {
+        // source = slice[m-1] -> slot[0]; slice[i] -> slot[i+1] for i in 0..m-1
+        assignments.push((&slice[m - 1], &slice[0]));
+        for i in 0..(m - 1) {
+            assignments.push((&slice[i], &slice[i + 1]));
+        }
+    } else {
+        // source = slice[0] -> slot[m-1]; slice[i] -> slot[i-1] for i in 1..m
+        for i in 1..m {
+            assignments.push((&slice[i], &slice[i - 1]));
+        }
+        assignments.push((&slice[0], &slice[m - 1]));
+    }
+
+    let exclude_ids: Vec<i32> = slice.iter().map(|e| e.id).collect();
+    let mut conflicts: Vec<String> = Vec::new();
+    let mut changes: Vec<ShiftChangeItem> = Vec::with_capacity(m);
+
+    for &(moving, target_slot) in &assignments {
+        collect_shift_target_conflicts(
+            &mut tx,
+            tr,
+            moving,
+            target_slot,
+            &exclude_ids,
+            &mut conflicts,
+        )
+        .await?;
+
+        changes.push(ShiftChangeItem {
+            entry_id: moving.id,
+            subject_name: moving.subject_name.clone(),
+            employee_name: moving.employee_name.clone(),
+            employee_color: moving.employee_color.clone(),
+            before_date: moving.lesson_date,
+            before_time: format!(
+                "{}–{}",
+                moving.start_time.format("%H:%M"),
+                moving.end_time.format("%H:%M")
+            ),
+            before_classroom: moving.classroom_name.clone(),
+            after_date: target_slot.lesson_date,
+            after_time: format!(
+                "{}–{}",
+                target_slot.start_time.format("%H:%M"),
+                target_slot.end_time.format("%H:%M")
+            ),
+            after_classroom: target_slot.classroom_name.clone(),
+            is_source: moving.id == source_id,
+        });
+    }
+
+    if payload.dry_run {
+        tx.rollback().await?;
+        return Ok(Json(ShiftScheduleResponse {
+            ok: conflicts.is_empty(),
+            dry_run: true,
+            moved_count: changes.len(),
+            changes,
+            conflicts,
+        }));
+    }
+
+    if !conflicts.is_empty() {
+        return Err(AppError::Conflict(conflicts.join(" | ")));
+    }
+
+    // 2-pass GiST-safe atomic update inside transaction:
+    // Pass 1: Move all affected entries to unique sentinel dates outside real schedules
+    for entry in slice {
+        sqlx::query(
+            "UPDATE schedule_entries
+             SET lesson_date = DATE '1800-01-01' + ($1::INT % 50000)
+             WHERE id = $1",
+        )
+        .bind(entry.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    // Pass 2: Assign each entry its new target slot
+    for &(moving, target_slot) in &assignments {
+        sqlx::query(
+            "UPDATE schedule_entries
+             SET lesson_date = $1,
+                 start_time  = $2,
+                 end_time    = $3,
+                 hours_count = $4,
+                 classroom_id = $5
+             WHERE id = $6",
+        )
+        .bind(target_slot.lesson_date)
+        .bind(target_slot.start_time)
+        .bind(target_slot.end_time)
+        .bind(target_slot.hours_count)
+        .bind(target_slot.classroom_id)
+        .bind(moving.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+
+    Ok(Json(ShiftScheduleResponse {
+        ok: true,
+        dry_run: false,
+        moved_count: changes.len(),
+        changes,
+        conflicts: Vec::new(),
     }))
 }

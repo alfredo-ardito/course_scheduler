@@ -12,7 +12,38 @@
               hx-swap="innerHTML">
         &larr; {{ tr.t("common.prev") }}
       </button>
-      <h2>{{ cal.month_label }}</h2>
+      <div class="month-picker-wrap">
+        <h2 style="margin:0;">
+          <button type="button"
+                  id="course-month-picker-btn"
+                  class="month-picker-trigger"
+                  popovertarget="course-month-year-popover"
+                  aria-label="{{ tr.t("cal.select_month_year") }}">
+            <span>{{ cal.month_label }}</span>
+            <span class="month-picker-caret" aria-hidden="true">&#9662;</span>
+          </button>
+        </h2>
+        <div id="course-month-year-popover" popover="auto" class="month-picker-popover">
+          <form class="month-picker-form"
+                hx-get="/courses/{{ course_id }}/partials/calendar"
+                hx-target="#calendar-container"
+                hx-swap="innerHTML">
+            <label class="sr-only" for="course-jump-month">{{ tr.t("cal.month_label") }}</label>
+            <select id="course-jump-month" name="month" aria-label="{{ tr.t("cal.month_label") }}">
+              {% for m in tr.month_options() %}
+              <option value="{{ m.num }}" {% if m.num == cal.month %}selected{% endif %}>{{ m.name }}</option>
+              {% endfor %}
+            </select>
+            <label class="sr-only" for="course-jump-year">{{ tr.t("cal.year_label") }}</label>
+            <select id="course-jump-year" name="year" aria-label="{{ tr.t("cal.year_label") }}">
+              {% for y in cal.year_options %}
+              <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("cal.go") }}</button>
+          </form>
+        </div>
+      </div>
       <button type="button"
               class="btn btn-secondary btn-sm"
               hx-get="/courses/{{ course_id }}/partials/calendar?year={{ cal.next_year }}&month={{ cal.next_month }}"
@@ -46,7 +77,7 @@
       <div class="day-top">
         <button type="button"
                 class="day-num-btn"
-                aria-label="{{ day.iso_date }}">
+                aria-label="{{ tr.format_date_str(day.iso_date) }}">
           {{ day.day_number }}
         </button>
         {% if day.is_start_date %}
@@ -59,7 +90,18 @@
       {% endif %}
 
       {% for e in day.entries %}
-      <div class="lesson-chip" style="--chip-color: {{ e.employee_color }};" title="{{ e.subject_name }} · {{ e.employee_name }} ({{ e.time_window }})">
+      <div class="lesson-chip"
+           draggable="true"
+           data-entry-chip="1"
+           data-entry-id="{{ e.id }}"
+           data-subject="{{ e.subject_name }}"
+           data-employee="{{ e.employee_name }}"
+           data-classroom="{{ e.classroom_name }}"
+           data-date="{{ e.lesson_date }}"
+           data-time="{{ e.time_window }}"
+           data-color="{{ e.employee_color }}"
+           style="--chip-color: {{ e.employee_color }};"
+           title="{{ e.subject_name }} · {{ e.employee_name }} · {{ e.classroom_name }} ({{ e.time_window }})">
         <div class="lesson-chip-subject">{{ e.subject_name }}</div>
         <div class="lesson-chip-meta">{{ e.employee_name }} · {{ e.time_window }}</div>
       </div>

@@ -643,3 +643,107 @@ pub struct AvailabilityResponse {
     pub employees: Vec<EmployeeAvailability>,
     pub classrooms: Vec<ClassroomAvailability>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct SwapScheduleRequest {
+    pub entry_a_id: i64,
+    pub entry_b_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SwapScheduleResponse {
+    pub ok: bool,
+    pub entry_a: ScheduleEntryView,
+    pub entry_b: ScheduleEntryView,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShiftScheduleRequest {
+    pub source_entry_id: i64,
+    pub target_entry_id: i64,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftChangeItem {
+    pub entry_id: i32,
+    pub subject_name: String,
+    pub employee_name: String,
+    pub employee_color: String,
+    pub before_date: NaiveDate,
+    pub before_time: String,
+    pub before_classroom: String,
+    pub after_date: NaiveDate,
+    pub after_time: String,
+    pub after_classroom: String,
+    pub is_source: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftScheduleResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub moved_count: usize,
+    pub changes: Vec<ShiftChangeItem>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShiftBlockRequest {
+    pub from_date: NaiveDate,
+    pub shift_days: i32,
+    pub subject_id: Option<i64>,
+    #[serde(default)]
+    pub only_stage: bool,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftBlockResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub affected_count: usize,
+    pub moved_count: usize,
+    pub old_start: Option<NaiveDate>,
+    pub old_end: Option<NaiveDate>,
+    pub new_start: Option<NaiveDate>,
+    pub new_end: Option<NaiveDate>,
+    pub gap_start: Option<NaiveDate>,
+    pub gap_end: Option<NaiveDate>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteRangeRequest {
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub subject_id: Option<i64>,
+    #[serde(default)]
+    pub only_stage: bool,
+    pub employee_id: Option<i64>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeleteRangeSubjectSummary {
+    pub subject_id: i32,
+    pub subject_name: String,
+    pub count: usize,
+    pub hours: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeleteRangeResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub matched_count: usize,
+    pub total_hours: Decimal,
+    pub deleted_count: usize,
+    pub deleted_hours: Decimal,
+    pub first_date: Option<NaiveDate>,
+    pub last_date: Option<NaiveDate>,
+    pub subjects_summary: Vec<DeleteRangeSubjectSummary>,
+}

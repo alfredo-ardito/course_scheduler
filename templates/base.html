@@ -262,6 +262,14 @@
       border-color: var(--danger-border);
     }
     .btn-danger:hover { background: #fee2e2; }
+    .btn-danger-outline {
+      background: var(--surface);
+      color: var(--danger);
+      border-color: var(--danger-border);
+    }
+    .btn-danger-outline:hover {
+      background: var(--danger-soft);
+    }
     .btn-sm {
       padding: 0.3rem 0.65rem;
       min-block-size: 2rem;
@@ -312,6 +320,42 @@
       background: var(--warning-soft);
       color: #92400e;
       border-color: var(--warning-border);
+    }
+    .alert-dismissible {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .alert-dismissible .alert-body {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .toast-close {
+      flex-shrink: 0;
+      appearance: none;
+      background: transparent;
+      border: 1px solid transparent;
+      color: currentColor;
+      font: inherit;
+      font-size: 1.25rem;
+      line-height: 1;
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
+      margin: -0.2rem -0.35rem -0.2rem 0;
+      border-radius: 0.35rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0.72;
+      transition: opacity 0.15s ease, background-color 0.15s ease;
+    }
+    .toast-close:hover,
+    .toast-close:focus-visible {
+      opacity: 1;
+      background: rgb(15 23 42 / 0.08);
     }
 
     /* Forms */
@@ -740,6 +784,133 @@
       text-decoration: none;
     }
 
+    /* Swap Lessons UI */
+    .swap-floating-banner {
+      position: fixed;
+      inset-block-end: 0.85rem;
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      width: min(760px, calc(100vw - 1.5rem));
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      padding: 0.75rem 1rem;
+      box-shadow: 0 14px 32px rgb(15 23 42 / 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem 1rem;
+      font-size: 0.88rem;
+    }
+    .swap-floating-banner strong {
+      color: #93c5fd;
+    }
+    .lesson-chip[draggable="true"] {
+      cursor: grab;
+    }
+    .lesson-chip.swap-source-active {
+      outline: 2px dashed var(--primary);
+      outline-offset: 1px;
+      box-shadow: 0 0 0 3px rgb(79 70 229 / 0.22);
+    }
+    .lesson-chip.swap-target-ready {
+      cursor: pointer;
+    }
+    .lesson-chip.swap-target-ready:hover,
+    .lesson-chip.drag-over {
+      outline: 2px solid var(--success);
+      outline-offset: 1px;
+      transform: translateY(-1px);
+    }
+    .calendar-day.drag-over {
+      background: #ecfdf5 !important;
+      outline: 2px dashed var(--success);
+      outline-offset: -2px;
+    }
+    .swap-compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.85rem;
+    }
+    .swap-compare-card {
+      border: 1px solid var(--border);
+      border-inline-start: 4px solid var(--primary);
+      border-radius: 0.55rem;
+      padding: 0.75rem 0.85rem;
+      background: var(--surface-muted);
+      display: grid;
+      gap: 0.45rem;
+      font-size: 0.85rem;
+    }
+    .swap-slot-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      padding: 0.4rem 0.55rem;
+      border-radius: 0.4rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .swap-slot-after {
+      border-color: #a7f3d0;
+      background: var(--success-soft);
+    }
+    .shift-dialog {
+      max-inline-size: min(760px, calc(100dvw - 1.5rem));
+    }
+    .shift-preview-scroll {
+      max-block-size: min(48dvh, 420px);
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+    }
+    .shift-preview-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+    .shift-preview-table th,
+    .shift-preview-table td {
+      padding: 0.48rem 0.65rem;
+      border-bottom: 1px solid var(--border);
+      text-align: start;
+      vertical-align: middle;
+    }
+    .shift-preview-table thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-muted);
+      z-index: 1;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+    }
+    .shift-row-source td {
+      background: color-mix(in srgb, var(--primary) 9%, white);
+      font-weight: 600;
+    }
+    .shift-slot-cell {
+      white-space: nowrap;
+    }
+    .shift-slot-after {
+      color: var(--success);
+      font-weight: 600;
+    }
+    @media (max-width: 640px) {
+      .swap-compare-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .swap-floating-banner {
+        inset-block-end: 0.5rem;
+        padding: 0.65rem 0.8rem;
+        font-size: 0.82rem;
+      }
+    }
+
     /* Calendar Grid */
     .calendar-toolbar {
       display: flex;
@@ -760,6 +931,97 @@
       margin: 0;
       font-size: 1.25rem;
       white-space: nowrap;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+    .month-picker-wrap {
+      display: inline-flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .month-picker-trigger {
+      appearance: none;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 0.45rem;
+      color: inherit;
+      font: inherit;
+      font-weight: 700;
+      line-height: 1.2;
+      padding: 0.28rem 0.55rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .month-picker-trigger:hover,
+    .month-picker-trigger:focus-visible {
+      background: var(--surface-muted);
+      border-color: var(--border-strong);
+      color: var(--primary);
+    }
+    .month-picker-caret {
+      font-size: 0.78em;
+      color: var(--text-muted);
+      transition: color 0.15s ease;
+    }
+    .month-picker-trigger:hover .month-picker-caret {
+      color: var(--primary);
+    }
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) {
+        display: none;
+      }
+    }
+    .month-picker-popover {
+      padding: 0.7rem 0.75rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.6rem;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-md);
+      max-inline-size: calc(100dvw - 1.5rem);
+    }
+    .month-picker-popover::backdrop {
+      background: rgb(15 23 42 / 0.14);
+    }
+    @supports (position-area: block-end) {
+      .month-picker-popover {
+        inset: auto;
+        margin: 0.4rem 0 0;
+        position-area: block-end center;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+      .month-picker-popover::backdrop {
+        background: transparent;
+      }
+    }
+    .month-picker-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .month-picker-form select {
+      font: inherit;
+      font-size: 0.9rem;
+      padding: 0.38rem 0.55rem;
+      min-block-size: 2.15rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.4rem;
+      background: var(--surface);
+      color: var(--text);
     }
     .calendar-legend {
       display: flex;
@@ -1063,6 +1325,13 @@
         text-overflow: ellipsis;
         text-align: center;
       }
+      .month-picker-trigger {
+        padding: 0.22rem 0.4rem;
+        gap: 0.22rem;
+      }
+      .month-picker-form {
+        justify-content: center;
+      }
       .calendar-nav .btn {
         padding: 0.28rem 0.55rem;
         font-size: 0.78rem;
@@ -1267,11 +1536,23 @@
       el.textContent = message || '';
     }
 
+    function formatDateIt(iso) {
+      if (!iso || typeof iso !== 'string') return iso || '';
+      const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? `${m[3]}-${m[2]}-${m[1]}` : iso;
+    }
+
     // Preserve current path + query params when switching language
     for (const link of document.querySelectorAll('[data-lang-link]')) {
       const code = link.dataset.langLink;
       const next = encodeURIComponent(window.location.pathname + window.location.search);
       link.href = `/lang/${code}?next=${next}`;
+    }
+  </script>
+  <script type="module">
+    // Feature-detect native Popover API before conditionally loading polyfill
+    if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
     }
   </script>
   {% block scripts %}{% endblock %}

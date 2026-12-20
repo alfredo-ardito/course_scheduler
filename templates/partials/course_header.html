@@ -35,7 +35,7 @@
       {% endif %}
       <p class="page-subtitle">
         {{ tr.t("cal.default_slot") }}: <strong>{{ header.daily_start_time }}–{{ header.default_end_time }}</strong> ({{ header.daily_hours }}h/d)
-        · {{ tr.t("cal.start") }}: <strong>{{ header.start_date }}</strong>
+        · {{ tr.t("cal.start") }}: <strong>{{ tr.format_date_str(header.start_date) }}</strong>
         · {{ tr.t("common.classroom") }}: <strong>{{ header.classroom_name }}</strong>
         · {{ tr.t("cal.active") }}: <strong>{{ header.weekdays_label }}</strong>
       </p>
@@ -55,7 +55,7 @@
         <span>{{ tr.t("common.remaining") }}: <strong style="color:{% if header.remaining_is_zero %}var(--success){% else %}var(--warning){% endif %};">{{ header.remaining_hours }}h</strong></span>
       </div>
       <div class="stat-pill">
-        <span>{{ tr.t("dash.projected_end") }}: <strong>{{ header.projected_end_date }}</strong></span>
+        <span>{{ tr.t("dash.projected_end") }}: <strong>{{ tr.format_date_str(header.projected_end_date) }}</strong></span>
         <span class="badge badge-neutral">{{ header.total_lesson_days }}d · {{ header.holidays_skipped }} {{ tr.t("cal.holidays_skipped") }}</span>
       </div>
     </div>
@@ -93,11 +93,25 @@
         {{ tr.t("cal.fill_range") }}
       </button>
       <button type="button"
+              id="open-shift-block-btn"
+              class="btn btn-secondary btn-sm"
+              data-default-from-date="{{ header.default_shift_from_date }}"
+              data-has-stage="{{ header.has_stage_entries }}"
+              {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+        {{ tr.t("shift_block.btn") }}
+      </button>
+      <button type="button"
               id="auto-distribute-btn"
               class="btn btn-primary btn-sm"
               title="{{ header.auto_distribute_disabled_reason }}"
               {% if !header.can_auto_distribute %}disabled{% endif %}>
         {{ tr.t("cal.auto_distribute") }}
+      </button>
+      <button type="button"
+              id="open-delete-range-btn"
+              class="btn btn-danger-outline btn-sm"
+              {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+        {{ tr.t("del_range.btn") }}
       </button>
       <button type="button"
               id="open-clear-calendar-btn"

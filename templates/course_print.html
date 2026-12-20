@@ -535,8 +535,8 @@
       <p class="course-desc">{{ header.description }}</p>
       {% endif %}
       <p class="course-meta-line">
-        <strong>{{ tr.t("dash.start_date") }}:</strong> {{ header.start_date }}
-        · <strong>{{ tr.t("dash.projected_end") }}:</strong> {{ header.projected_end_date }}
+        <strong>{{ tr.t("dash.start_date") }}:</strong> {{ tr.format_date_str(header.start_date) }}
+        · <strong>{{ tr.t("dash.projected_end") }}:</strong> {{ tr.format_date_str(header.projected_end_date) }}
         · <strong>{{ tr.t("cal.default_slot") }}:</strong> {{ header.daily_start_time }}–{{ header.default_end_time }} ({{ header.daily_hours }}h/d)
         · <strong>{{ tr.t("course.active_weekdays") }}:</strong> {{ header.weekdays_label }}
         · <strong>{{ tr.t("course.default_classroom") }}:</strong> {{ header.classroom_name }}
