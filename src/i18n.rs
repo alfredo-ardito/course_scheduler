@@ -514,6 +514,11 @@ impl I18n {
             "staffing.staffed_badge" => if it { "Coperta" } else { "Staffed" },
             "staffing.empty_filtered_title" => if it { "Nessun docente mancante!" } else { "No missing teachers!" },
             "staffing.empty_filtered_desc" => if it { "Tutte le materie d'aula hanno almeno un docente qualificato assegnato." } else { "Every non-Stage subject across all courses currently has at least one qualified instructor assigned." },
+            "staffing.all_courses" => if it { "Tutti i corsi" } else { "All courses" },
+            "staffing.all_employees" => if it { "Tutti i dipendenti" } else { "All employees" },
+            "staffing.clear_filters" => if it { "Azzera filtri" } else { "Clear filters" },
+            "staffing.empty_title" => if it { "Nessun risultato trovato" } else { "No matching courses or subjects" },
+            "staffing.empty_desc" => if it { "Nessun corso o materia corrisponde ai filtri selezionati." } else { "No courses or subjects match the selected filters." },
 
             // Employees (/employees)
             "emp.title" => if it { "Personale e Docenti" } else { "Employees & Staff" },

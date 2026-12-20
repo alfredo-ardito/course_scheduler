@@ -11,28 +11,75 @@
   <a href="/employees" class="btn btn-primary">{{ tr.t("staffing.manage_emp") }} &rarr;</a>
 </div>
 
-<div class="session-filter-bar">
-  <div class="filter-pills" role="group" aria-label="{{ tr.t("nav.staffing") }}">
-    <button type="button" class="filter-pill-btn" data-staffing-filter="ALL" aria-pressed="true">
-      {{ tr.t("staffing.filter_all") }} ({{ total_courses }})
-    </button>
-    <button type="button" class="filter-pill-btn" data-staffing-filter="MISSING" aria-pressed="false">
-      {{ tr.t("staffing.filter_missing") }} ({{ courses_with_missing }})
-    </button>
-  </div>
-  <span id="staffing-filter-summary" style="font-size:0.86rem;color:var(--text-muted);">
+<section class="card" style="margin-block-end:1.15rem;" aria-label="{{ tr.t("nav.staffing") }}">
+  <form id="staffing-filter-form" method="GET" action="/staffing" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:0.75rem 1rem;">
+    <input type="hidden" id="sf-missing-only" name="missing_only" value="{% if missing_only %}1{% endif %}">
+
+    <div class="filter-pills" role="group" aria-label="{{ tr.t("nav.staffing") }}">
+      <button type="button"
+              class="filter-pill-btn"
+              data-staffing-filter="ALL"
+              aria-pressed="{% if !missing_only %}true{% else %}false{% endif %}">
+        {{ tr.t("staffing.filter_all") }} ({{ total_courses }})
+      </button>
+      <button type="button"
+              class="filter-pill-btn"
+              data-staffing-filter="MISSING"
+              aria-pressed="{% if missing_only %}true{% else %}false{% endif %}">
+        {{ tr.t("staffing.filter_missing") }} ({{ courses_with_missing }})
+      </button>
+    </div>
+
+    <div class="field" style="flex:1 1 220px;min-inline-size:180px;">
+      <label for="sf-course">{{ tr.t("master.course") }}</label>
+      <select id="sf-course" name="course_id">
+        <option value="">{{ tr.t("staffing.all_courses") }}</option>
+        {% for c in courses_options %}
+        <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field" style="flex:1 1 220px;min-inline-size:180px;">
+      <label for="sf-employee">{{ tr.t("emp.col_person") }}</label>
+      <select id="sf-employee" name="employee_id">
+        <option value="">{{ tr.t("staffing.all_employees") }}</option>
+        {% for emp in employees_options %}
+        <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.full_name }} ({{ emp.role_function }})</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    {% if has_active_filters %}
+    <div style="display:flex;align-items:center;">
+      <a href="/staffing" id="sf-clear-filters" class="btn btn-secondary">{{ tr.t("staffing.clear_filters") }}</a>
+    </div>
+    {% endif %}
+  </form>
+
+  <div style="margin-block-start:0.75rem;padding-top:0.65rem;border-top:1px solid var(--border);font-size:0.86rem;color:var(--text-muted);">
     {% if total_missing_subjects > 0 %}
     <strong style="color:var(--warning);">{{ total_missing_subjects }}</strong> {{ tr.t("staffing.missing_summary_mid") }} {{ courses_with_missing }} {{ tr.t("dash.courses_word") }}
     {% else %}
     <strong style="color:var(--success);">{{ tr.t("staffing.all_staffed") }}</strong>
     {% endif %}
-  </span>
-</div>
+  </div>
+</section>
 
-<div id="staffing-empty-filtered" class="card empty-state" hidden>
+{% if project_groups.is_empty() && standalone_courses.is_empty() %}
+<section id="staffing-empty-state" class="card empty-state">
+  {% if missing_only && selected_employee_id == 0 %}
   <h2 style="margin-top:0;">{{ tr.t("staffing.empty_filtered_title") }}</h2>
   <p>{{ tr.t("staffing.empty_filtered_desc") }}</p>
-</div>
+  {% else %}
+  <h2 style="margin-top:0;">{{ tr.t("staffing.empty_title") }}</h2>
+  <p>{{ tr.t("staffing.empty_desc") }}</p>
+  {% endif %}
+  {% if has_active_filters %}
+  <a href="/staffing" class="btn btn-secondary">{{ tr.t("staffing.clear_filters") }}</a>
+  {% endif %}
+</section>
+{% endif %}
 
 <div class="project-groups-stack" id="staffing-groups">
   {% for group in project_groups %}
@@ -241,37 +288,36 @@
 
 {% block scripts %}
 <script>
-  const staffingFilterBtns = document.querySelectorAll('[data-staffing-filter]');
-  const emptyFiltered = document.getElementById('staffing-empty-filtered');
+  const staffingForm = document.getElementById('staffing-filter-form');
+  const missingInput = document.getElementById('sf-missing-only');
+  const courseSelect = document.getElementById('sf-course');
+  const employeeSelect = document.getElementById('sf-employee');
 
-  function applyStaffingFilter(mode) {
-    let visibleCourses = 0;
-
-    for (const btn of staffingFilterBtns) {
-      btn.setAttribute('aria-pressed', btn.dataset.staffingFilter === mode ? 'true' : 'false');
-    }
-
-    for (const group of document.querySelectorAll('[data-staffing-group="1"]')) {
-      let groupVisible = 0;
-      for (const card of group.querySelectorAll('[data-staffing-course="1"]')) {
-        const hasMissing = card.dataset.hasMissing === '1';
-        const show = mode === 'ALL' || hasMissing;
-        card.hidden = !show;
-        if (show) {
-          groupVisible++;
-          visibleCourses++;
-        }
-      }
-      group.hidden = groupVisible === 0;
-    }
-
-    if (emptyFiltered) {
-      emptyFiltered.hidden = !(mode === 'MISSING' && visibleCourses === 0);
-    }
+  function navigateWithFilters() {
+    const params = new URLSearchParams();
+    const cid = (courseSelect?.value || '').trim();
+    const eid = (employeeSelect?.value || '').trim();
+    const miss = (missingInput?.value || '').trim();
+    if (cid) params.set('course_id', cid);
+    if (eid) params.set('employee_id', eid);
+    if (miss === '1') params.set('missing_only', '1');
+    const qs = params.toString();
+    window.location.href = qs ? `/staffing?${qs}` : '/staffing';
   }
 
-  for (const btn of staffingFilterBtns) {
-    btn.addEventListener('click', () => applyStaffingFilter(btn.dataset.staffingFilter));
+  courseSelect?.addEventListener('change', navigateWithFilters);
+  employeeSelect?.addEventListener('change', navigateWithFilters);
+
+  for (const btn of document.querySelectorAll('[data-staffing-filter]')) {
+    btn.addEventListener('click', () => {
+      missingInput.value = btn.dataset.staffingFilter === 'MISSING' ? '1' : '';
+      navigateWithFilters();
+    });
   }
+
+  staffingForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    navigateWithFilters();
+  });
 </script>
 {% endblock %}

@@ -62,12 +62,6 @@
                style="--card-accent:{{ c.color_code }};">
         <div style="display:flex;flex-direction:column;gap:0.85rem;">
           <div class="course-card-top">
-            <div style="min-width:0;">
-              <h3 style="margin:0;font-size:1.08rem;line-height:1.3;"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
-              {% if !c.description.is_empty() %}
-              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--text-muted);">{{ c.description }}</p>
-              {% endif %}
-            </div>
             <div class="course-card-badges">
               <span class="badge badge-accent">{{ c.track_tag }}</span>
               <span class="badge {% if c.session_type_value == "MORNING" %}badge-primary{% else %}badge-warning{% endif %}">
@@ -79,6 +73,10 @@
               </a>
               {% endif %}
             </div>
+            <h3 class="course-card-title"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
+            {% if !c.description.is_empty() %}
+            <p class="course-card-desc">{{ c.description }}</p>
+            {% endif %}
           </div>
 
           <div class="course-meta">
@@ -151,12 +149,6 @@
                style="--card-accent:{{ c.color_code }};">
         <div style="display:flex;flex-direction:column;gap:0.85rem;">
           <div class="course-card-top">
-            <div style="min-width:0;">
-              <h3 style="margin:0;font-size:1.08rem;line-height:1.3;"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
-              {% if !c.description.is_empty() %}
-              <p style="margin:0.25rem 0 0;font-size:0.86rem;color:var(--text-muted);">{{ c.description }}</p>
-              {% endif %}
-            </div>
             <div class="course-card-badges">
               <span class="badge badge-accent">{{ c.track_tag }}</span>
               <span class="badge {% if c.session_type_value == "MORNING" %}badge-primary{% else %}badge-warning{% endif %}">
@@ -168,6 +160,10 @@
               </a>
               {% endif %}
             </div>
+            <h3 class="course-card-title"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
+            {% if !c.description.is_empty() %}
+            <p class="course-card-desc">{{ c.description }}</p>
+            {% endif %}
           </div>
 
           <div class="course-meta">

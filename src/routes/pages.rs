@@ -448,9 +448,17 @@ struct CoursePrintTemplate {
 
 #[derive(Clone)]
 pub struct StaffingTeacherBadge {
+    pub id: i64,
     pub full_name: String,
     pub role_function: String,
     pub color_code: String,
+}
+
+#[derive(Debug, FromRow)]
+pub struct StaffingEmployeeOption {
+    pub id: i64,
+    pub full_name: String,
+    pub role_function: String,
 }
 
 pub struct StaffingSubjectRow {
@@ -491,8 +499,21 @@ struct StaffingPageTemplate {
     total_courses: usize,
     courses_with_missing: usize,
     total_missing_subjects: usize,
+    courses_options: Vec<CourseOption>,
+    employees_options: Vec<StaffingEmployeeOption>,
+    selected_course_id: i32,
+    selected_employee_id: i64,
+    missing_only: bool,
+    has_active_filters: bool,
     project_groups: Vec<StaffingProjectGroup>,
     standalone_courses: Vec<StaffingCourseCard>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StaffingQuery {
+    course_id: Option<String>,
+    employee_id: Option<String>,
+    missing_only: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2420,20 +2441,62 @@ struct StaffingSubjectDbRow {
 #[derive(Debug, FromRow)]
 struct StaffingTeacherDbRow {
     subject_id: i64,
+    employee_id: i32,
     full_name: String,
     role_function: String,
     color_code: String,
+}
+
+fn parse_opt_i64(val: &Option<String>) -> Option<i64> {
+    val.as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i64>().ok())
+}
+
+fn parse_bool_flag(val: &Option<String>) -> bool {
+    matches!(
+        val.as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("1" | "true" | "on" | "yes")
+    )
 }
 
 async fn staffing_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
+    Query(query): Query<StaffingQuery>,
 ) -> Result<impl IntoResponse, AppError> {
+    let selected_course_id = parse_opt_i32(&query.course_id).unwrap_or(0);
+    let selected_employee_id = parse_opt_i64(&query.employee_id).unwrap_or(0);
+    let missing_only = parse_bool_flag(&query.missing_only);
+    let has_active_filters = selected_course_id > 0 || selected_employee_id > 0 || missing_only;
+
     let courses = sqlx::query_as::<_, StaffingCourseDbRow>(
         "SELECT id, name, session_type, parent_course_id, color_code
          FROM courses
-         ORDER BY id ASC",
+         ORDER BY COALESCE(parent_course_id, id) ASC, parent_course_id NULLS FIRST, id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let courses_options: Vec<CourseOption> = courses
+        .iter()
+        .map(|c| CourseOption {
+            id: c.id,
+            name: c.name.clone(),
+        })
+        .collect();
+
+    let employees_options = sqlx::query_as::<_, StaffingEmployeeOption>(
+        "SELECT id::BIGINT AS id,
+                first_name || ' ' || last_name AS full_name,
+                role_function
+         FROM employees
+         ORDER BY last_name ASC, first_name ASC, id ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -2470,6 +2533,7 @@ async fn staffing_page(
     let teacher_rows = sqlx::query_as::<_, StaffingTeacherDbRow>(
         "SELECT
              es.subject_id,
+             e.id AS employee_id,
              e.first_name || ' ' || e.last_name AS full_name,
              e.role_function,
              e.color_code
@@ -2481,14 +2545,15 @@ async fn staffing_page(
     .await?;
 
     let mut teachers_by_subject: HashMap<i64, Vec<StaffingTeacherBadge>> = HashMap::new();
-    for tr in teacher_rows {
+    for tr_row in teacher_rows {
         teachers_by_subject
-            .entry(tr.subject_id)
+            .entry(tr_row.subject_id)
             .or_default()
             .push(StaffingTeacherBadge {
-                full_name: tr.full_name,
-                role_function: tr.role_function,
-                color_code: tr.color_code,
+                id: i64::from(tr_row.employee_id),
+                full_name: tr_row.full_name,
+                role_function: tr_row.role_function,
+                color_code: tr_row.color_code,
             });
     }
 
@@ -2515,25 +2580,48 @@ async fn staffing_page(
             });
     }
 
-    let total_courses = courses.len();
-    let mut courses_with_missing: usize = 0;
-    let mut total_missing_subjects: usize = 0;
+    // Identify parent project groups across the full catalog so single-course / single-employee filters keep project headings
+    let parents_with_children: HashSet<i64> = courses
+        .iter()
+        .filter_map(|c| c.parent_course_id)
+        .collect();
+    let mut group_order: Vec<i64> = Vec::new();
+    let mut group_meta: HashMap<i64, (String, String)> = HashMap::new();
+    for c in &courses {
+        if c.parent_course_id.is_none() && parents_with_children.contains(&i64::from(c.id)) {
+            let gid = i64::from(c.id);
+            group_order.push(gid);
+            group_meta.insert(
+                gid,
+                (
+                    c.name.clone(),
+                    resolve_course_color(c.color_code.as_deref(), c.session_type),
+                ),
+            );
+        }
+    }
 
-    let mut top_level_cards: Vec<(i32, StaffingCourseCard)> = Vec::new();
-    let mut children_by_parent: HashMap<i64, Vec<StaffingCourseCard>> = HashMap::new();
-
+    // Apply course_id and employee_id filters first
+    let mut filtered_cards: Vec<(Option<i64>, StaffingCourseCard)> = Vec::new();
     for c in courses {
-        let subjects = subjects_by_course
+        if selected_course_id > 0 && c.id != selected_course_id {
+            continue;
+        }
+
+        let mut subjects = subjects_by_course
             .remove(&i64::from(c.id))
             .unwrap_or_default();
+
+        if selected_employee_id > 0 {
+            subjects.retain(|s| s.teachers.iter().any(|t| t.id == selected_employee_id));
+            if subjects.is_empty() {
+                continue;
+            }
+        }
+
         let total_subjects = subjects.len();
         let missing_count = subjects.iter().filter(|s| s.missing_teacher).count();
         let staffed_subjects = total_subjects.saturating_sub(missing_count);
-
-        if missing_count > 0 {
-            courses_with_missing += 1;
-            total_missing_subjects += missing_count;
-        }
 
         let card = StaffingCourseCard {
             id: c.id,
@@ -2547,38 +2635,48 @@ async fn staffing_page(
             subjects,
         };
 
-        if let Some(pid) = c.parent_course_id {
-            children_by_parent.entry(pid).or_default().push(card);
+        filtered_cards.push((c.parent_course_id, card));
+    }
+
+    // Counts for the toggle pills reflect the active course/employee selection
+    let total_courses = filtered_cards.len();
+    let courses_with_missing = filtered_cards
+        .iter()
+        .filter(|(_, c)| c.missing_count > 0)
+        .count();
+
+    // Apply missing_only toggle
+    if missing_only {
+        filtered_cards.retain(|(_, c)| c.missing_count > 0);
+    }
+
+    let total_missing_subjects: usize = filtered_cards.iter().map(|(_, c)| c.missing_count).sum();
+
+    let mut grouped_map: HashMap<i64, Vec<StaffingCourseCard>> = HashMap::new();
+    let mut standalone_courses: Vec<StaffingCourseCard> = Vec::new();
+
+    for (parent_id, card) in filtered_cards {
+        let bucket_id = parent_id.unwrap_or_else(|| i64::from(card.id));
+        if group_meta.contains_key(&bucket_id) {
+            grouped_map.entry(bucket_id).or_default().push(card);
         } else {
-            top_level_cards.push((c.id, card));
+            standalone_courses.push(card);
         }
     }
 
     let mut project_groups: Vec<StaffingProjectGroup> = Vec::new();
-    let mut standalone_courses: Vec<StaffingCourseCard> = Vec::new();
-
-    for (main_id, main_card) in top_level_cards {
-        if let Some(mut tracks) = children_by_parent.remove(&i64::from(main_id)) {
-            let title = main_card.name.clone();
-            let color_code = main_card.color_code.clone();
-            let group_missing =
-                main_card.missing_count + tracks.iter().map(|t| t.missing_count).sum::<usize>();
-            let mut group_courses = Vec::with_capacity(1 + tracks.len());
-            group_courses.push(main_card);
-            group_courses.append(&mut tracks);
-            project_groups.push(StaffingProjectGroup {
-                title,
-                color_code,
-                missing_count: group_missing,
-                courses: group_courses,
-            });
-        } else {
-            standalone_courses.push(main_card);
+    for gid in group_order {
+        if let Some(group_courses) = grouped_map.remove(&gid) {
+            if let Some((title, color_code)) = group_meta.get(&gid) {
+                let group_missing: usize = group_courses.iter().map(|c| c.missing_count).sum();
+                project_groups.push(StaffingProjectGroup {
+                    title: title.clone(),
+                    color_code: color_code.clone(),
+                    missing_count: group_missing,
+                    courses: group_courses,
+                });
+            }
         }
-    }
-
-    for (_, mut orphans) in children_by_parent {
-        standalone_courses.append(&mut orphans);
     }
 
     Ok(HtmlTemplate(StaffingPageTemplate {
@@ -2588,6 +2686,12 @@ async fn staffing_page(
         total_courses,
         courses_with_missing,
         total_missing_subjects,
+        courses_options,
+        employees_options,
+        selected_course_id,
+        selected_employee_id,
+        missing_only,
+        has_active_filters,
         project_groups,
         standalone_courses,
     }))
