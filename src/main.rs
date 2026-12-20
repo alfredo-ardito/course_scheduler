@@ -1,5 +1,6 @@
 mod auth;
 mod errors;
+mod i18n;
 mod models;
 mod routes;
 
@@ -66,10 +67,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             auth::require_auth,
         ));
 
-    let app = Router::new()
-        .route("/health", get(health_check))
+    let app_routes = Router::new()
+        .merge(i18n::router())
         .merge(auth::public_router())
         .merge(protected)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            i18n::resolve_lang,
+        ));
+
+    let app = Router::new()
+        .route("/health", get(health_check))
+        .merge(app_routes)
         .with_state(state);
 
     let addr = env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:3000".to_string());

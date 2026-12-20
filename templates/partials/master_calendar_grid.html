@@ -7,7 +7,7 @@
               hx-include=".mc-filter"
               hx-target="#master-calendar-container"
               hx-swap="innerHTML">
-        &larr; Prev
+        &larr; {{ tr.t("common.prev") }}
       </button>
       <h2>{{ cal.month_label }}</h2>
       <button type="button"
@@ -16,31 +16,29 @@
               hx-include=".mc-filter"
               hx-target="#master-calendar-container"
               hx-swap="innerHTML">
-        Next &rarr;
+        {{ tr.t("common.next") }} &rarr;
       </button>
     </div>
     <div class="calendar-legend">
-      <span class="badge badge-warning">Holiday / Closed</span>
-      <span>Click any lesson to open its course calendar</span>
+      <span class="badge badge-warning">{{ tr.t("cal.legend_holiday") }}</span>
+      <span>{{ tr.t("master.legend_click") }}</span>
     </div>
   </div>
 
   <div class="master-summary" role="status" aria-live="polite">
-    <span>Showing <strong>{{ cal.total_lessons }}</strong> lesson(s)</span>
+    <span>{{ tr.t("dash.showing") }} <strong>{{ cal.total_lessons }}</strong> {{ tr.t("master.lessons_word") }}</span>
     <span aria-hidden="true">·</span>
-    <span><strong>{{ cal.total_hours }}</strong> total hours</span>
-    <span aria-hidden="true">·</span>
-    <span>across <strong>{{ cal.active_days }}</strong> active day(s)</span>
+    <span><strong>{{ cal.total_hours }}</strong> {{ tr.t("master.total_hours_across") }} <strong>{{ cal.active_days }}</strong> {{ tr.t("master.active_days") }}</span>
   </div>
 
-  <div class="calendar-grid" role="grid" aria-label="{{ cal.month_label }} master timetable">
-    <div class="calendar-weekday" role="columnheader" aria-label="Monday"><span class="wd-full">Mon</span><span class="wd-short" aria-hidden="true">M</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Tuesday"><span class="wd-full">Tue</span><span class="wd-short" aria-hidden="true">T</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Wednesday"><span class="wd-full">Wed</span><span class="wd-short" aria-hidden="true">W</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Thursday"><span class="wd-full">Thu</span><span class="wd-short" aria-hidden="true">T</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Friday"><span class="wd-full">Fri</span><span class="wd-short" aria-hidden="true">F</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Saturday"><span class="wd-full">Sat</span><span class="wd-short" aria-hidden="true">S</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Sunday"><span class="wd-full">Sun</span><span class="wd-short" aria-hidden="true">S</span></div>
+  <div class="calendar-grid" role="grid" aria-label="{{ cal.month_label }}">
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.mon") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.mon") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.tue") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.tue") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.wed") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.wed") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.thu") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.thu") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.fri") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.fri") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.sat") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.sat") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.sun") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.sun") }}</span></div>
 
     {% for day in cal.days %}
     <div class="calendar-day {% if !day.in_current_month %}outside-month{% endif %} {% if day.is_weekend %}inactive-weekday{% endif %} {% if !day.holiday_name.is_empty() %}is-holiday{% endif %} {% if day.is_today %}is-today{% endif %}"

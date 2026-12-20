@@ -4,42 +4,42 @@
   <form id="link-host-company-form" class="form-grid" style="margin-block-end:1rem;" action="/api/courses/{{ course_id }}/host-companies" method="POST">
     <div class="form-row">
       <div class="field">
-        <label for="hc-select">Link Stage Host Company</label>
+        <label for="hc-select">{{ tr.t("hc.add_company") }}</label>
         <select id="hc-select" name="host_company_id" required>
-          <option value="">— Select a company —</option>
+          <option value="">{{ tr.t("hc.select_company") }}</option>
           {% for hc in available_host_companies %}
           <option value="{{ hc.id }}">{{ hc.name }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="field">
-        <label for="hc-slots">Max Slots (optional)</label>
-        <input id="hc-slots" name="max_slots" type="number" min="1" step="1" placeholder="e.g. 2">
+        <label for="hc-slots">{{ tr.t("hc.max_slots") }}</label>
+        <input id="hc-slots" name="max_slots" type="number" min="1" step="1" placeholder="2">
       </div>
       <div class="field">
-        <label for="hc-notes">Notes (optional)</label>
-        <input id="hc-notes" name="notes" type="text" placeholder="Department or tutor notes">
+        <label for="hc-notes">{{ tr.t("common.notes") }}</label>
+        <input id="hc-notes" name="notes" type="text">
       </div>
     </div>
     <div>
-      <button type="submit" class="btn btn-primary btn-sm">Link Company</button>
+      <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("cs.link_btn") }}</button>
     </div>
   </form>
 
   <div tabindex="0" role="region" aria-labelledby="host-companies-table-caption" class="table-wrap table-wrapper">
     <table>
-      <caption id="host-companies-table-caption">Stage Host Companies ({{ linked_host_companies.len() }})</caption>
+      <caption id="host-companies-table-caption">{{ tr.t("cal.section_companies") }} ({{ linked_host_companies.len() }})</caption>
       <thead>
         <tr>
-          <th>Company</th>
-          <th>Max Slots</th>
-          <th>Notes</th>
-          <th>Actions</th>
+          <th>{{ tr.t("hc.company") }}</th>
+          <th>{{ tr.t("hc.max_slots") }}</th>
+          <th>{{ tr.t("common.notes") }}</th>
+          <th>{{ tr.t("common.actions") }}</th>
         </tr>
       </thead>
       <tbody>
         {% if linked_host_companies.is_empty() %}
-        <tr><td colspan="4" class="empty-state">No host companies linked to this course yet.</td></tr>
+        <tr><td colspan="4" class="empty-state">{{ tr.t("hc.empty") }}</td></tr>
         {% else %}
         {% for hc in linked_host_companies %}
         <tr>
@@ -50,7 +50,7 @@
             <button type="button"
                     class="btn btn-danger btn-sm unlink-company-btn"
                     data-url="/api/courses/{{ course_id }}/host-companies/{{ hc.host_company_id }}">
-              Unlink
+              {{ tr.t("common.unlink") }}
             </button>
           </td>
         </tr>

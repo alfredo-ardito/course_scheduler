@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ tr.code() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Course Scheduler{% endblock %} — Course &amp; Timetable Scheduler</title>
+  <title>{% block title %}{{ tr.t("app.brand") }}{% endblock %} — {{ tr.t("app.title") }}</title>
   <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
   <style>
     :root {
@@ -148,6 +148,31 @@
       text-transform: uppercase;
       color: var(--primary);
       font-weight: 700;
+    }
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 0.45rem;
+      overflow: hidden;
+      background: var(--surface-muted);
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .lang-toggle a {
+      padding: 0.28rem 0.48rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      line-height: 1.1;
+    }
+    .lang-toggle a:hover {
+      background: var(--border);
+      color: var(--text);
+      text-decoration: none;
+    }
+    .lang-toggle a.active {
+      background: var(--primary);
+      color: #ffffff;
     }
 
     /* Main Container */
@@ -1144,31 +1169,35 @@
     <div class="header-inner">
       <a class="site-logo" href="/">
         <span class="logo-badge" aria-hidden="true">CS</span>
-        <span>Course Scheduler</span>
+        <span>{{ tr.t("app.brand") }}</span>
       </a>
       <nav class="site-nav" aria-label="Primary">
         <ul>
-          <li><a href="/" {% if active_nav == "courses" %}aria-current="page"{% endif %}>Courses</a></li>
-          <li><a href="/calendar" {% if active_nav == "calendar" %}aria-current="page"{% endif %}>Master Calendar</a></li>
-          <li><a href="/staffing" {% if active_nav == "staffing" %}aria-current="page"{% endif %}>Staffing</a></li>
-          <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>Employees</a></li>
-          <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>Subjects</a></li>
-          <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>Classrooms</a></li>
-          <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>Students</a></li>
-          <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>Holidays</a></li>
-          <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>School</a></li>
+          <li><a href="/" {% if active_nav == "courses" %}aria-current="page"{% endif %}>{{ tr.t("nav.courses") }}</a></li>
+          <li><a href="/calendar" {% if active_nav == "calendar" %}aria-current="page"{% endif %}>{{ tr.t("nav.calendar") }}</a></li>
+          <li><a href="/staffing" {% if active_nav == "staffing" %}aria-current="page"{% endif %}>{{ tr.t("nav.staffing") }}</a></li>
+          <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>{{ tr.t("nav.employees") }}</a></li>
+          <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>{{ tr.t("nav.subjects") }}</a></li>
+          <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>{{ tr.t("nav.classrooms") }}</a></li>
+          <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>{{ tr.t("nav.students") }}</a></li>
+          <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>{{ tr.t("nav.holidays") }}</a></li>
+          <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>{{ tr.t("nav.school") }}</a></li>
           {% if current_user.is_admin() %}
-          <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>Users</a></li>
+          <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
           {% endif %}
         </ul>
       </nav>
       <div class="header-user">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <a href="/lang/it" data-lang-link="it" class="{% if tr.is_it() %}active{% endif %}" {% if tr.is_it() %}aria-current="true"{% endif %}>IT</a>
+          <a href="/lang/en" data-lang-link="en" class="{% if tr.is_en() %}active{% endif %}" {% if tr.is_en() %}aria-current="true"{% endif %}>EN</a>
+        </div>
         <span class="user-badge" title="{{ current_user.display_name() }}">
           <span>{{ current_user.username }}</span>
-          {% if current_user.is_admin() %}<span class="user-badge-role">Admin</span>{% endif %}
+          {% if current_user.is_admin() %}<span class="user-badge-role">{{ tr.t("nav.admin_badge") }}</span>{% endif %}
         </span>
         <form method="POST" action="/logout" style="margin:0;">
-          <button type="submit" class="btn btn-secondary btn-sm">Logout</button>
+          <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("nav.logout") }}</button>
         </form>
       </div>
     </div>
@@ -1224,6 +1253,13 @@
       if (!el) return;
       el.className = `alert alert-${type}`;
       el.textContent = message || '';
+    }
+
+    // Preserve current path + query params when switching language
+    for (const link of document.querySelectorAll('[data-lang-link]')) {
+      const code = link.dataset.langLink;
+      const next = encodeURIComponent(window.location.pathname + window.location.search);
+      link.href = `/lang/${code}?next=${next}`;
     }
   </script>
   {% block scripts %}{% endblock %}

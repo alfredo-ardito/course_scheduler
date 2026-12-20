@@ -1,114 +1,114 @@
 <dialog id="edit-course-dialog" closedby="any" aria-labelledby="edit-course-title">
   <div class="dialog-header">
-    <h1 id="edit-course-title">Edit Course</h1>
+    <h1 id="edit-course-title">{{ tr.t("course.edit_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
     <div id="edit-course-modal-alert" class="alert" role="alert" aria-live="polite"></div>
     <p style="margin:0 0 0.9rem;font-size:0.84rem;color:var(--text-muted);">
-      Updating course defaults will keep all already-scheduled lessons intact.
+      {{ tr.t("course.edit_note") }}
     </p>
     <form id="edit-course-form" class="form-grid" method="POST" novalidate>
       <input type="hidden" id="ec-id" name="id">
 
       <div class="field">
-        <label for="ec-name">Course Name <span aria-hidden="true">*</span></label>
+        <label for="ec-name">{{ tr.t("course.name") }} <span aria-hidden="true">*</span></label>
         <input id="ec-name" name="name" type="text" required autofocus>
       </div>
 
       <div class="field">
-        <label for="ec-desc">Description</label>
+        <label for="ec-desc">{{ tr.t("common.description") }}</label>
         <textarea id="ec-desc" name="description" rows="2"></textarea>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="ec-total">Total Hours <span aria-hidden="true">*</span></label>
+          <label for="ec-total">{{ tr.t("course.total_hours") }} <span aria-hidden="true">*</span></label>
           <input id="ec-total" name="total_hours" type="number" step="0.5" required>
         </div>
         <div class="field">
-          <label for="ec-classroom-hours">Classroom Hours</label>
+          <label for="ec-classroom-hours">{{ tr.t("course.classroom_hours") }}</label>
           <input id="ec-classroom-hours" name="classroom_hours" type="number" step="0.5" min="0">
         </div>
         <div class="field">
-          <label for="ec-stage-hours">Stage Hours</label>
+          <label for="ec-stage-hours">{{ tr.t("course.stage_hours") }}</label>
           <input id="ec-stage-hours" name="stage_hours" type="number" step="0.5" min="0" value="0">
         </div>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="ec-daily">Daily Hours <span aria-hidden="true">*</span></label>
+          <label for="ec-daily">{{ tr.t("course.daily_hours") }} <span aria-hidden="true">*</span></label>
           <input id="ec-daily" name="daily_hours" type="number" step="0.5" required>
         </div>
         <div class="field">
-          <label for="ec-start">Start Date <span aria-hidden="true">*</span></label>
+          <label for="ec-start">{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></label>
           <input id="ec-start" name="start_date" type="date" required>
         </div>
         <div class="field">
-          <label for="ec-time">Daily Start Time <span aria-hidden="true">*</span></label>
+          <label for="ec-time">{{ tr.t("course.daily_start_time") }} <span aria-hidden="true">*</span></label>
           <input id="ec-time" name="daily_start_time" type="time" required>
         </div>
       </div>
 
       <fieldset>
-        <legend>Session Type <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("course.session_type") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
           <label class="choice-item">
             <input type="radio" name="session_type" value="MORNING">
-            <span>Morning</span>
+            <span>{{ tr.t("common.morning") }}</span>
           </label>
           <label class="choice-item">
             <input type="radio" name="session_type" value="AFTERNOON">
-            <span>Afternoon</span>
+            <span>{{ tr.t("common.afternoon") }}</span>
           </label>
         </div>
       </fieldset>
 
       <div class="field">
-        <label for="ec-room">Default Classroom</label>
+        <label for="ec-room">{{ tr.t("course.default_classroom") }}</label>
         <select id="ec-room" name="classroom_id">
-          <option value="">— Unassigned —</option>
+          <option value="">— {{ tr.t("common.unassigned") }} —</option>
           {% for room in classrooms %}
-          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} seats){% when None %}{% endmatch %}</option>
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} {{ tr.t("common.seats") }}){% when None %}{% endmatch %}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="ec-parent">Parent Course (optional)</label>
+          <label for="ec-parent">{{ tr.t("course.parent_course") }}</label>
           <select id="ec-parent" name="parent_course_id">
-            <option value="">— Main / Standalone Course —</option>
+            <option value="">{{ tr.t("course.parent_none") }}</option>
             {% for pc in parent_course_options %}
             <option value="{{ pc.id }}">{{ pc.name }}</option>
             {% endfor %}
           </select>
         </div>
         <div class="field">
-          <label for="ec-color">Accent Color</label>
+          <label for="ec-color">{{ tr.t("course.accent_color") }}</label>
           <input id="ec-color" name="color_code" type="color" value="#2563eb" style="inline-size:100%;block-size:2.45rem;padding:0.2rem;cursor:pointer;">
         </div>
       </div>
 
       <fieldset>
-        <legend>Active Weekdays <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("course.active_weekdays") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1"><span>Mon</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2"><span>Tue</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3"><span>Wed</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4"><span>Thu</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5"><span>Fri</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>Sat</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>Sun</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1"><span>{{ tr.t("wd.mon") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2"><span>{{ tr.t("wd.tue") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3"><span>{{ tr.t("wd.wed") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4"><span>{{ tr.t("wd.thu") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5"><span>{{ tr.t("wd.fri") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>{{ tr.t("wd.sat") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>{{ tr.t("wd.sun") }}</span></label>
         </div>
       </fieldset>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-edit-course" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="edit-course-form" class="btn btn-primary">Save Changes</button>
+    <button type="button" id="cancel-edit-course" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-course-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>

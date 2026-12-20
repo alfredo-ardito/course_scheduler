@@ -16,6 +16,7 @@ use sqlx::{FromRow, PgPool};
 use crate::{
     auth::AuthUser,
     errors::AppError,
+    i18n::I18n,
     models::{
         Classroom, CourseHostCompanyView, CourseSubjectProgress, CourseWithProgress, Employee,
         Holiday, HostCompany, ScheduleEntryView, SchoolSettings, SessionType, Student, Subject,
@@ -216,6 +217,7 @@ pub struct EmployeeRowView {
 struct DashboardTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     today: String,
     total_courses_count: usize,
     morning_courses_count: usize,
@@ -238,6 +240,7 @@ pub struct BulkEmployeeOption {
 struct CourseCalendarTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     course_id: i32,
     header: CourseHeaderView,
     cal: CalendarMonthView,
@@ -256,12 +259,14 @@ struct CourseCalendarTemplate {
 #[derive(Template)]
 #[template(path = "partials/course_header.html")]
 struct CourseHeaderPartialTemplate {
+    tr: I18n,
     header: CourseHeaderView,
 }
 
 #[derive(Template)]
 #[template(path = "partials/course_calendar_grid.html")]
 struct CourseCalendarGridPartialTemplate {
+    tr: I18n,
     course_id: i32,
     cal: CalendarMonthView,
 }
@@ -269,6 +274,7 @@ struct CourseCalendarGridPartialTemplate {
 #[derive(Template)]
 #[template(path = "partials/course_subjects.html")]
 struct CourseSubjectsPartialTemplate {
+    tr: I18n,
     course_id: i32,
     linked_subjects: Vec<CourseSubjectProgress>,
     available_subjects: Vec<Subject>,
@@ -277,6 +283,7 @@ struct CourseSubjectsPartialTemplate {
 #[derive(Template)]
 #[template(path = "partials/course_enrollments.html")]
 struct CourseEnrollmentsPartialTemplate {
+    tr: I18n,
     course_id: i32,
     enrolled_students: Vec<Student>,
     available_students: Vec<Student>,
@@ -285,6 +292,7 @@ struct CourseEnrollmentsPartialTemplate {
 #[derive(Template)]
 #[template(path = "partials/course_host_companies.html")]
 struct CourseHostCompaniesPartialTemplate {
+    tr: I18n,
     course_id: i32,
     linked_host_companies: Vec<CourseHostCompanyView>,
     available_host_companies: Vec<HostCompany>,
@@ -295,6 +303,7 @@ struct CourseHostCompaniesPartialTemplate {
 struct SchoolPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     school: SchoolSettings,
     host_companies: Vec<HostCompany>,
 }
@@ -304,6 +313,7 @@ struct SchoolPageTemplate {
 struct EmployeesPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     employees: Vec<EmployeeRowView>,
     all_subjects: Vec<Subject>,
 }
@@ -313,6 +323,7 @@ struct EmployeesPageTemplate {
 struct SubjectsPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     subjects: Vec<Subject>,
 }
 
@@ -321,6 +332,7 @@ struct SubjectsPageTemplate {
 struct ClassroomsPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     classrooms: Vec<Classroom>,
 }
 
@@ -329,6 +341,7 @@ struct ClassroomsPageTemplate {
 struct StudentsPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     students: Vec<Student>,
 }
 
@@ -337,6 +350,7 @@ struct StudentsPageTemplate {
 struct HolidaysPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     current_year: i32,
     holidays: Vec<HolidayRowView>,
 }
@@ -387,6 +401,7 @@ struct CourseOption {
 struct MasterCalendarPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     cal: MasterCalendarMonthView,
     courses: Vec<CourseOption>,
     classrooms: Vec<Classroom>,
@@ -400,6 +415,7 @@ struct MasterCalendarPageTemplate {
 #[derive(Template)]
 #[template(path = "partials/master_calendar_grid.html")]
 struct MasterCalendarGridPartialTemplate {
+    tr: I18n,
     cal: MasterCalendarMonthView,
 }
 
@@ -418,6 +434,7 @@ pub struct PrintLessonRow {
 #[derive(Template)]
 #[template(path = "course_print.html")]
 struct CoursePrintTemplate {
+    tr: I18n,
     school: SchoolSettings,
     school_full_address: String,
     header: CourseHeaderView,
@@ -470,6 +487,7 @@ pub struct StaffingProjectGroup {
 struct StaffingPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     total_courses: usize,
     courses_with_missing: usize,
     total_missing_subjects: usize,
@@ -511,6 +529,7 @@ pub struct PosterLegendItem {
 #[derive(Template)]
 #[template(path = "master_calendar_print.html")]
 struct MasterCalendarPrintTemplate {
+    tr: I18n,
     school: SchoolSettings,
     school_full_address: String,
     cal: MasterCalendarMonthView,
@@ -535,13 +554,6 @@ struct MasterCalendarPrintTemplate {
 
 // --- Helpers ---
 
-fn session_label(st: SessionType) -> &'static str {
-    match st {
-        SessionType::Morning => "Morning",
-        SessionType::Afternoon => "Afternoon",
-    }
-}
-
 fn session_type_value(st: SessionType) -> &'static str {
     match st {
         SessionType::Morning => "MORNING",
@@ -555,34 +567,6 @@ fn format_weekdays_csv(weekdays: &[i32]) -> String {
         .map(|d| d.to_string())
         .collect::<Vec<_>>()
         .join(",")
-}
-
-fn format_weekdays(weekdays: &[i32]) -> String {
-    let mut sorted: Vec<i32> = weekdays.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-
-    if sorted == [1, 2, 3, 4, 5] {
-        return "Mon–Fri".to_string();
-    }
-    if sorted == [1, 2, 3, 4, 5, 6, 7] {
-        return "Mon–Sun".to_string();
-    }
-
-    sorted
-        .into_iter()
-        .filter_map(|d| match d {
-            1 => Some("Mon"),
-            2 => Some("Tue"),
-            3 => Some("Wed"),
-            4 => Some("Thu"),
-            5 => Some("Fri"),
-            6 => Some("Sat"),
-            7 => Some("Sun"),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 fn compute_progress_pct(scheduled: Decimal, total: Decimal) -> i32 {
@@ -601,24 +585,6 @@ fn compute_default_end_time(start_time: NaiveTime, daily_hours: Decimal) -> Stri
         .max(15);
     let (end, _) = start_time.overflowing_add_signed(Duration::minutes(mins));
     end.format("%H:%M").to_string()
-}
-
-fn month_name(month: u32) -> &'static str {
-    match month {
-        1 => "January",
-        2 => "February",
-        3 => "March",
-        4 => "April",
-        5 => "May",
-        6 => "June",
-        7 => "July",
-        8 => "August",
-        9 => "September",
-        10 => "October",
-        11 => "November",
-        12 => "December",
-        _ => "Month",
-    }
 }
 
 fn format_classroom_hours(classroom_hours: Option<Decimal>) -> (String, String) {
@@ -670,14 +636,15 @@ struct CourseSubjectWarningRow {
 async fn build_course_header(
     pool: &PgPool,
     course: &CourseWithProgress,
+    tr: I18n,
 ) -> Result<CourseHeaderView, AppError> {
     let classroom_name = match course.classroom_id {
         Some(cid) => sqlx::query_scalar::<_, String>("SELECT name FROM classrooms WHERE id = $1")
             .bind(cid)
             .fetch_optional(pool)
             .await?
-            .unwrap_or_else(|| "Unassigned".to_string()),
-        None => "Unassigned".to_string(),
+            .unwrap_or_else(|| tr.t("common.unassigned").to_string()),
+        None => tr.t("common.unassigned").to_string(),
     };
 
     let projection = calculate_projected_end_date(
@@ -749,10 +716,7 @@ async fn build_course_header(
         if !row.subject_category.eq_ignore_ascii_case("STAGE") && row.qualified_count == 0 {
             missing_teachers_count += 1;
             if remaining > Decimal::ZERO {
-                course_warnings.push(format!(
-                    "Subject '{}' has no qualified employees assigned; {:.2}h left unplaced.",
-                    row.subject_name, remaining
-                ));
+                course_warnings.push(tr.missing_teacher_warning(&row.subject_name, remaining));
             }
         }
     }
@@ -761,24 +725,19 @@ async fn build_course_header(
     let has_remaining = course.remaining_hours > Decimal::ZERO;
     let has_classroom = course.classroom_id.is_some();
     let can_auto_distribute = subjects_hours_match && has_remaining && has_classroom;
-    let auto_distribute_disabled_reason = if !subjects_hours_match {
-        format!(
-            "Total subject hours ({subjects_required_hours}h) must match course total hours ({}h).",
-            course.total_hours
-        )
-    } else if !has_remaining {
-        "All course hours are already scheduled.".to_string()
-    } else if !has_classroom {
-        "Assign a default classroom to this course first.".to_string()
-    } else {
-        "Automatically distribute remaining subject hours across the calendar.".to_string()
-    };
+    let auto_distribute_disabled_reason = tr.auto_distribute_reason(
+        subjects_hours_match,
+        has_remaining,
+        has_classroom,
+        subjects_required_hours,
+        course.total_hours,
+    );
 
     Ok(CourseHeaderView {
         id: course.id,
         name: course.name.clone(),
         description: course.description.clone().unwrap_or_default(),
-        session_label: session_label(course.session_type),
+        session_label: tr.session_label(course.session_type),
         session_type_value: session_type_value(course.session_type),
         start_date: course.start_date.format("%Y-%m-%d").to_string(),
         daily_start_time: course.daily_start_time.format("%H:%M").to_string(),
@@ -790,7 +749,7 @@ async fn build_course_header(
             .map(|id| id.to_string())
             .unwrap_or_default(),
         classroom_name,
-        weekdays_label: format_weekdays(&course.active_weekdays),
+        weekdays_label: tr.format_weekdays(&course.active_weekdays),
         active_weekdays_csv: format_weekdays_csv(&course.active_weekdays),
         total_hours: course.total_hours,
         classroom_hours_str,
@@ -832,27 +791,12 @@ fn resolve_course_color(raw: Option<&str>, session: SessionType) -> String {
     }
 }
 
-fn course_track_tag(name: &str, parent_course_id: Option<i64>, session: SessionType) -> &'static str {
-    if parent_course_id.is_none() {
-        return "Main Course";
-    }
-    let lower = name.to_lowercase();
-    if lower.contains("orientamento") {
-        "Orientamento"
-    } else if lower.contains("start-up") || lower.contains("startup") {
-        "Start-Up"
-    } else if session == SessionType::Afternoon {
-        "Afternoon Track"
-    } else {
-        "Linked Track"
-    }
-}
-
 async fn build_calendar_month(
     pool: &PgPool,
     course: &CourseWithProgress,
     year: i32,
     month: u32,
+    tr: I18n,
 ) -> Result<CalendarMonthView, AppError> {
     let (year, month) = if (1..=12).contains(&month) {
         (year, month)
@@ -975,7 +919,7 @@ async fn build_calendar_month(
     Ok(CalendarMonthView {
         year,
         month,
-        month_label: format!("{} {}", month_name(month), year),
+        month_label: format!("{} {}", tr.month_name(month), year),
         prev_year,
         prev_month,
         next_year,
@@ -1121,6 +1065,7 @@ async fn fetch_host_companies_split(
 async fn dashboard_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let courses = sqlx::query_as::<_, CourseWithProgress>(
         "SELECT
@@ -1214,19 +1159,19 @@ async fn dashboard_page(
         let classroom_name = c
             .classroom_id
             .and_then(|id| classroom_names.get(&id).cloned())
-            .unwrap_or_else(|| "Unassigned".to_string());
+            .unwrap_or_else(|| tr.t("common.unassigned").to_string());
 
         let progress_pct = compute_progress_pct(c.scheduled_hours, c.total_hours);
         let (classroom_hours_str, classroom_hours_display) =
             format_classroom_hours(c.classroom_hours);
-        let track_tag = course_track_tag(&c.name, c.parent_course_id, c.session_type);
+        let track_tag = tr.track_tag(&c.name, c.parent_course_id, c.session_type);
         let color_code = resolve_course_color(c.color_code.as_deref(), c.session_type);
 
         let card = CourseCardView {
             id: c.id,
             name: c.name,
             description: c.description.unwrap_or_default(),
-            session_label: session_label(c.session_type),
+            session_label: tr.session_label(c.session_type),
             session_type_value: session_type_value(c.session_type),
             daily_start_time: c.daily_start_time.format("%H:%M").to_string(),
             daily_hours: c.daily_hours,
@@ -1234,7 +1179,7 @@ async fn dashboard_page(
             classroom_name,
             start_date: c.start_date.format("%Y-%m-%d").to_string(),
             projected_end_date: projection.projected_end_date.format("%Y-%m-%d").to_string(),
-            weekdays_label: format_weekdays(&c.active_weekdays),
+            weekdays_label: tr.format_weekdays(&c.active_weekdays),
             active_weekdays_csv: format_weekdays_csv(&c.active_weekdays),
             scheduled_hours: c.scheduled_hours,
             total_hours: c.total_hours,
@@ -1293,6 +1238,7 @@ async fn dashboard_page(
     Ok(HtmlTemplate(DashboardTemplate {
         active_nav: "courses",
         current_user,
+        tr,
         today,
         total_courses_count,
         morning_courses_count,
@@ -1307,15 +1253,16 @@ async fn dashboard_page(
 async fn course_calendar_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
     Query(query): Query<CalendarQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
-    let header = build_course_header(&state.pool, &course).await?;
+    let header = build_course_header(&state.pool, &course, tr).await?;
 
     let year = query.year.unwrap_or_else(|| course.start_date.year());
     let month = query.month.unwrap_or_else(|| course.start_date.month());
-    let cal = build_calendar_month(&state.pool, &course, year, month).await?;
+    let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
 
     let (linked_subjects, available_subjects, all_subjects) =
         fetch_course_subjects_split(&state.pool, course_id).await?;
@@ -1399,6 +1346,7 @@ async fn course_calendar_page(
     Ok(HtmlTemplate(CourseCalendarTemplate {
         active_nav: "courses",
         current_user,
+        tr,
         course_id,
         header,
         cal,
@@ -1417,23 +1365,26 @@ async fn course_calendar_page(
 
 async fn course_header_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
-    let header = build_course_header(&state.pool, &course).await?;
-    Ok(HtmlTemplate(CourseHeaderPartialTemplate { header }))
+    let header = build_course_header(&state.pool, &course, tr).await?;
+    Ok(HtmlTemplate(CourseHeaderPartialTemplate { tr, header }))
 }
 
 async fn course_calendar_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
     Query(query): Query<CalendarQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
     let year = query.year.unwrap_or_else(|| course.start_date.year());
     let month = query.month.unwrap_or_else(|| course.start_date.month());
-    let cal = build_calendar_month(&state.pool, &course, year, month).await?;
+    let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
     Ok(HtmlTemplate(CourseCalendarGridPartialTemplate {
+        tr,
         course_id,
         cal,
     }))
@@ -1441,12 +1392,14 @@ async fn course_calendar_partial(
 
 async fn course_subjects_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let _course = fetch_course_row(&state.pool, course_id).await?;
     let (linked_subjects, available_subjects, _) =
         fetch_course_subjects_split(&state.pool, course_id).await?;
     Ok(HtmlTemplate(CourseSubjectsPartialTemplate {
+        tr,
         course_id,
         linked_subjects,
         available_subjects,
@@ -1455,12 +1408,14 @@ async fn course_subjects_partial(
 
 async fn course_enrollments_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let _course = fetch_course_row(&state.pool, course_id).await?;
     let (enrolled_students, available_students) =
         fetch_enrollments_split(&state.pool, course_id).await?;
     Ok(HtmlTemplate(CourseEnrollmentsPartialTemplate {
+        tr,
         course_id,
         enrolled_students,
         available_students,
@@ -1469,12 +1424,14 @@ async fn course_enrollments_partial(
 
 async fn course_host_companies_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let _course = fetch_course_row(&state.pool, course_id).await?;
     let (linked_host_companies, available_host_companies) =
         fetch_host_companies_split(&state.pool, course_id).await?;
     Ok(HtmlTemplate(CourseHostCompaniesPartialTemplate {
+        tr,
         course_id,
         linked_host_companies,
         available_host_companies,
@@ -1484,10 +1441,11 @@ async fn course_host_companies_partial(
 async fn school_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email
+                address, postal_code, city, province, phone, fax, email, default_language
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -1507,6 +1465,7 @@ async fn school_page(
         phone: None,
         fax: None,
         email: None,
+        default_language: "it".to_string(),
     });
 
     let host_companies = sqlx::query_as::<_, HostCompany>(
@@ -1520,6 +1479,7 @@ async fn school_page(
     Ok(HtmlTemplate(SchoolPageTemplate {
         active_nav: "school",
         current_user,
+        tr,
         school,
         host_companies,
     }))
@@ -1535,6 +1495,7 @@ struct EmployeeSubjectJoinRow {
 async fn employees_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let employees_raw = sqlx::query_as::<_, Employee>(
         "SELECT id, first_name, last_name, email, phone, color_code,
@@ -1605,6 +1566,7 @@ async fn employees_page(
     Ok(HtmlTemplate(EmployeesPageTemplate {
         active_nav: "employees",
         current_user,
+        tr,
         employees,
         all_subjects,
     }))
@@ -1613,6 +1575,7 @@ async fn employees_page(
 async fn subjects_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let subjects = sqlx::query_as::<_, Subject>(
         "SELECT id, name, description, default_hours, category
@@ -1633,6 +1596,7 @@ async fn subjects_page(
     Ok(HtmlTemplate(SubjectsPageTemplate {
         active_nav: "subjects",
         current_user,
+        tr,
         subjects,
     }))
 }
@@ -1640,6 +1604,7 @@ async fn subjects_page(
 async fn classrooms_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let classrooms = sqlx::query_as::<_, Classroom>(
         "SELECT id, name, capacity, location
@@ -1652,6 +1617,7 @@ async fn classrooms_page(
     Ok(HtmlTemplate(ClassroomsPageTemplate {
         active_nav: "classrooms",
         current_user,
+        tr,
         classrooms,
     }))
 }
@@ -1659,6 +1625,7 @@ async fn classrooms_page(
 async fn students_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let students = sqlx::query_as::<_, Student>(
         "SELECT id, first_name, last_name, email, phone
@@ -1671,6 +1638,7 @@ async fn students_page(
     Ok(HtmlTemplate(StudentsPageTemplate {
         active_nav: "students",
         current_user,
+        tr,
         students,
     }))
 }
@@ -1678,6 +1646,7 @@ async fn students_page(
 async fn holidays_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let rows = sqlx::query_as::<_, Holiday>(
         "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
@@ -1702,7 +1671,7 @@ async fn holidays_page(
             let end_year_str = h.end_year.map(|v| v.to_string()).unwrap_or_default();
 
             let recurrence_label = if h.is_recurring {
-                "Every year".to_string()
+                tr.t("common.every_year").to_string()
             } else {
                 match (h.year, h.end_year) {
                     (Some(sy), Some(ey)) if ey != sy => format!("{sy}–{ey}"),
@@ -1732,6 +1701,7 @@ async fn holidays_page(
     Ok(HtmlTemplate(HolidaysPageTemplate {
         active_nav: "holidays",
         current_user,
+        tr,
         current_year,
         holidays,
     }))
@@ -1839,6 +1809,7 @@ struct MasterScheduleRow {
 async fn build_master_calendar(
     pool: &PgPool,
     query: &MasterCalendarQuery,
+    tr: I18n,
 ) -> Result<MasterCalendarMonthView, AppError> {
     let (year, month) = resolve_master_month(pool, query.month.as_deref()).await?;
     let course_id = parse_opt_i32(&query.course_id);
@@ -1976,7 +1947,7 @@ async fn build_master_calendar(
         month_ym: format!("{year:04}-{month:02}"),
         prev_ym: format!("{prev_year:04}-{prev_month:02}"),
         next_ym: format!("{next_year:04}-{next_month:02}"),
-        month_label: format!("{} {}", month_name(month), year),
+        month_label: format!("{} {}", tr.month_name(month), year),
         total_lessons,
         total_hours,
         active_days: active_day_set.len(),
@@ -1987,9 +1958,10 @@ async fn build_master_calendar(
 async fn master_calendar_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Query(query): Query<MasterCalendarQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let cal = build_master_calendar(&state.pool, &query).await?;
+    let cal = build_master_calendar(&state.pool, &query, tr).await?;
 
     let courses = sqlx::query_as::<_, CourseOption>(
         "SELECT id, name FROM courses ORDER BY session_type ASC, name ASC, id ASC",
@@ -2018,6 +1990,7 @@ async fn master_calendar_page(
     Ok(HtmlTemplate(MasterCalendarPageTemplate {
         active_nav: "calendar",
         current_user,
+        tr,
         cal,
         courses,
         classrooms,
@@ -2031,10 +2004,11 @@ async fn master_calendar_page(
 
 async fn master_calendar_grid_partial(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Query(query): Query<MasterCalendarQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let cal = build_master_calendar(&state.pool, &query).await?;
-    Ok(HtmlTemplate(MasterCalendarGridPartialTemplate { cal }))
+    let cal = build_master_calendar(&state.pool, &query, tr).await?;
+    Ok(HtmlTemplate(MasterCalendarGridPartialTemplate { tr, cal }))
 }
 
 fn normalize_paper_size(val: Option<&str>) -> (&'static str, &'static str) {
@@ -2063,6 +2037,7 @@ struct CourseLegendRow {
 
 async fn master_calendar_print_page(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Query(query): Query<MasterCalendarPrintQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let mc_query = MasterCalendarQuery {
@@ -2073,7 +2048,7 @@ async fn master_calendar_print_page(
         session: query.session.clone(),
     };
 
-    let cal = build_master_calendar(&state.pool, &mc_query).await?;
+    let cal = build_master_calendar(&state.pool, &mc_query, tr).await?;
     let week_rows = (cal.days.len() / 7).max(1);
 
     let (paper, paper_lower) = normalize_paper_size(query.paper.as_deref());
@@ -2081,7 +2056,7 @@ async fn master_calendar_print_page(
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email
+                address, postal_code, city, province, phone, fax, email, default_language
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -2101,6 +2076,7 @@ async fn master_calendar_print_page(
         phone: None,
         fax: None,
         email: None,
+        default_language: "it".to_string(),
     });
     let school_full_address = format_school_address(&school);
 
@@ -2147,23 +2123,33 @@ async fn master_calendar_print_page(
             .iter()
             .find(|c| c.id == selected_course_id)
             .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Selected Course".to_string())
+            .unwrap_or_else(|| tr.t("master.course").to_string())
     } else {
-        "All Courses".to_string()
+        tr.t("master.all_courses").to_string()
     };
 
     let mut sub_parts: Vec<String> = Vec::new();
     if selected_session != "ALL" {
-        sub_parts.push(format!("Session: {selected_session}"));
+        let sess_label = if selected_session == "MORNING" {
+            tr.t("common.morning")
+        } else {
+            tr.t("common.afternoon")
+        };
+        sub_parts.push(format!("{}: {sess_label}", tr.t("master.session")));
     }
     if selected_classroom_id > 0 {
         if let Some(r) = classrooms.iter().find(|r| r.id == selected_classroom_id) {
-            sub_parts.push(format!("Room: {}", r.name));
+            sub_parts.push(format!("{}: {}", tr.t("common.classroom"), r.name));
         }
     }
     if selected_employee_id > 0 {
         if let Some(e) = employees.iter().find(|e| e.id == selected_employee_id) {
-            sub_parts.push(format!("Staff: {} {}", e.first_name, e.last_name));
+            sub_parts.push(format!(
+                "{}: {} {}",
+                tr.t("emp.col_person"),
+                e.first_name,
+                e.last_name
+            ));
         }
     }
     let filter_subtitle = sub_parts.join(" · ");
@@ -2223,6 +2209,7 @@ async fn master_calendar_print_page(
     let generated_at = Local::now().format("%d/%m/%Y %H:%M").to_string();
 
     Ok(HtmlTemplate(MasterCalendarPrintTemplate {
+        tr,
         school,
         school_full_address,
         cal,
@@ -2256,18 +2243,6 @@ struct PrintScheduleDbRow {
     subject_category: String,
     employee_name: String,
     classroom_name: String,
-}
-
-fn short_weekday_name(date: NaiveDate) -> &'static str {
-    match date.weekday() {
-        chrono::Weekday::Mon => "Mon",
-        chrono::Weekday::Tue => "Tue",
-        chrono::Weekday::Wed => "Wed",
-        chrono::Weekday::Thu => "Thu",
-        chrono::Weekday::Fri => "Fri",
-        chrono::Weekday::Sat => "Sat",
-        chrono::Weekday::Sun => "Sun",
-    }
 }
 
 fn format_school_address(school: &SchoolSettings) -> String {
@@ -2321,14 +2296,15 @@ fn format_school_address(school: &SchoolSettings) -> String {
 
 async fn course_print_page(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
-    let header = build_course_header(&state.pool, &course).await?;
+    let header = build_course_header(&state.pool, &course, tr).await?;
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email
+                address, postal_code, city, province, phone, fax, email, default_language
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -2348,6 +2324,7 @@ async fn course_print_page(
         phone: None,
         fax: None,
         email: None,
+        default_language: "it".to_string(),
     });
 
     let school_full_address = format_school_address(&school);
@@ -2379,7 +2356,7 @@ async fn course_print_page(
         .map(|(i, row)| PrintLessonRow {
             index: i + 1,
             date: row.lesson_date.format("%d/%m/%Y").to_string(),
-            weekday: short_weekday_name(row.lesson_date),
+            weekday: tr.weekday_short(row.lesson_date.weekday()),
             time_window: format!(
                 "{}–{}",
                 row.start_time.format("%H:%M"),
@@ -2408,6 +2385,7 @@ async fn course_print_page(
     let generated_at = Local::now().format("%d/%m/%Y %H:%M").to_string();
 
     Ok(HtmlTemplate(CoursePrintTemplate {
+        tr,
         school,
         school_full_address,
         header,
@@ -2450,6 +2428,7 @@ struct StaffingTeacherDbRow {
 async fn staffing_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let courses = sqlx::query_as::<_, StaffingCourseDbRow>(
         "SELECT id, name, session_type, parent_course_id, color_code
@@ -2559,9 +2538,9 @@ async fn staffing_page(
         let card = StaffingCourseCard {
             id: c.id,
             name: c.name.clone(),
-            session_label: session_label(c.session_type),
+            session_label: tr.session_label(c.session_type),
             color_code: resolve_course_color(c.color_code.as_deref(), c.session_type),
-            track_tag: course_track_tag(&c.name, c.parent_course_id, c.session_type),
+            track_tag: tr.track_tag(&c.name, c.parent_course_id, c.session_type),
             total_subjects,
             staffed_subjects,
             missing_count,
@@ -2605,6 +2584,7 @@ async fn staffing_page(
     Ok(HtmlTemplate(StaffingPageTemplate {
         active_nav: "staffing",
         current_user,
+        tr,
         total_courses,
         courses_with_missing,
         total_missing_subjects,

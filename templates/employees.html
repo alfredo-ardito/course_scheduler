@@ -1,35 +1,35 @@
 {% extends "base.html" %}
 
-{% block title %}Employees{% endblock %}
+{% block title %}{{ tr.t("nav.employees") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Employees &amp; Staff</h1>
-    <p class="page-subtitle">Manage internal staff, external instructors, tutors, CCNL roles, and qualified subjects.</p>
+    <h1>{{ tr.t("emp.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("emp.subtitle") }}</p>
   </div>
-  <a href="/staffing" class="btn btn-secondary">Course Staffing Overview &rarr;</a>
+  <a href="/staffing" class="btn btn-secondary">{{ tr.t("emp.staffing_link") }} &rarr;</a>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
 <div class="split-layout">
   <section class="card" aria-labelledby="add-employee-heading">
-    <h2 id="add-employee-heading" style="margin-top:0;font-size:1.1rem;">Add Employee</h2>
+    <h2 id="add-employee-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("emp.add_heading") }}</h2>
     <form id="employee-form" class="form-grid" action="/api/employees" method="POST">
       <div class="form-row">
         <div class="field">
-          <label for="e-first">First Name <span aria-hidden="true">*</span></label>
+          <label for="e-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
           <input id="e-first" name="first_name" type="text" required autocomplete="given-name">
         </div>
         <div class="field">
-          <label for="e-last">Last Name <span aria-hidden="true">*</span></label>
+          <label for="e-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
           <input id="e-last" name="last_name" type="text" required autocomplete="family-name">
         </div>
       </div>
 
       <fieldset>
-        <legend>Employment Type <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("emp.employment_type") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
           <label class="choice-item">
             <input type="radio" name="employment_type" value="ESTERNO" checked>
@@ -43,7 +43,7 @@
       </fieldset>
 
       <div class="field">
-        <label for="e-role">Role / Function <span aria-hidden="true">*</span></label>
+        <label for="e-role">{{ tr.t("emp.role_function") }} <span aria-hidden="true">*</span></label>
         <input id="e-role" name="role_function" type="text" value="Docente" list="role-suggestions" required>
         <datalist id="role-suggestions">
           <option value="Docente"></option>
@@ -56,56 +56,56 @@
       </div>
 
       <div class="field">
-        <label for="e-contract">Contract Role (CCNL)</label>
-        <input id="e-contract" name="contract_role" type="text" placeholder="e.g. CCNL Formazione Professionale">
+        <label for="e-contract">{{ tr.t("emp.contract_role") }}</label>
+        <input id="e-contract" name="contract_role" type="text" placeholder="CCNL Formazione Professionale">
       </div>
 
       <label class="choice-item">
         <input id="e-office" name="holds_corporate_office" type="checkbox">
-        <span>Holds Corporate Office (Carica sociale)</span>
+        <span>{{ tr.t("emp.holds_office") }}</span>
       </label>
 
       <div class="field">
-        <label for="e-units">Assigned Units / Notes</label>
-        <textarea id="e-units" name="assigned_units" rows="2" placeholder="e.g. UF 1: Comunicazione..."></textarea>
+        <label for="e-units">{{ tr.t("emp.assigned_units") }}</label>
+        <textarea id="e-units" name="assigned_units" rows="2"></textarea>
       </div>
 
       <div class="field">
-        <label for="e-profile">Profile Description</label>
+        <label for="e-profile">{{ tr.t("emp.profile") }}</label>
         <textarea id="e-profile" name="profile_description" rows="2"></textarea>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="e-email">Email</label>
+          <label for="e-email">{{ tr.t("common.email") }}</label>
           <input id="e-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
         </div>
         <div class="field">
-          <label for="e-phone">Phone</label>
+          <label for="e-phone">{{ tr.t("common.phone") }}</label>
           <input id="e-phone" name="phone" type="tel" autocomplete="tel">
         </div>
       </div>
 
       <div class="field">
-        <label for="e-color">Calendar Color</label>
+        <label for="e-color">{{ tr.t("emp.color") }}</label>
         <input id="e-color" name="color_code" type="color" value="#3B82F6">
       </div>
 
-      <button type="submit" class="btn btn-primary">Add Employee</button>
+      <button type="submit" class="btn btn-primary">{{ tr.t("emp.add_btn") }}</button>
     </form>
   </section>
 
   <div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
     <table>
-      <caption id="employees-table-caption">Employees ({{ employees.len() }})</caption>
+      <caption id="employees-table-caption">{{ tr.t("emp.list_caption") }} ({{ employees.len() }})</caption>
       <thead>
         <tr>
-          <th>Color</th>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Role &amp; Contract</th>
-          <th>Qualified Subjects</th>
-          <th>Actions</th>
+          <th>{{ tr.t("emp.color") }}</th>
+          <th>{{ tr.t("common.name") }}</th>
+          <th>{{ tr.t("emp.employment_type") }}</th>
+          <th>{{ tr.t("emp.col_type_role") }}</th>
+          <th>{{ tr.t("emp.col_subjects") }}</th>
+          <th>{{ tr.t("common.actions") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -164,9 +164,9 @@
                       data-units="{% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
                       data-profile="{% match row.employee.profile_description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
                       data-subjects="{{ row.subject_ids_csv }}">
-                Edit
+                {{ tr.t("common.edit") }}
               </button>
-              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">Delete</button>
+              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">{{ tr.t("common.delete") }}</button>
             </div>
           </td>
         </tr>
@@ -179,9 +179,9 @@
 
 <dialog id="edit-employee-dialog" closedby="any" aria-labelledby="edit-emp-title">
   <div class="dialog-header">
-    <h1 id="edit-emp-title">Edit Employee</h1>
+    <h1 id="edit-emp-title">{{ tr.t("emp.edit_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
@@ -190,17 +190,17 @@
       <input type="hidden" id="ee-id" name="id">
       <div class="form-row">
         <div class="field">
-          <label for="ee-first">First Name <span aria-hidden="true">*</span></label>
+          <label for="ee-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
           <input id="ee-first" name="first_name" type="text" required autofocus>
         </div>
         <div class="field">
-          <label for="ee-last">Last Name <span aria-hidden="true">*</span></label>
+          <label for="ee-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
           <input id="ee-last" name="last_name" type="text" required>
         </div>
       </div>
 
       <fieldset>
-        <legend>Employment Type <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("emp.employment_type") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
           <label class="choice-item"><input type="radio" name="employment_type" value="ESTERNO"><span>Esterno</span></label>
           <label class="choice-item"><input type="radio" name="employment_type" value="INTERNO"><span>Interno</span></label>
@@ -208,22 +208,22 @@
       </fieldset>
 
       <div class="field">
-        <label for="ee-role">Role / Function <span aria-hidden="true">*</span></label>
+        <label for="ee-role">{{ tr.t("emp.role_function") }} <span aria-hidden="true">*</span></label>
         <input id="ee-role" name="role_function" type="text" list="role-suggestions" required>
       </div>
 
       <div class="field">
-        <label for="ee-contract">Contract Role (CCNL)</label>
+        <label for="ee-contract">{{ tr.t("emp.contract_role") }}</label>
         <input id="ee-contract" name="contract_role" type="text">
       </div>
 
       <label class="choice-item">
         <input id="ee-office" name="holds_corporate_office" type="checkbox">
-        <span>Holds Corporate Office (Carica sociale)</span>
+        <span>{{ tr.t("emp.holds_office") }}</span>
       </label>
 
       <fieldset>
-        <legend>Qualified Subjects (for Calendar Scheduling)</legend>
+        <legend>{{ tr.t("emp.qualified_subjects_label") }}</legend>
         <div style="max-block-size:180px;overflow-y:auto;display:grid;gap:0.35rem;padding-block-start:0.25rem;">
           {% for s in all_subjects %}
           <label class="choice-item" style="align-items:flex-start;">

@@ -14,7 +14,8 @@ CREATE TABLE school_settings (
     province TEXT,
     phone TEXT,
     fax TEXT,
-    email TEXT
+    email TEXT,
+    default_language TEXT NOT NULL DEFAULT 'it' CHECK (default_language IN ('it', 'en'))
 );
 
 CREATE TABLE employees (

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
-use crate::{errors::AppError, AppState};
+use crate::{errors::AppError, i18n::I18n, AppState};
 
 pub const SESSION_COOKIE_NAME: &str = "cs_session";
 const SESSION_TTL_DAYS: i64 = 7;
@@ -85,6 +85,7 @@ pub struct ResetPasswordRequest {
 #[derive(Template)]
 #[template(path = "login.html")]
 struct LoginPageTemplate {
+    tr: I18n,
     error: String,
     username: String,
 }
@@ -94,6 +95,7 @@ struct LoginPageTemplate {
 struct UsersPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
+    tr: I18n,
     users: Vec<UserViewRow>,
 }
 
@@ -331,18 +333,23 @@ pub async fn require_auth(
 
 // --- Login / Logout Handlers ---
 
-async fn login_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn login_page(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(token) = extract_session_cookie(&headers) {
         if let Ok(Some(_)) = lookup_session_user(&state.pool, &token).await {
             return Redirect::to("/").into_response();
         }
     }
 
-    render_login(StatusCode::OK, "", "")
+    render_login(StatusCode::OK, tr, "", "")
 }
 
-fn render_login(status: StatusCode, error: &str, username: &str) -> Response {
+fn render_login(status: StatusCode, tr: I18n, error: &str, username: &str) -> Response {
     let tpl = LoginPageTemplate {
+        tr,
         error: error.to_string(),
         username: username.to_string(),
     };
@@ -358,13 +365,15 @@ fn render_login(status: StatusCode, error: &str, username: &str) -> Response {
 
 async fn login_submit(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Form(form): Form<LoginForm>,
 ) -> Response {
     let username = form.username.trim();
     if username.is_empty() || form.password.is_empty() {
         return render_login(
             StatusCode::UNAUTHORIZED,
-            "Please enter both username and password.",
+            tr,
+            tr.t("login.err_empty"),
             username,
         );
     }
@@ -381,7 +390,8 @@ async fn login_submit(
             tracing::error!("Login query error: {}", err);
             return render_login(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal error during sign-in. Please try again.",
+                tr,
+                tr.t("login.err_internal"),
                 username,
             );
         }
@@ -390,7 +400,8 @@ async fn login_submit(
     let Some(user) = user_row else {
         return render_login(
             StatusCode::UNAUTHORIZED,
-            "Invalid username or password.",
+            tr,
+            tr.t("login.err_invalid"),
             username,
         );
     };
@@ -398,7 +409,8 @@ async fn login_submit(
     if !verify_password(&form.password, &user.password_hash) {
         return render_login(
             StatusCode::UNAUTHORIZED,
-            "Invalid username or password.",
+            tr,
+            tr.t("login.err_invalid"),
             username,
         );
     }
@@ -418,7 +430,8 @@ async fn login_submit(
         tracing::error!("Session insert error: {}", err);
         return render_login(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not create session. Please try again.",
+            tr,
+            tr.t("login.err_internal"),
             username,
         );
     }
@@ -462,6 +475,7 @@ fn ensure_admin(user: &AuthUser) -> Result<(), AppError> {
 async fn users_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
 ) -> Result<Response, AppError> {
     ensure_admin(&current_user)?;
 
@@ -488,6 +502,7 @@ async fn users_page(
     let tpl = UsersPageTemplate {
         active_nav: "users",
         current_user,
+        tr,
         users,
     };
 

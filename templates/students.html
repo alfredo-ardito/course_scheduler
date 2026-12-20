@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Students{% endblock %}
+{% block title %}{{ tr.t("nav.students") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Students</h1>
-    <p class="page-subtitle">Manage student roster for course enrollments.</p>
+    <h1>{{ tr.t("stud.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("stud.subtitle") }}</p>
   </div>
 </div>
 
@@ -14,44 +14,44 @@
 
 <div class="split-layout">
   <section class="card" aria-labelledby="add-student-heading">
-    <h2 id="add-student-heading" style="margin-top:0;font-size:1.1rem;">Add Student</h2>
+    <h2 id="add-student-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("stud.add_heading") }}</h2>
     <form id="student-form" class="form-grid" action="/api/students" method="POST">
       <div class="form-row">
         <div class="field">
-          <label for="st-first">First Name <span aria-hidden="true">*</span></label>
+          <label for="st-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
           <input id="st-first" name="first_name" type="text" required autocomplete="given-name">
         </div>
         <div class="field">
-          <label for="st-last">Last Name <span aria-hidden="true">*</span></label>
+          <label for="st-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
           <input id="st-last" name="last_name" type="text" required autocomplete="family-name">
         </div>
       </div>
       <div class="field">
-        <label for="st-email">Email</label>
+        <label for="st-email">{{ tr.t("common.email") }}</label>
         <input id="st-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
       </div>
       <div class="field">
-        <label for="st-phone">Phone</label>
+        <label for="st-phone">{{ tr.t("common.phone") }}</label>
         <input id="st-phone" name="phone" type="tel" autocomplete="tel">
       </div>
-      <button type="submit" class="btn btn-primary">Add Student</button>
+      <button type="submit" class="btn btn-primary">{{ tr.t("stud.add_btn") }}</button>
     </form>
   </section>
 
   <div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
     <table>
-      <caption id="students-table-caption">Students ({{ students.len() }})</caption>
+      <caption id="students-table-caption">{{ tr.t("stud.list_caption") }} ({{ students.len() }})</caption>
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Email</th>
-          <th>Phone</th>
-          <th>Actions</th>
+          <th>{{ tr.t("common.name") }}</th>
+          <th>{{ tr.t("common.email") }}</th>
+          <th>{{ tr.t("common.phone") }}</th>
+          <th>{{ tr.t("common.actions") }}</th>
         </tr>
       </thead>
       <tbody>
         {% if students.is_empty() %}
-        <tr><td colspan="4" class="empty-state">No students yet. Add one using the form.</td></tr>
+        <tr><td colspan="4" class="empty-state">{{ tr.t("stud.empty") }}</td></tr>
         {% else %}
         {% for st in students %}
         <tr>
@@ -59,7 +59,7 @@
           <td>{% match st.email %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
           <td>{% match st.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
           <td>
-            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/students/{{ st.id }}">Delete</button>
+            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/students/{{ st.id }}">{{ tr.t("common.delete") }}</button>
           </td>
         </tr>
         {% endfor %}

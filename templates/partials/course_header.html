@@ -2,11 +2,11 @@
   <div class="course-header-layout">
     <div class="course-header-main">
       <div style="font-size:0.85rem;margin-block-end:0.3rem;">
-        <a href="/">&larr; Back to Courses</a>
+        <a href="/">&larr; {{ tr.t("cal.back_to_courses") }}</a>
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
         <h1 style="margin:0;font-size:1.55rem;">{{ header.name }}</h1>
-        <span class="badge {% if header.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">
+        <span class="badge {% if header.session_type_value == "MORNING" %}badge-primary{% else %}badge-warning{% endif %}">
           {{ header.session_label }}
         </span>
         <button type="button"
@@ -27,36 +27,36 @@
                 data-active-weekdays="{{ header.active_weekdays_csv }}"
                 data-parent-course-id="{{ header.parent_course_id_str }}"
                 data-color-code="{{ header.color_code }}">
-          Edit Course
+          {{ tr.t("cal.edit_course") }}
         </button>
       </div>
       {% if !header.description.is_empty() %}
       <p style="margin:0.3rem 0 0;font-size:0.9rem;color:var(--text-muted);">{{ header.description }}</p>
       {% endif %}
       <p class="page-subtitle">
-        Default slot: <strong>{{ header.daily_start_time }}–{{ header.default_end_time }}</strong> ({{ header.daily_hours }}h/day)
-        · Start: <strong>{{ header.start_date }}</strong>
-        · Classroom: <strong>{{ header.classroom_name }}</strong>
-        · Active: <strong>{{ header.weekdays_label }}</strong>
+        {{ tr.t("cal.default_slot") }}: <strong>{{ header.daily_start_time }}–{{ header.default_end_time }}</strong> ({{ header.daily_hours }}h/d)
+        · {{ tr.t("cal.start") }}: <strong>{{ header.start_date }}</strong>
+        · {{ tr.t("common.classroom") }}: <strong>{{ header.classroom_name }}</strong>
+        · {{ tr.t("cal.active") }}: <strong>{{ header.weekdays_label }}</strong>
       </p>
     </div>
 
     <div class="stats-bar">
       <div class="stat-pill">
-        <span>Total: <strong>{{ header.total_hours }}h</strong></span>
+        <span>{{ tr.t("common.total") }}: <strong>{{ header.total_hours }}h</strong></span>
         <span aria-hidden="true">|</span>
-        <span>Classroom: <strong>{{ header.classroom_hours_display }}</strong></span>
+        <span>{{ tr.t("common.classroom") }}: <strong>{{ header.classroom_hours_display }}</strong></span>
         <span aria-hidden="true">|</span>
-        <span>Stage: <strong>{{ header.stage_hours }}h</strong></span>
+        <span>{{ tr.t("common.stage") }}: <strong>{{ header.stage_hours }}h</strong></span>
       </div>
       <div class="stat-pill">
-        <span>Scheduled: <strong style="color:var(--primary);">{{ header.scheduled_hours }}h</strong></span>
+        <span>{{ tr.t("common.scheduled") }}: <strong style="color:var(--primary);">{{ header.scheduled_hours }}h</strong></span>
         <span aria-hidden="true">|</span>
-        <span>Remaining: <strong style="color:{% if header.remaining_is_zero %}var(--success){% else %}var(--warning){% endif %};">{{ header.remaining_hours }}h</strong></span>
+        <span>{{ tr.t("common.remaining") }}: <strong style="color:{% if header.remaining_is_zero %}var(--success){% else %}var(--warning){% endif %};">{{ header.remaining_hours }}h</strong></span>
       </div>
       <div class="stat-pill">
-        <span>Projected End: <strong>{{ header.projected_end_date }}</strong></span>
-        <span class="badge badge-neutral">{{ header.total_lesson_days }}d · {{ header.holidays_skipped }} holiday(s) skipped</span>
+        <span>{{ tr.t("dash.projected_end") }}: <strong>{{ header.projected_end_date }}</strong></span>
+        <span class="badge badge-neutral">{{ header.total_lesson_days }}d · {{ header.holidays_skipped }} {{ tr.t("cal.holidays_skipped") }}</span>
       </div>
     </div>
   </div>
@@ -64,14 +64,14 @@
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.65rem;margin-block-start:0.9rem;padding-top:0.8rem;border-top:1px solid var(--border);">
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
       {% if header.subjects_hours_match %}
-      <span class="badge badge-success">Subjects: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — Ready</span>
+      <span class="badge badge-success">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_ready") }}</span>
       {% else %}
-      <span class="badge badge-warning">Subjects: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — Mismatch</span>
+      <span class="badge badge-warning">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_mismatch") }}</span>
       {% endif %}
-      <span class="badge badge-neutral">{{ header.scheduled_entries_count }} scheduled lesson(s)</span>
+      <span class="badge badge-neutral">{{ header.scheduled_entries_count }} {{ tr.t("cal.scheduled_lessons") }}</span>
       {% if header.missing_teachers_count > 0 %}
-      <a href="/staffing#course-{{ header.id }}" class="badge badge-warning badge-link" title="View missing qualified teachers in Course Staffing">
-        &#9888; {{ header.missing_teachers_count }} missing
+      <a href="/staffing#course-{{ header.id }}" class="badge badge-warning badge-link">
+        &#9888; {{ header.missing_teachers_count }} {{ tr.t("common.missing") }}
       </a>
       {% endif %}
     </div>
@@ -81,36 +81,36 @@
          target="_blank"
          rel="noopener"
          class="btn btn-secondary btn-sm">
-        Print / PDF
+        {{ tr.t("cal.print_pdf") }}
       </a>
       <a href="/api/courses/{{ header.id }}/export/csv"
          class="btn btn-secondary btn-sm">
-        Export CSV
+        {{ tr.t("cal.export_csv") }}
       </a>
       <button type="button"
               id="open-bulk-schedule-btn"
               class="btn btn-secondary btn-sm">
-        Fill Date Range
+        {{ tr.t("cal.fill_range") }}
       </button>
       <button type="button"
               id="auto-distribute-btn"
               class="btn btn-primary btn-sm"
               title="{{ header.auto_distribute_disabled_reason }}"
               {% if !header.can_auto_distribute %}disabled{% endif %}>
-        Auto-Distribute
+        {{ tr.t("cal.auto_distribute") }}
       </button>
       <button type="button"
               id="open-clear-calendar-btn"
               class="btn btn-danger btn-sm"
               data-entry-count="{{ header.scheduled_entries_count }}"
               {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
-        Clear Calendar
+        {{ tr.t("cal.clear_calendar") }}
       </button>
     </div>
   </div>
 
   <div style="margin-block-start:0.85rem;">
-    <div class="progress-track" role="progressbar" aria-valuenow="{{ header.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="Course completion progress">
+    <div class="progress-track" role="progressbar" aria-valuenow="{{ header.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ header.name }}">
       <div class="progress-fill {% if header.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ header.progress_pct }}%;"></div>
     </div>
   </div>
@@ -119,8 +119,8 @@
 {% if !header.course_warnings.is_empty() %}
 <div id="course-persistent-warnings" class="alert alert-warning" role="status" aria-live="polite" style="margin-block-end:1rem;">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
-    <strong>Missing qualified instructor(s) — {{ header.remaining_hours }}h remaining unplaced</strong>
-    <a href="/employees" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Assign in Employees &rarr;</a>
+    <strong>{{ tr.t("cal.missing_instructors_title") }} {{ header.remaining_hours }}h</strong>
+    <a href="/employees" class="btn btn-secondary btn-sm" style="white-space:nowrap;">{{ tr.t("cal.assign_in_employees") }} &rarr;</a>
   </div>
   <ul style="margin:0.45rem 0 0 1.2rem;padding:0;font-size:0.86rem;">
     {% for warning in header.course_warnings %}

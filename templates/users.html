@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 
-{% block title %}Users{% endblock %}
+{% block title %}{{ tr.t("nav.users") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>User Accounts</h1>
-    <p class="page-subtitle">Manage administrator and staff login accounts (Argon2-hashed passwords).</p>
+    <h1>{{ tr.t("users.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("users.subtitle") }}</p>
   </div>
-  <button type="button" id="open-create-user" class="btn btn-primary">+ New User</button>
+  <button type="button" id="open-create-user" class="btn btn-primary">{{ tr.t("users.new_btn") }}</button>
 </div>
 
 <div id="users-alert" class="alert" role="alert" aria-live="polite"></div>
 
 <div class="table-wrap card" style="padding:0;">
   <table>
-    <caption>Registered Accounts ({{ users.len() }})</caption>
+    <caption>{{ tr.t("users.caption") }} ({{ users.len() }})</caption>
     <thead>
       <tr>
-        <th>Username</th>
-        <th>Full Name</th>
-        <th>Role</th>
-        <th>Created</th>
-        <th style="text-align:end;">Actions</th>
+        <th>{{ tr.t("users.username") }}</th>
+        <th>{{ tr.t("users.full_name") }}</th>
+        <th>{{ tr.t("users.role") }}</th>
+        <th>{{ tr.t("users.created") }}</th>
+        <th style="text-align:end;">{{ tr.t("common.actions") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -30,7 +30,7 @@
       <tr>
         <td>
           <strong>{{ u.username }}</strong>
-          {% if u.is_self %}<span class="badge badge-neutral" style="margin-inline-start:0.35rem;">You</span>{% endif %}
+          {% if u.is_self %}<span class="badge badge-neutral" style="margin-inline-start:0.35rem;">{{ tr.t("common.you") }}</span>{% endif %}
         </td>
         <td>{% if !u.full_name.is_empty() %}{{ u.full_name }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}</td>
         <td>
@@ -42,14 +42,14 @@
                   class="btn btn-secondary btn-sm reset-pw-btn"
                   data-id="{{ u.id }}"
                   data-username="{{ u.username }}">
-            Reset Password
+            {{ tr.t("users.reset_pw") }}
           </button>
           {% if !u.is_self %}
           <button type="button"
                   class="btn btn-danger btn-sm delete-user-btn"
                   data-id="{{ u.id }}"
                   data-username="{{ u.username }}">
-            Delete
+            {{ tr.t("common.delete") }}
           </button>
           {% endif %}
         </td>
@@ -61,46 +61,46 @@
 
 <dialog id="create-user-dialog" closedby="any" aria-labelledby="create-user-title">
   <div class="dialog-header">
-    <h1 id="create-user-title">Create User Account</h1>
+    <h1 id="create-user-title">{{ tr.t("users.create_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
     <div id="create-user-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="create-user-form" class="form-grid">
       <div class="field">
-        <label for="cu-username">Username <span aria-hidden="true">*</span></label>
-        <input id="cu-username" name="username" type="text" maxlength="64" required placeholder="e.g. m.rossi">
+        <label for="cu-username">{{ tr.t("users.username") }} <span aria-hidden="true">*</span></label>
+        <input id="cu-username" name="username" type="text" maxlength="64" required placeholder="m.rossi">
       </div>
       <div class="field">
-        <label for="cu-fullname">Full Name</label>
-        <input id="cu-fullname" name="full_name" type="text" placeholder="e.g. Mario Rossi">
+        <label for="cu-fullname">{{ tr.t("users.full_name") }}</label>
+        <input id="cu-fullname" name="full_name" type="text" placeholder="Mario Rossi">
       </div>
       <div class="field">
-        <label for="cu-role">Role <span aria-hidden="true">*</span></label>
+        <label for="cu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
         <select id="cu-role" name="role" required>
-          <option value="STAFF" selected>STAFF (Standard Access)</option>
-          <option value="ADMIN">ADMIN (Full Access + User Management)</option>
+          <option value="STAFF" selected>{{ tr.t("users.role_staff") }}</option>
+          <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
         </select>
       </div>
       <div class="field">
-        <label for="cu-password">Initial Password (min 8 chars) <span aria-hidden="true">*</span></label>
+        <label for="cu-password">{{ tr.t("users.initial_pw") }} <span aria-hidden="true">*</span></label>
         <input id="cu-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
       </div>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-create-user" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="create-user-form" class="btn btn-primary">Create User</button>
+    <button type="button" id="cancel-create-user" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="create-user-form" class="btn btn-primary">{{ tr.t("users.create_btn") }}</button>
   </div>
 </dialog>
 
 <dialog id="reset-pw-dialog" closedby="any" aria-labelledby="reset-pw-title">
   <div class="dialog-header">
-    <h1 id="reset-pw-title">Reset Password</h1>
+    <h1 id="reset-pw-title">{{ tr.t("users.reset_pw") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
@@ -109,14 +109,14 @@
     <form id="reset-pw-form" class="form-grid">
       <input type="hidden" id="rp-user-id" name="user_id">
       <div class="field">
-        <label for="rp-password">New Password (min 8 chars) <span aria-hidden="true">*</span></label>
+        <label for="rp-password">{{ tr.t("users.new_pw") }} <span aria-hidden="true">*</span></label>
         <input id="rp-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
       </div>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-reset-pw" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="reset-pw-form" class="btn btn-primary">Update Password</button>
+    <button type="button" id="cancel-reset-pw" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="reset-pw-form" class="btn btn-primary">{{ tr.t("users.update_pw") }}</button>
   </div>
 </dialog>
 {% endblock %}
@@ -174,7 +174,7 @@
     try {
       await apiRequest(`/api/users/${userId}/reset-password`, 'POST', { password });
       resetDialog.close();
-      showAlert('users-alert', 'Password updated successfully.', 'success');
+      showAlert('users-alert', '{{ tr.t("users.pw_updated") }}', 'success');
     } catch (err) {
       showAlert('reset-pw-alert', err.message, 'error');
     }

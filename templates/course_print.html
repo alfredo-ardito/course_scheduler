@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ tr.code() }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Timetable — {{ header.name }}</title>
+  <title>{{ tr.t("print.doc_label") }} — {{ header.name }}</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -470,12 +470,12 @@
 <body>
   <header class="print-toolbar no-print">
     <div class="toolbar-title">
-      <span>Print Preview — {{ header.name }}</span>
+      <span>{{ tr.t("print.preview") }} — {{ header.name }}</span>
     </div>
     <div class="toolbar-actions">
-      <button type="button" id="print-btn" class="btn btn-primary">Print / Save as PDF</button>
-      <a href="/api/courses/{{ header.id }}/export/csv" class="btn btn-light">Download CSV</a>
-      <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; Back to Calendar</a>
+      <button type="button" id="print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
+      <a href="/api/courses/{{ header.id }}/export/csv" class="btn btn-light">{{ tr.t("print.download_csv") }}</a>
+      <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; {{ tr.t("print.back_calendar") }}</a>
     </div>
   </header>
 
@@ -483,7 +483,7 @@
     <section class="org-header">
       <div>
         <h1 class="org-name">
-          {% if !school.name.is_empty() %}{{ school.name }}{% else %}Training Organization{% endif %}
+          {% if !school.name.is_empty() %}{{ school.name }}{% else %}{{ tr.t("poster.org_fallback") }}{% endif %}
         </h1>
         {% match school.accreditation_code %}
           {% when Some with (code) %}
@@ -523,9 +523,9 @@
       </div>
 
       <div class="doc-badge-col">
-        <p class="doc-label">Calendario Didattico</p>
-        <span class="session-pill">Session: {{ header.session_type_value }}</span>
-        <p class="generated-at">Generated: {{ generated_at }}</p>
+        <p class="doc-label">{{ tr.t("print.doc_label") }}</p>
+        <span class="session-pill">{{ tr.t("master.session") }}: {{ header.session_label }}</span>
+        <p class="generated-at">{{ tr.t("poster.generated") }}: {{ generated_at }}</p>
       </div>
     </section>
 
@@ -535,55 +535,55 @@
       <p class="course-desc">{{ header.description }}</p>
       {% endif %}
       <p class="course-meta-line">
-        <strong>Start Date:</strong> {{ header.start_date }}
-        · <strong>Projected End:</strong> {{ header.projected_end_date }}
-        · <strong>Default Slot:</strong> {{ header.daily_start_time }}–{{ header.default_end_time }} ({{ header.daily_hours }}h/day)
-        · <strong>Active Days:</strong> {{ header.weekdays_label }}
-        · <strong>Default Classroom:</strong> {{ header.classroom_name }}
+        <strong>{{ tr.t("dash.start_date") }}:</strong> {{ header.start_date }}
+        · <strong>{{ tr.t("dash.projected_end") }}:</strong> {{ header.projected_end_date }}
+        · <strong>{{ tr.t("cal.default_slot") }}:</strong> {{ header.daily_start_time }}–{{ header.default_end_time }} ({{ header.daily_hours }}h/d)
+        · <strong>{{ tr.t("course.active_weekdays") }}:</strong> {{ header.weekdays_label }}
+        · <strong>{{ tr.t("course.default_classroom") }}:</strong> {{ header.classroom_name }}
       </p>
 
       <div class="hours-grid">
         <div class="hour-card">
-          <span class="hour-card-label">Total</span>
+          <span class="hour-card-label">{{ tr.t("common.total") }}</span>
           <span class="hour-card-value">{{ header.total_hours }}h</span>
         </div>
         <div class="hour-card">
-          <span class="hour-card-label">Classroom</span>
+          <span class="hour-card-label">{{ tr.t("common.classroom") }}</span>
           <span class="hour-card-value">{{ header.classroom_hours_display }}</span>
         </div>
         <div class="hour-card">
-          <span class="hour-card-label">Stage</span>
+          <span class="hour-card-label">{{ tr.t("common.stage") }}</span>
           <span class="hour-card-value">{{ header.stage_hours }}h</span>
         </div>
         <div class="hour-card">
-          <span class="hour-card-label">Scheduled</span>
+          <span class="hour-card-label">{{ tr.t("common.scheduled") }}</span>
           <span class="hour-card-value">{{ header.scheduled_hours }}h</span>
         </div>
         <div class="hour-card">
-          <span class="hour-card-label">Remaining</span>
+          <span class="hour-card-label">{{ tr.t("common.remaining") }}</span>
           <span class="hour-card-value">{{ header.remaining_hours }}h</span>
         </div>
       </div>
     </section>
 
     <section>
-      <h3 class="section-heading">Scheduled Lessons ({{ lessons.len() }})</h3>
+      <h3 class="section-heading">{{ tr.t("print.scheduled_lessons") }} ({{ lessons.len() }})</h3>
       {% if lessons.is_empty() %}
-      <div class="empty-state">No lessons have been scheduled for this course yet.</div>
+      <div class="empty-state">{{ tr.t("print.no_lessons") }}</div>
       {% else %}
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th class="num">#</th>
-              <th>Date</th>
-              <th>Day</th>
-              <th>Time</th>
-              <th class="num">Hours</th>
-              <th>Subject</th>
-              <th>Category</th>
-              <th>Employee</th>
-              <th>Classroom</th>
+              <th>{{ tr.t("print.col_date") }}</th>
+              <th>{{ tr.t("print.col_day") }}</th>
+              <th>{{ tr.t("print.col_time") }}</th>
+              <th class="num">{{ tr.t("print.col_hours") }}</th>
+              <th>{{ tr.t("print.col_subject") }}</th>
+              <th>{{ tr.t("common.category") }}</th>
+              <th>{{ tr.t("print.col_employee") }}</th>
+              <th>{{ tr.t("common.classroom") }}</th>
             </tr>
           </thead>
           <tbody>
@@ -603,7 +603,7 @@
           </tbody>
           <tfoot>
             <tr>
-              <td colspan="4">Total Scheduled Lessons: {{ lessons.len() }}</td>
+              <td colspan="4">{{ tr.t("print.total_lessons") }}: {{ lessons.len() }}</td>
               <td class="num">{{ header.scheduled_hours }}</td>
               <td colspan="4"></td>
             </tr>
@@ -614,19 +614,19 @@
     </section>
 
     <section class="avoid-break">
-      <h3 class="section-heading">Hours by Subject</h3>
+      <h3 class="section-heading">{{ tr.t("print.hours_by_subject") }}</h3>
       {% if subjects_summary.is_empty() %}
-      <div class="empty-state">No subjects are linked to this course yet.</div>
+      <div class="empty-state">{{ tr.t("print.no_subjects") }}</div>
       {% else %}
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Subject</th>
-              <th>Category</th>
-              <th class="num">Required (h)</th>
-              <th class="num">Scheduled (h)</th>
-              <th class="num">Remaining (h)</th>
+              <th>{{ tr.t("print.col_subject") }}</th>
+              <th>{{ tr.t("common.category") }}</th>
+              <th class="num">{{ tr.t("common.required") }} (h)</th>
+              <th class="num">{{ tr.t("common.scheduled") }} (h)</th>
+              <th class="num">{{ tr.t("common.remaining") }} (h)</th>
             </tr>
           </thead>
           <tbody>
@@ -642,7 +642,7 @@
           </tbody>
           <tfoot>
             <tr>
-              <td colspan="2">Total</td>
+              <td colspan="2">{{ tr.t("common.total") }}</td>
               <td class="num">{{ total_required_hours }}</td>
               <td class="num">{{ total_subject_scheduled_hours }}</td>
               <td class="num">{{ total_subject_remaining_hours }}</td>
@@ -663,18 +663,18 @@
       </p>
       <div class="signature-grid">
         <div class="signature-box">
-          <p class="signature-role">Il Legale Rappresentante</p>
+          <p class="signature-role">{{ tr.t("print.legal_rep") }}</p>
           <p class="signature-name">
             {% match school.legal_representative %}
               {% when Some with (rep) %}{{ rep }}
               {% when None %}{% endmatch %}
           </p>
-          <div class="signature-line">Timbro e Firma</div>
+          <div class="signature-line">{{ tr.t("print.stamp_sig") }}</div>
         </div>
         <div class="signature-box">
-          <p class="signature-role">Il Tutor</p>
+          <p class="signature-role">{{ tr.t("print.tutor") }}</p>
           <p class="signature-name"></p>
-          <div class="signature-line">Firma</div>
+          <div class="signature-line">{{ tr.t("print.sig") }}</div>
         </div>
       </div>
     </section>

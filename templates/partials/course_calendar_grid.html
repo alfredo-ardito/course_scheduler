@@ -10,7 +10,7 @@
               hx-get="/courses/{{ course_id }}/partials/calendar?year={{ cal.prev_year }}&month={{ cal.prev_month }}"
               hx-target="#calendar-container"
               hx-swap="innerHTML">
-        &larr; Prev
+        &larr; {{ tr.t("common.prev") }}
       </button>
       <h2>{{ cal.month_label }}</h2>
       <button type="button"
@@ -18,24 +18,24 @@
               hx-get="/courses/{{ course_id }}/partials/calendar?year={{ cal.next_year }}&month={{ cal.next_month }}"
               hx-target="#calendar-container"
               hx-swap="innerHTML">
-        Next &rarr;
+        {{ tr.t("common.next") }} &rarr;
       </button>
     </div>
     <div class="calendar-legend">
-      <span class="badge badge-warning">Holiday / Closed</span>
-      <span class="badge badge-neutral">Non-active day</span>
-      <span>Tap any day to schedule or view lessons</span>
+      <span class="badge badge-warning">{{ tr.t("cal.legend_holiday") }}</span>
+      <span class="badge badge-neutral">{{ tr.t("cal.legend_inactive") }}</span>
+      <span>{{ tr.t("cal.legend_tap") }}</span>
     </div>
   </div>
 
-  <div class="calendar-grid" role="grid" aria-label="{{ cal.month_label }} timetable">
-    <div class="calendar-weekday" role="columnheader" aria-label="Monday"><span class="wd-full">Mon</span><span class="wd-short" aria-hidden="true">M</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Tuesday"><span class="wd-full">Tue</span><span class="wd-short" aria-hidden="true">T</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Wednesday"><span class="wd-full">Wed</span><span class="wd-short" aria-hidden="true">W</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Thursday"><span class="wd-full">Thu</span><span class="wd-short" aria-hidden="true">T</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Friday"><span class="wd-full">Fri</span><span class="wd-short" aria-hidden="true">F</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Saturday"><span class="wd-full">Sat</span><span class="wd-short" aria-hidden="true">S</span></div>
-    <div class="calendar-weekday" role="columnheader" aria-label="Sunday"><span class="wd-full">Sun</span><span class="wd-short" aria-hidden="true">S</span></div>
+  <div class="calendar-grid" role="grid" aria-label="{{ cal.month_label }}">
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.mon") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.mon") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.tue") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.tue") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.wed") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.wed") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.thu") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.thu") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.fri") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.fri") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.sat") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.sat") }}</span></div>
+    <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.sun") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.sun") }}</span></div>
 
     {% for day in cal.days %}
     <div class="calendar-day {% if !day.in_current_month %}outside-month{% endif %} {% if !day.is_active_weekday %}inactive-weekday{% endif %} {% if !day.holiday_name.is_empty() %}is-holiday{% endif %} {% if day.is_today %}is-today{% endif %}"
@@ -46,16 +46,16 @@
       <div class="day-top">
         <button type="button"
                 class="day-num-btn"
-                aria-label="Open schedule for {{ day.iso_date }}">
+                aria-label="{{ day.iso_date }}">
           {{ day.day_number }}
         </button>
         {% if day.is_start_date %}
-        <span class="badge badge-primary start-badge">Start</span>
+        <span class="badge badge-primary start-badge">{{ tr.t("cal.start_badge") }}</span>
         {% endif %}
       </div>
 
       {% if !day.holiday_name.is_empty() %}
-      <div class="holiday-tag" title="Holiday: {{ day.holiday_name }}">{{ day.holiday_name }}</div>
+      <div class="holiday-tag" title="{{ day.holiday_name }}">{{ day.holiday_name }}</div>
       {% endif %}
 
       {% for e in day.entries %}

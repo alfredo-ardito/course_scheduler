@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ tr.code() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In — Course &amp; Timetable Scheduler</title>
+  <title>{{ tr.t("login.title") }} — {{ tr.t("app.title") }}</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -141,6 +141,36 @@
       outline-offset: 2px;
     }
 
+    .login-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-block-end: 1.25rem;
+    }
+    .login-top .brand {
+      margin-block-end: 0;
+    }
+    .lang-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 0.45rem;
+      overflow: hidden;
+      background: #f1f5f9;
+      font-size: 0.76rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .lang-toggle a {
+      padding: 0.28rem 0.5rem;
+      color: var(--text-muted);
+      text-decoration: none;
+    }
+    .lang-toggle a.active {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
     @media (max-width: 480px) {
       .login-card {
         padding: 1.5rem 1.25rem;
@@ -150,11 +180,17 @@
 </head>
 <body>
   <main class="login-card">
-    <div class="brand">
-      <span class="logo-badge" aria-hidden="true">CS</span>
-      <div>
-        <h1>Course Scheduler</h1>
-        <p>Sign in to manage courses &amp; timetables</p>
+    <div class="login-top">
+      <div class="brand">
+        <span class="logo-badge" aria-hidden="true">CS</span>
+        <div>
+          <h1>{{ tr.t("app.brand") }}</h1>
+          <p>{{ tr.t("login.subtitle") }}</p>
+        </div>
+      </div>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <a href="/lang/it?next=/login" class="{% if tr.is_it() %}active{% endif %}">IT</a>
+        <a href="/lang/en?next=/login" class="{% if tr.is_en() %}active{% endif %}">EN</a>
       </div>
     </div>
 
@@ -164,7 +200,7 @@
 
     <form method="POST" action="/login" class="form-grid">
       <div class="field">
-        <label for="login-username">Username</label>
+        <label for="login-username">{{ tr.t("login.username") }}</label>
         <input id="login-username"
                name="username"
                type="text"
@@ -175,7 +211,7 @@
       </div>
 
       <div class="field">
-        <label for="login-password">Password</label>
+        <label for="login-password">{{ tr.t("login.password") }}</label>
         <input id="login-password"
                name="password"
                type="password"
@@ -183,7 +219,7 @@
                required>
       </div>
 
-      <button type="submit" class="btn-submit">Sign In</button>
+      <button type="submit" class="btn-submit">{{ tr.t("login.submit") }}</button>
     </form>
   </main>
 </body>

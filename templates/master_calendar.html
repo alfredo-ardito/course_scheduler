@@ -1,19 +1,19 @@
 {% extends "base.html" %}
 
-{% block title %}Master Calendar{% endblock %}
+{% block title %}{{ tr.t("nav.calendar") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Master School Calendar</h1>
-    <p class="page-subtitle">School-wide view across all courses, classrooms, and instructors. Click any lesson chip to open its course calendar.</p>
+    <h1>{{ tr.t("master.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("master.subtitle") }}</p>
   </div>
   <a id="mc-print-poster-btn"
      href="/calendar/print?month={{ cal.month_ym }}"
      target="_blank"
      rel="noopener"
      class="btn btn-primary">
-    Print Poster / PDF
+    {{ tr.t("master.print_poster") }}
   </a>
 </div>
 
@@ -28,9 +28,9 @@
       <input type="hidden" id="mc-month-input" name="month" value="{{ cal.month_ym }}">
 
       <div class="field">
-        <label for="mc-course">Course</label>
+        <label for="mc-course">{{ tr.t("master.course") }}</label>
         <select id="mc-course" name="course_id" class="mc-filter">
-          <option value="">All Courses</option>
+          <option value="">{{ tr.t("master.all_courses") }}</option>
           {% for c in courses %}
           <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
           {% endfor %}
@@ -38,9 +38,9 @@
       </div>
 
       <div class="field">
-        <label for="mc-classroom">Classroom</label>
+        <label for="mc-classroom">{{ tr.t("common.classroom") }}</label>
         <select id="mc-classroom" name="classroom_id" class="mc-filter">
-          <option value="">All Classrooms</option>
+          <option value="">{{ tr.t("master.all_classrooms") }}</option>
           {% for r in classrooms %}
           <option value="{{ r.id }}" {% if selected_classroom_id == r.id %}selected{% endif %}>{{ r.name }}</option>
           {% endfor %}
@@ -48,9 +48,9 @@
       </div>
 
       <div class="field">
-        <label for="mc-employee">Employee</label>
+        <label for="mc-employee">{{ tr.t("emp.col_person") }}</label>
         <select id="mc-employee" name="employee_id" class="mc-filter">
-          <option value="">All Employees</option>
+          <option value="">{{ tr.t("master.all_employees") }}</option>
           {% for emp in employees %}
           <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.first_name }} {{ emp.last_name }} ({{ emp.role_function }})</option>
           {% endfor %}
@@ -58,16 +58,16 @@
       </div>
 
       <div class="field">
-        <label for="mc-session">Session</label>
+        <label for="mc-session">{{ tr.t("master.session") }}</label>
         <select id="mc-session" name="session" class="mc-filter">
-          <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>All Sessions</option>
-          <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>Morning</option>
-          <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>Afternoon</option>
+          <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>{{ tr.t("master.all_sessions") }}</option>
+          <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>{{ tr.t("common.morning") }}</option>
+          <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>{{ tr.t("common.afternoon") }}</option>
         </select>
       </div>
 
       <div style="display:flex;gap:0.5rem;align-items:center;">
-        <button type="button" id="mc-clear-filters" class="btn btn-secondary" style="inline-size:100%;">Clear Filters</button>
+        <button type="button" id="mc-clear-filters" class="btn btn-secondary" style="inline-size:100%;">{{ tr.t("master.clear_filters") }}</button>
       </div>
     </form>
   </search>

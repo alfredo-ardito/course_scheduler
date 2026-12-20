@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Subjects{% endblock %}
+{% block title %}{{ tr.t("nav.subjects") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Subjects &amp; Modules</h1>
-    <p class="page-subtitle">Define Unità Formative (classroom), Stage, Orientamento, and Start-Up modules.</p>
+    <h1>{{ tr.t("subj.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("subj.subtitle") }}</p>
   </div>
 </div>
 
@@ -14,15 +14,15 @@
 
 <div class="split-layout">
   <section class="card" aria-labelledby="add-subject-heading">
-    <h2 id="add-subject-heading" style="margin-top:0;font-size:1.1rem;">Add Subject / Module</h2>
+    <h2 id="add-subject-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("subj.add_heading") }}</h2>
     <form id="subject-form" class="form-grid" action="/api/subjects" method="POST">
       <div class="field">
-        <label for="s-name">Subject Name <span aria-hidden="true">*</span></label>
+        <label for="s-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
         <input id="s-name" name="name" type="text" required>
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="s-category">Category <span aria-hidden="true">*</span></label>
+          <label for="s-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
           <select id="s-category" name="category" required>
             <option value="CLASSROOM">CLASSROOM (Aula)</option>
             <option value="STAGE">STAGE (Tirocinio)</option>
@@ -31,28 +31,28 @@
           </select>
         </div>
         <div class="field">
-          <label for="s-hours">Default Hours</label>
+          <label for="s-hours">{{ tr.t("subj.default_hours") }}</label>
           <input id="s-hours" name="default_hours" type="number" step="0.5" min="0" value="70">
         </div>
       </div>
       <div class="field">
-        <label for="s-desc">Description</label>
+        <label for="s-desc">{{ tr.t("common.description") }}</label>
         <textarea id="s-desc" name="description" rows="2"></textarea>
       </div>
-      <button type="submit" class="btn btn-primary">Add Subject</button>
+      <button type="submit" class="btn btn-primary">{{ tr.t("subj.add_btn") }}</button>
     </form>
   </section>
 
   <div tabindex="0" role="region" aria-labelledby="subjects-table-caption" class="table-wrap table-wrapper">
     <table>
-      <caption id="subjects-table-caption">Subjects &amp; Modules ({{ subjects.len() }})</caption>
+      <caption id="subjects-table-caption">{{ tr.t("subj.list_caption") }} ({{ subjects.len() }})</caption>
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Category</th>
-          <th>Hours</th>
-          <th>Description</th>
-          <th>Actions</th>
+          <th>{{ tr.t("common.name") }}</th>
+          <th>{{ tr.t("common.category") }}</th>
+          <th>{{ tr.t("common.hours") }}</th>
+          <th>{{ tr.t("common.description") }}</th>
+          <th>{{ tr.t("common.actions") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -78,9 +78,9 @@
                       data-category="{{ s.category }}"
                       data-hours="{{ s.default_hours }}"
                       data-desc="{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
-                Edit
+                {{ tr.t("common.edit") }}
               </button>
-              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/subjects/{{ s.id }}">Delete</button>
+              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/subjects/{{ s.id }}">{{ tr.t("common.delete") }}</button>
             </div>
           </td>
         </tr>
@@ -93,9 +93,9 @@
 
 <dialog id="edit-subject-dialog" closedby="any" aria-labelledby="edit-subj-title">
   <div class="dialog-header">
-    <h1 id="edit-subj-title">Edit Subject</h1>
+    <h1 id="edit-subj-title">{{ tr.t("common.edit") }} {{ tr.t("print.col_subject") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
@@ -103,12 +103,12 @@
     <form id="edit-subj-form" class="form-grid" method="POST">
       <input type="hidden" id="es-id" name="id">
       <div class="field">
-        <label for="es-name">Subject Name <span aria-hidden="true">*</span></label>
+        <label for="es-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
         <input id="es-name" name="name" type="text" required autofocus>
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="es-category">Category <span aria-hidden="true">*</span></label>
+          <label for="es-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
           <select id="es-category" name="category" required>
             <option value="CLASSROOM">CLASSROOM (Aula)</option>
             <option value="STAGE">STAGE (Tirocinio)</option>
@@ -117,7 +117,7 @@
           </select>
         </div>
         <div class="field">
-          <label for="es-hours">Default Hours</label>
+          <label for="es-hours">{{ tr.t("subj.default_hours") }}</label>
           <input id="es-hours" name="default_hours" type="number" step="0.5" min="0" required>
         </div>
       </div>

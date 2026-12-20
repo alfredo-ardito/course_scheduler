@@ -49,12 +49,28 @@ fn trim_opt(opt: &Option<String>) -> Option<String> {
         .map(ToString::to_string)
 }
 
+fn normalize_default_language(opt: &Option<String>) -> Result<&'static str, AppError> {
+    match opt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        None | Some("it") => Ok("it"),
+        Some("en") => Ok("en"),
+        Some(_) => Err(AppError::BadRequest(
+            "default_language must be 'it' or 'en'.".to_string(),
+        )),
+    }
+}
+
 async fn get_school_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SchoolSettings>, AppError> {
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email
+                address, postal_code, city, province, phone, fax, email, default_language
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -71,7 +87,7 @@ async fn get_school_settings_by_id(
 ) -> Result<Json<SchoolSettings>, AppError> {
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email
+                address, postal_code, city, province, phone, fax, email, default_language
          FROM school_settings
          WHERE id = $1",
     )
@@ -90,15 +106,16 @@ async fn create_school_settings(
     if name.is_empty() {
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
+    let default_language = normalize_default_language(&payload.default_language)?;
 
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "INSERT INTO school_settings (
              name, legal_representative, accreditation_code, accreditation_details,
-             address, postal_code, city, province, phone, fax, email
+             address, postal_code, city, province, phone, fax, email, default_language
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                   address, postal_code, city, province, phone, fax, email",
+                   address, postal_code, city, province, phone, fax, email, default_language",
     )
     .bind(name)
     .bind(trim_opt(&payload.legal_representative))
@@ -111,6 +128,7 @@ async fn create_school_settings(
     .bind(trim_opt(&payload.phone))
     .bind(trim_opt(&payload.fax))
     .bind(trim_opt(&payload.email))
+    .bind(default_language)
     .fetch_one(&state.pool)
     .await?;
 
@@ -125,6 +143,7 @@ async fn update_default_school_settings(
     if name.is_empty() {
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
+    let default_language = normalize_default_language(&payload.default_language)?;
 
     let existing_id: Option<i64> =
         sqlx::query_scalar("SELECT id FROM school_settings ORDER BY id ASC LIMIT 1")
@@ -145,10 +164,11 @@ async fn update_default_school_settings(
                      province              = $8,
                      phone                 = $9,
                      fax                   = $10,
-                     email                 = $11
-                 WHERE id = $12
+                     email                 = $11,
+                     default_language      = COALESCE($12, default_language)
+                 WHERE id = $13
                  RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                           address, postal_code, city, province, phone, fax, email",
+                           address, postal_code, city, province, phone, fax, email, default_language",
             )
             .bind(name)
             .bind(trim_opt(&payload.legal_representative))
@@ -161,6 +181,7 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.phone))
             .bind(trim_opt(&payload.fax))
             .bind(trim_opt(&payload.email))
+            .bind(payload.default_language.as_ref().map(|_| default_language))
             .bind(id)
             .fetch_one(&state.pool)
             .await?
@@ -169,11 +190,11 @@ async fn update_default_school_settings(
             sqlx::query_as::<_, SchoolSettings>(
                 "INSERT INTO school_settings (
                      name, legal_representative, accreditation_code, accreditation_details,
-                     address, postal_code, city, province, phone, fax, email
+                     address, postal_code, city, province, phone, fax, email, default_language
                  )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                  RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                           address, postal_code, city, province, phone, fax, email",
+                           address, postal_code, city, province, phone, fax, email, default_language",
             )
             .bind(name)
             .bind(trim_opt(&payload.legal_representative))
@@ -186,6 +207,7 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.phone))
             .bind(trim_opt(&payload.fax))
             .bind(trim_opt(&payload.email))
+            .bind(default_language)
             .fetch_one(&state.pool)
             .await?
         }
@@ -203,6 +225,7 @@ async fn update_school_settings_by_id(
     if name.is_empty() {
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
+    let default_language = normalize_default_language(&payload.default_language)?;
 
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "UPDATE school_settings
@@ -216,10 +239,11 @@ async fn update_school_settings_by_id(
              province              = $8,
              phone                 = $9,
              fax                   = $10,
-             email                 = $11
-         WHERE id = $12
+             email                 = $11,
+             default_language      = COALESCE($12, default_language)
+         WHERE id = $13
          RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                   address, postal_code, city, province, phone, fax, email",
+                   address, postal_code, city, province, phone, fax, email, default_language",
     )
     .bind(name)
     .bind(trim_opt(&payload.legal_representative))
@@ -232,6 +256,7 @@ async fn update_school_settings_by_id(
     .bind(trim_opt(&payload.phone))
     .bind(trim_opt(&payload.fax))
     .bind(trim_opt(&payload.email))
+    .bind(payload.default_language.as_ref().map(|_| default_language))
     .bind(id)
     .fetch_one(&state.pool)
     .await?;

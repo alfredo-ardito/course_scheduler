@@ -63,6 +63,7 @@ pub struct SchoolSettings {
     pub phone: Option<String>,
     pub fax: Option<String>,
     pub email: Option<String>,
+    pub default_language: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -78,6 +79,7 @@ pub struct UpsertSchoolSettings {
     pub phone: Option<String>,
     pub fax: Option<String>,
     pub email: Option<String>,
+    pub default_language: Option<String>,
 }
 
 // --- Host Companies ---

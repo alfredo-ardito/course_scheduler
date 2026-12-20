@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 
-{% block title %}Courses{% endblock %}
+{% block title %}{{ tr.t("nav.courses") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Courses Dashboard</h1>
-    <p class="page-subtitle">Grouped by training project — track scheduled hours, projected end dates, and open interactive timetables.</p>
+    <h1>{{ tr.t("dash.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("dash.subtitle") }}</p>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
-    <a href="/staffing" class="btn btn-secondary">Course Staffing</a>
-    <button type="button" id="open-create-course" class="btn btn-primary">+ New Course</button>
+    <a href="/staffing" class="btn btn-secondary">{{ tr.t("dash.staffing_btn") }}</a>
+    <button type="button" id="open-create-course" class="btn btn-primary">{{ tr.t("dash.new_course") }}</button>
   </div>
 </div>
 
@@ -18,25 +18,25 @@
 
 {% if total_courses_count == 0 %}
 <section class="card empty-state">
-  <h2 style="margin-top:0;">No courses scheduled yet</h2>
-  <p>Create your first course to start scheduling instructors and classrooms.</p>
-  <button type="button" id="open-create-course-empty" class="btn btn-primary">+ Create Course</button>
+  <h2 style="margin-top:0;">{{ tr.t("dash.empty_title") }}</h2>
+  <p>{{ tr.t("dash.empty_desc") }}</p>
+  <button type="button" id="open-create-course-empty" class="btn btn-primary">{{ tr.t("dash.create_first") }}</button>
 </section>
 {% else %}
 <div class="session-filter-bar">
-  <div class="filter-pills" role="group" aria-label="Filter courses by session">
+  <div class="filter-pills" role="group" aria-label="{{ tr.t("course.session_type") }}">
     <button type="button" class="filter-pill-btn" data-session-filter="ALL" aria-pressed="true">
-      All ({{ total_courses_count }})
+      {{ tr.t("common.all") }} ({{ total_courses_count }})
     </button>
     <button type="button" class="filter-pill-btn" data-session-filter="MORNING" aria-pressed="false">
-      Morning ({{ morning_courses_count }})
+      {{ tr.t("common.morning") }} ({{ morning_courses_count }})
     </button>
     <button type="button" class="filter-pill-btn" data-session-filter="AFTERNOON" aria-pressed="false">
-      Afternoon ({{ afternoon_courses_count }})
+      {{ tr.t("common.afternoon") }} ({{ afternoon_courses_count }})
     </button>
   </div>
   <span id="filter-summary" style="font-size:0.85rem;color:var(--text-muted);">
-    Showing {{ total_courses_count }} course(s) across {{ project_groups.len() }} project(s)
+    {{ tr.t("dash.showing") }} {{ total_courses_count }} {{ tr.t("dash.courses_word") }} {{ tr.t("dash.across") }} {{ project_groups.len() }} {{ tr.t("dash.projects_word") }}
   </span>
 </div>
 
@@ -49,8 +49,8 @@
         <h2 class="project-group-title">{{ group.title }}</h2>
       </div>
       <div class="project-group-meta">
-        <span class="badge badge-neutral">1 Main · {{ group.tracks_count }} Track(s)</span>
-        <span class="badge badge-neutral">{{ group.group_total_hours }}h combined</span>
+        <span class="badge badge-neutral">{{ tr.t("dash.main_tracks_prefix") }} {{ group.tracks_count }} {{ tr.t("dash.tracks_suffix") }}</span>
+        <span class="badge badge-neutral">{{ group.group_total_hours }}h {{ tr.t("dash.combined") }}</span>
       </div>
     </header>
 
@@ -70,32 +70,32 @@
             </div>
             <div class="course-card-badges">
               <span class="badge badge-accent">{{ c.track_tag }}</span>
-              <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">
+              <span class="badge {% if c.session_type_value == "MORNING" %}badge-primary{% else %}badge-warning{% endif %}">
                 {{ c.session_label }}
               </span>
               {% if c.missing_teachers_count > 0 %}
-              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link" title="View missing qualified teachers">
-                &#9888; {{ c.missing_teachers_count }} missing
+              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link">
+                &#9888; {{ c.missing_teachers_count }} {{ tr.t("common.missing") }}
               </a>
               {% endif %}
             </div>
           </div>
 
           <div class="course-meta">
-            <div>Schedule: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/day</strong></div>
-            <div>Classroom: <strong>{{ c.classroom_name }}</strong></div>
-            <div>Classroom / Stage: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
-            <div>Days: <strong>{{ c.weekdays_label }}</strong></div>
-            <div>Start Date: <strong>{{ c.start_date }}</strong></div>
-            <div>Projected End: <strong>{{ c.projected_end_date }}</strong></div>
+            <div>{{ tr.t("dash.schedule") }}: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/d</strong></div>
+            <div>{{ tr.t("common.classroom") }}: <strong>{{ c.classroom_name }}</strong></div>
+            <div>{{ tr.t("dash.classroom_stage") }}: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
+            <div>{{ tr.t("dash.days") }}: <strong>{{ c.weekdays_label }}</strong></div>
+            <div>{{ tr.t("dash.start_date") }}: <strong>{{ c.start_date }}</strong></div>
+            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ c.projected_end_date }}</strong></div>
           </div>
 
           <div>
             <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-block-end:0.3rem;gap:0.5rem;">
               <span><strong>{{ c.scheduled_hours }}h</strong> / {{ c.total_hours }}h ({{ c.progress_pct }}%)</span>
-              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h left</span>
+              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h {{ tr.t("common.left") }}</span>
             </div>
-            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }} hours scheduled">
+            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }}">
               <div class="progress-fill {% if c.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ c.progress_pct }}%;"></div>
             </div>
           </div>
@@ -103,7 +103,7 @@
 
         <div class="course-card-actions">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">Open Calendar</a>
+            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">{{ tr.t("dash.open_calendar") }}</a>
             <button type="button"
                     class="btn btn-secondary btn-sm edit-course-btn"
                     data-id="{{ c.id }}"
@@ -120,10 +120,10 @@
                     data-active-weekdays="{{ c.active_weekdays_csv }}"
                     data-parent-course-id="{{ c.parent_course_id_str }}"
                     data-color-code="{{ c.color_code }}">
-              Edit
+              {{ tr.t("common.edit") }}
             </button>
           </div>
-          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">Delete</button>
+          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">{{ tr.t("common.delete") }}</button>
         </div>
       </article>
       {% endfor %}
@@ -136,10 +136,10 @@
     <header class="project-group-header">
       <div class="project-group-title-wrap">
         <span class="project-color-dot" aria-hidden="true"></span>
-        <h2 class="project-group-title">Other / Standalone Courses</h2>
+        <h2 class="project-group-title">{{ tr.t("dash.other_courses") }}</h2>
       </div>
       <div class="project-group-meta">
-        <span class="badge badge-neutral">{{ standalone_courses.len() }} course(s)</span>
+        <span class="badge badge-neutral">{{ standalone_courses.len() }} {{ tr.t("dash.courses_word") }}</span>
       </div>
     </header>
 
@@ -159,32 +159,32 @@
             </div>
             <div class="course-card-badges">
               <span class="badge badge-accent">{{ c.track_tag }}</span>
-              <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">
+              <span class="badge {% if c.session_type_value == "MORNING" %}badge-primary{% else %}badge-warning{% endif %}">
                 {{ c.session_label }}
               </span>
               {% if c.missing_teachers_count > 0 %}
-              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link" title="View missing qualified teachers">
-                &#9888; {{ c.missing_teachers_count }} missing
+              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link">
+                &#9888; {{ c.missing_teachers_count }} {{ tr.t("common.missing") }}
               </a>
               {% endif %}
             </div>
           </div>
 
           <div class="course-meta">
-            <div>Schedule: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/day</strong></div>
-            <div>Classroom: <strong>{{ c.classroom_name }}</strong></div>
-            <div>Classroom / Stage: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
-            <div>Days: <strong>{{ c.weekdays_label }}</strong></div>
-            <div>Start Date: <strong>{{ c.start_date }}</strong></div>
-            <div>Projected End: <strong>{{ c.projected_end_date }}</strong></div>
+            <div>{{ tr.t("dash.schedule") }}: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/d</strong></div>
+            <div>{{ tr.t("common.classroom") }}: <strong>{{ c.classroom_name }}</strong></div>
+            <div>{{ tr.t("dash.classroom_stage") }}: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
+            <div>{{ tr.t("dash.days") }}: <strong>{{ c.weekdays_label }}</strong></div>
+            <div>{{ tr.t("dash.start_date") }}: <strong>{{ c.start_date }}</strong></div>
+            <div>{{ tr.t("dash.projected_end") }}: <strong>{{ c.projected_end_date }}</strong></div>
           </div>
 
           <div>
             <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-block-end:0.3rem;gap:0.5rem;">
               <span><strong>{{ c.scheduled_hours }}h</strong> / {{ c.total_hours }}h ({{ c.progress_pct }}%)</span>
-              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h left</span>
+              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h {{ tr.t("common.left") }}</span>
             </div>
-            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }} hours scheduled">
+            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }}">
               <div class="progress-fill {% if c.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ c.progress_pct }}%;"></div>
             </div>
           </div>
@@ -192,7 +192,7 @@
 
         <div class="course-card-actions">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">Open Calendar</a>
+            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">{{ tr.t("dash.open_calendar") }}</a>
             <button type="button"
                     class="btn btn-secondary btn-sm edit-course-btn"
                     data-id="{{ c.id }}"
@@ -209,10 +209,10 @@
                     data-active-weekdays="{{ c.active_weekdays_csv }}"
                     data-parent-course-id="{{ c.parent_course_id_str }}"
                     data-color-code="{{ c.color_code }}">
-              Edit
+              {{ tr.t("common.edit") }}
             </button>
           </div>
-          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">Delete</button>
+          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">{{ tr.t("common.delete") }}</button>
         </div>
       </article>
       {% endfor %}
@@ -224,108 +224,108 @@
 
 <dialog id="create-course-dialog" closedby="any" aria-labelledby="create-course-title">
   <div class="dialog-header">
-    <h1 id="create-course-title">Create New Course</h1>
+    <h1 id="create-course-title">{{ tr.t("course.create_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
     <div id="course-modal-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="create-course-form" class="form-grid" action="/api/courses" method="POST">
       <div class="field">
-        <label for="cr-name">Course Name <span aria-hidden="true">*</span></label>
+        <label for="cr-name">{{ tr.t("course.name") }} <span aria-hidden="true">*</span></label>
         <input id="cr-name" name="name" type="text" required autofocus>
       </div>
       <div class="field">
-        <label for="cr-desc">Description</label>
+        <label for="cr-desc">{{ tr.t("common.description") }}</label>
         <textarea id="cr-desc" name="description" rows="2"></textarea>
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="cr-total">Total Hours <span aria-hidden="true">*</span></label>
+          <label for="cr-total">{{ tr.t("course.total_hours") }} <span aria-hidden="true">*</span></label>
           <input id="cr-total" name="total_hours" type="number" step="0.5" min="0.5" value="900" required>
         </div>
         <div class="field">
-          <label for="cr-classroom-hours">Classroom Hours</label>
-          <input id="cr-classroom-hours" name="classroom_hours" type="number" step="0.5" min="0" placeholder="e.g. 630">
+          <label for="cr-classroom-hours">{{ tr.t("course.classroom_hours") }}</label>
+          <input id="cr-classroom-hours" name="classroom_hours" type="number" step="0.5" min="0" placeholder="630">
         </div>
         <div class="field">
-          <label for="cr-stage-hours">Stage Hours</label>
+          <label for="cr-stage-hours">{{ tr.t("course.stage_hours") }}</label>
           <input id="cr-stage-hours" name="stage_hours" type="number" step="0.5" min="0" value="0">
         </div>
       </div>
       <div class="form-row">
         <div class="field">
-          <label for="cr-daily">Daily Hours <span aria-hidden="true">*</span></label>
+          <label for="cr-daily">{{ tr.t("course.daily_hours") }} <span aria-hidden="true">*</span></label>
           <input id="cr-daily" name="daily_hours" type="number" step="0.5" min="0.5" value="4" required>
         </div>
         <div class="field">
-          <label for="cr-start">Start Date <span aria-hidden="true">*</span></label>
+          <label for="cr-start">{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></label>
           <input id="cr-start" name="start_date" type="date" value="{{ today }}" required>
         </div>
         <div class="field">
-          <label for="cr-time">Daily Start Time <span aria-hidden="true">*</span></label>
+          <label for="cr-time">{{ tr.t("course.daily_start_time") }} <span aria-hidden="true">*</span></label>
           <input id="cr-time" name="daily_start_time" type="time" value="09:00" required>
         </div>
       </div>
 
       <fieldset>
-        <legend>Session Type <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("course.session_type") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
           <label class="choice-item">
             <input type="radio" name="session_type" value="MORNING" checked>
-            <span>Morning</span>
+            <span>{{ tr.t("common.morning") }}</span>
           </label>
           <label class="choice-item">
             <input type="radio" name="session_type" value="AFTERNOON">
-            <span>Afternoon</span>
+            <span>{{ tr.t("common.afternoon") }}</span>
           </label>
         </div>
       </fieldset>
 
       <div class="field">
-        <label for="cr-room">Default Classroom</label>
+        <label for="cr-room">{{ tr.t("course.default_classroom") }}</label>
         <select id="cr-room" name="classroom_id">
-          <option value="">— Unassigned —</option>
+          <option value="">— {{ tr.t("common.unassigned") }} —</option>
           {% for room in classrooms %}
-          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} seats){% when None %}{% endmatch %}</option>
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} {{ tr.t("common.seats") }}){% when None %}{% endmatch %}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="cr-parent">Parent Course (optional)</label>
+          <label for="cr-parent">{{ tr.t("course.parent_course") }}</label>
           <select id="cr-parent" name="parent_course_id">
-            <option value="">— Main / Standalone Course —</option>
+            <option value="">{{ tr.t("course.parent_none") }}</option>
             {% for pc in parent_course_options %}
             <option value="{{ pc.id }}">{{ pc.name }}</option>
             {% endfor %}
           </select>
         </div>
         <div class="field">
-          <label for="cr-color">Accent Color</label>
+          <label for="cr-color">{{ tr.t("course.accent_color") }}</label>
           <input id="cr-color" name="color_code" type="color" value="#2563eb" style="inline-size:100%;block-size:2.45rem;padding:0.2rem;cursor:pointer;">
         </div>
       </div>
 
       <fieldset>
-        <legend>Active Weekdays <span aria-hidden="true">*</span></legend>
+        <legend>{{ tr.t("course.active_weekdays") }} <span aria-hidden="true">*</span></legend>
         <div class="choice-group">
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1" checked><span>Mon</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2" checked><span>Tue</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3" checked><span>Wed</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4" checked><span>Thu</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5" checked><span>Fri</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>Sat</span></label>
-          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>Sun</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1" checked><span>{{ tr.t("wd.mon") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2" checked><span>{{ tr.t("wd.tue") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3" checked><span>{{ tr.t("wd.wed") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4" checked><span>{{ tr.t("wd.thu") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5" checked><span>{{ tr.t("wd.fri") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>{{ tr.t("wd.sat") }}</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>{{ tr.t("wd.sun") }}</span></label>
         </div>
       </fieldset>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-create-course" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="create-course-form" class="btn btn-primary">Create Course</button>
+    <button type="button" id="cancel-create-course" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="create-course-form" class="btn btn-primary">{{ tr.t("course.create_submit") }}</button>
   </div>
 </dialog>
 
@@ -334,7 +334,6 @@
 
 {% block scripts %}
 <script>
-  // Instant Session Filter (All | Morning | Afternoon)
   const filterBtns = document.querySelectorAll('[data-session-filter]');
   const filterSummary = document.getElementById('filter-summary');
 
@@ -361,8 +360,7 @@
     }
 
     if (filterSummary) {
-      const label = mode === 'ALL' ? '' : ` (${mode.toLowerCase()} only)`;
-      filterSummary.textContent = `Showing ${visibleCards} course(s) across ${visibleGroups} section(s)${label}`;
+      filterSummary.textContent = `{{ tr.t("dash.showing") }} ${visibleCards} {{ tr.t("dash.courses_word") }} {{ tr.t("dash.across") }} ${visibleGroups} {{ tr.t("dash.projects_word") }}`;
     }
   }
 
@@ -370,7 +368,6 @@
     btn.addEventListener('click', () => applySessionFilter(btn.dataset.sessionFilter));
   }
 
-  // Create Course modal
   const createDialog = document.getElementById('create-course-dialog');
   const openModal = () => {
     showAlert('course-modal-alert', '');
@@ -387,7 +384,7 @@
     const f = new FormData(form);
     const weekdays = f.getAll('active_weekdays').map((v) => parseInt(v, 10));
     if (weekdays.length === 0) {
-      showAlert('course-modal-alert', 'Please select at least one active weekday.', 'error');
+      showAlert('course-modal-alert', 'Select at least one active weekday.', 'error');
       return;
     }
     const roomVal = f.get('classroom_id');
@@ -431,7 +428,6 @@
     });
   });
 
-  // Edit Course modal
   const editDialog = document.getElementById('edit-course-dialog');
   const editForm = document.getElementById('edit-course-form');
   document.getElementById('cancel-edit-course')?.addEventListener('click', () => editDialog.close());
@@ -486,27 +482,8 @@
     const startTime = f.get('daily_start_time');
     const weekdays = f.getAll('active_weekdays').map((v) => parseInt(v, 10));
 
-    if (!name) {
-      showAlert('edit-course-modal-alert', 'Course name is required.', 'error');
-      document.getElementById('ec-name').focus();
-      return;
-    }
-    if (!Number.isFinite(totalHours) || totalHours <= 0) {
-      showAlert('edit-course-modal-alert', 'Total hours must be greater than 0.', 'error');
-      document.getElementById('ec-total').focus();
-      return;
-    }
-    if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
-      showAlert('edit-course-modal-alert', 'Daily hours must be greater than 0.', 'error');
-      document.getElementById('ec-daily').focus();
-      return;
-    }
-    if (!startDate || !startTime) {
-      showAlert('edit-course-modal-alert', 'Start date and daily start time are required.', 'error');
-      return;
-    }
-    if (weekdays.length === 0) {
-      showAlert('edit-course-modal-alert', 'Please select at least one active weekday.', 'error');
+    if (!name || !Number.isFinite(totalHours) || totalHours <= 0 || !Number.isFinite(dailyHours) || dailyHours <= 0 || !startDate || !startTime || weekdays.length === 0) {
+      showAlert('edit-course-modal-alert', 'Please check required course fields.', 'error');
       return;
     }
 

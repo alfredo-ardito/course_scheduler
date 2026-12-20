@@ -1,78 +1,91 @@
 {% extends "base.html" %}
 
-{% block title %}School Settings{% endblock %}
+{% block title %}{{ tr.t("nav.school") }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>School &amp; Accreditation Settings</h1>
-    <p class="page-subtitle">Official training body details (Regione Puglia — Allegato 4) and Stage host companies.</p>
+    <h1>{{ tr.t("school.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("school.subtitle") }}</p>
+  </div>
+  <div class="lang-toggle" role="group" aria-label="Language">
+    <a href="/lang/it?next=/school" class="{% if tr.is_it() %}active{% endif %}">IT</a>
+    <a href="/lang/en?next=/school" class="{% if tr.is_en() %}active{% endif %}">EN</a>
   </div>
 </div>
 
 <div id="school-alert" class="alert" role="alert" aria-live="polite"></div>
 
 <section class="card" style="margin-block-end:1.5rem;" aria-labelledby="school-form-heading">
-  <h2 id="school-form-heading" style="margin-top:0;font-size:1.15rem;">Training Organization Details</h2>
+  <h2 id="school-form-heading" style="margin-top:0;font-size:1.15rem;">{{ tr.t("school.details_heading") }}</h2>
   <form id="school-form" class="form-grid" action="/api/school" method="PUT">
     <div class="form-row">
       <div class="field">
-        <label for="sc-name">Organization Name <span aria-hidden="true">*</span></label>
+        <label for="sc-name">{{ tr.t("school.org_name") }} <span aria-hidden="true">*</span></label>
         <input id="sc-name" name="name" type="text" value="{{ school.name }}" required>
       </div>
       <div class="field">
-        <label for="sc-rep">Legal Representative</label>
+        <label for="sc-rep">{{ tr.t("school.legal_rep") }}</label>
         <input id="sc-rep" name="legal_representative" type="text" value="{% match school.legal_representative %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
     </div>
 
     <div class="form-row">
       <div class="field">
-        <label for="sc-acc-code">Accreditation Code</label>
+        <label for="sc-acc-code">{{ tr.t("school.accr_code") }}</label>
         <input id="sc-acc-code" name="accreditation_code" type="text" value="{% match school.accreditation_code %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-acc-details">Accreditation Details</label>
+        <label for="sc-acc-details">{{ tr.t("school.accr_details") }}</label>
         <input id="sc-acc-details" name="accreditation_details" type="text" value="{% match school.accreditation_details %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
     </div>
 
     <div class="form-row">
       <div class="field">
-        <label for="sc-address">Address</label>
+        <label for="sc-address">{{ tr.t("school.address") }}</label>
         <input id="sc-address" name="address" type="text" value="{% match school.address %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-cap">Postal Code (CAP)</label>
+        <label for="sc-cap">{{ tr.t("school.postal_code") }}</label>
         <input id="sc-cap" name="postal_code" type="text" value="{% match school.postal_code %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-city">City</label>
+        <label for="sc-city">{{ tr.t("school.city") }}</label>
         <input id="sc-city" name="city" type="text" value="{% match school.city %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-prov">Province</label>
+        <label for="sc-prov">{{ tr.t("school.province") }}</label>
         <input id="sc-prov" name="province" type="text" value="{% match school.province %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
     </div>
 
     <div class="form-row">
       <div class="field">
-        <label for="sc-phone">Phone</label>
+        <label for="sc-phone">{{ tr.t("common.phone") }}</label>
         <input id="sc-phone" name="phone" type="tel" value="{% match school.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-fax">Fax</label>
+        <label for="sc-fax">{{ tr.t("school.fax") }}</label>
         <input id="sc-fax" name="fax" type="tel" value="{% match school.fax %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
       <div class="field">
-        <label for="sc-email">Email</label>
+        <label for="sc-email">{{ tr.t("common.email") }}</label>
         <input id="sc-email" name="email" type="email" autocapitalize="none" spellcheck="false" value="{% match school.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
       </div>
     </div>
 
+    <div class="field" style="max-inline-size:360px;">
+      <label for="sc-default-lang">{{ tr.t("school.default_lang") }}</label>
+      <select id="sc-default-lang" name="default_language">
+        <option value="it" {% if school.default_language == "it" %}selected{% endif %}>Italiano (it)</option>
+        <option value="en" {% if school.default_language == "en" %}selected{% endif %}>English (en)</option>
+      </select>
+      <span style="font-size:0.78rem;color:var(--text-muted);">{{ tr.t("school.default_lang_hint") }}</span>
+    </div>
+
     <div>
-      <button type="submit" class="btn btn-primary">Save School Settings</button>
+      <button type="submit" class="btn btn-primary">{{ tr.t("school.save_btn") }}</button>
     </div>
   </form>
 </section>
@@ -81,40 +94,40 @@
 
 <div class="split-layout">
   <section class="card" aria-labelledby="add-company-heading">
-    <h2 id="add-company-heading" style="margin-top:0;font-size:1.1rem;">Add Stage Host Company</h2>
+    <h2 id="add-company-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("school.add_company") }}</h2>
     <form id="company-form" class="form-grid" action="/api/host-companies" method="POST">
       <div class="field">
-        <label for="hc-name">Company Name <span aria-hidden="true">*</span></label>
+        <label for="hc-name">{{ tr.t("school.company_name") }} <span aria-hidden="true">*</span></label>
         <input id="hc-name" name="name" type="text" required>
       </div>
       <div class="field">
-        <label for="hc-desc">Description / Notes</label>
+        <label for="hc-desc">{{ tr.t("common.description") }}</label>
         <textarea id="hc-desc" name="description" rows="2"></textarea>
       </div>
-      <button type="submit" class="btn btn-primary">Add Host Company</button>
+      <button type="submit" class="btn btn-primary">{{ tr.t("school.add_company") }}</button>
     </form>
   </section>
 
   <div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrap table-wrapper">
     <table>
-      <caption id="companies-table-caption">Stage Host Companies ({{ host_companies.len() }})</caption>
+      <caption id="companies-table-caption">{{ tr.t("school.companies_heading") }} ({{ host_companies.len() }})</caption>
       <thead>
         <tr>
-          <th>Company Name</th>
-          <th>Notes</th>
-          <th>Actions</th>
+          <th>{{ tr.t("school.company_name") }}</th>
+          <th>{{ tr.t("common.notes") }}</th>
+          <th>{{ tr.t("common.actions") }}</th>
         </tr>
       </thead>
       <tbody>
         {% if host_companies.is_empty() %}
-        <tr><td colspan="3" class="empty-state">No host companies added yet.</td></tr>
+        <tr><td colspan="3" class="empty-state">{{ tr.t("hc.empty") }}</td></tr>
         {% else %}
         {% for hc in host_companies %}
         <tr>
           <th>{{ hc.name }}</th>
           <td>{% match hc.description %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
           <td>
-            <button type="button" class="btn btn-danger btn-sm delete-company-btn" data-url="/api/host-companies/{{ hc.id }}">Delete</button>
+            <button type="button" class="btn btn-danger btn-sm delete-company-btn" data-url="/api/host-companies/{{ hc.id }}">{{ tr.t("common.delete") }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -142,11 +155,12 @@
       province: (f.get('province') || '').trim() || null,
       phone: (f.get('phone') || '').trim() || null,
       fax: (f.get('fax') || '').trim() || null,
-      email: (f.get('email') || '').trim() || null
+      email: (f.get('email') || '').trim() || null,
+      default_language: (f.get('default_language') || 'it').trim()
     };
     try {
       await apiRequest('/api/school', 'PUT', payload);
-      showAlert('school-alert', 'School settings saved successfully.', 'success');
+      showAlert('school-alert', '{{ tr.t("school.saved_msg") }}', 'success');
     } catch (err) {
       showAlert('school-alert', err.message, 'error');
     }

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ header.name }} — Calendar{% endblock %}
+{% block title %}{{ header.name }} — {{ tr.t("staffing.calendar_btn") }}{% endblock %}
 
 {% block content %}
 <div id="course-header-container"
@@ -24,8 +24,8 @@
           class="disclosure-btn"
           aria-expanded="false"
           aria-controls="course-subjects-panel">
-    <span>Course Subjects ({{ linked_subjects.len() }})</span>
-    <span id="course-subjects-toggle-icon" aria-hidden="true">&#9662; Show</span>
+    <span>{{ tr.t("cal.section_subjects") }} ({{ linked_subjects.len() }})</span>
+    <span id="course-subjects-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
   </button>
   <div id="course-subjects-panel" hidden>
     <div id="course-subjects-container"
@@ -43,8 +43,8 @@
           class="disclosure-btn"
           aria-expanded="false"
           aria-controls="enrollments-panel">
-    <span>Enrolled Students ({{ enrolled_students.len() }})</span>
-    <span id="enrollments-toggle-icon" aria-hidden="true">&#9662; Show</span>
+    <span>{{ tr.t("cal.section_students") }} ({{ enrolled_students.len() }})</span>
+    <span id="enrollments-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
   </button>
   <div id="enrollments-panel" hidden>
     <div id="enrollments-container"
@@ -62,8 +62,8 @@
           class="disclosure-btn"
           aria-expanded="false"
           aria-controls="host-companies-panel">
-    <span>Stage Host Companies ({{ linked_host_companies.len() }})</span>
-    <span id="host-companies-toggle-icon" aria-hidden="true">&#9662; Show</span>
+    <span>{{ tr.t("cal.section_companies") }} ({{ linked_host_companies.len() }})</span>
+    <span id="host-companies-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
   </button>
   <div id="host-companies-panel" hidden>
     <div id="host-companies-container"
@@ -77,9 +77,9 @@
 
 <dialog id="day-modal" closedby="any" aria-labelledby="day-modal-title">
   <div class="dialog-header">
-    <h1 id="day-modal-title">Schedule Lesson</h1>
+    <h1 id="day-modal-title">{{ tr.t("cal.day_modal_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
 
@@ -89,7 +89,7 @@
 
     <div style="margin-block-end:1.1rem;">
       <h2 style="margin:0 0 0.5rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
-        Scheduled Lessons on This Day
+        {{ tr.t("cal.existing_lessons") }}
       </h2>
       <div id="day-existing-lessons"></div>
     </div>
@@ -97,7 +97,7 @@
     <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;">
 
     <h2 style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
-      Add New Lesson
+      {{ tr.t("cal.add_new_lesson") }}
     </h2>
 
     <form id="schedule-form" class="form-grid" action="/api/schedule" method="POST">
@@ -105,19 +105,19 @@
 
       <div class="form-row">
         <div class="field">
-          <label for="sched-start">Start Time <span aria-hidden="true">*</span></label>
+          <label for="sched-start">{{ tr.t("cal.start_time") }} <span aria-hidden="true">*</span></label>
           <input id="sched-start" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
         </div>
         <div class="field">
-          <label for="sched-end">End Time <span aria-hidden="true">*</span></label>
+          <label for="sched-end">{{ tr.t("cal.end_time") }} <span aria-hidden="true">*</span></label>
           <input id="sched-end" name="end_time" type="time" value="{{ header.default_end_time }}" required>
         </div>
       </div>
 
       <div class="field">
-        <label for="sched-subject">Subject / Module <span aria-hidden="true">*</span></label>
+        <label for="sched-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
         <select id="sched-subject" name="subject_id" required>
-          <option value="">— Select subject —</option>
+          <option value="">{{ tr.t("cal.select_subject") }}</option>
           {% for s in modal_subjects %}
           <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
           {% endfor %}
@@ -125,31 +125,31 @@
       </div>
 
       <div class="field">
-        <label for="sched-employee">Employee / Instructor (Live Availability) <span aria-hidden="true">*</span></label>
+        <label for="sched-employee">{{ tr.t("cal.employee_live") }} <span aria-hidden="true">*</span></label>
         <select id="sched-employee" name="employee_id" required>
-          <option value="">Loading availability...</option>
+          <option value="">{{ tr.t("common.loading") }}</option>
         </select>
         <span id="employee-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
       </div>
 
       <div class="field">
-        <label for="sched-classroom">Classroom (Live Availability) <span aria-hidden="true">*</span></label>
+        <label for="sched-classroom">{{ tr.t("cal.classroom_live") }} <span aria-hidden="true">*</span></label>
         <select id="sched-classroom" name="classroom_id" required>
-          <option value="">Loading availability...</option>
+          <option value="">{{ tr.t("common.loading") }}</option>
         </select>
         <span id="room-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
       </div>
 
       <div class="field">
-        <label for="sched-notes">Notes</label>
-        <input id="sched-notes" name="notes" type="text" placeholder="Optional topic or session notes">
+        <label for="sched-notes">{{ tr.t("common.notes") }}</label>
+        <input id="sched-notes" name="notes" type="text" placeholder="{{ tr.t("cal.notes_placeholder") }}">
       </div>
     </form>
   </div>
 
   <div class="dialog-footer">
-    <button type="button" id="cancel-day-modal" class="btn btn-secondary">Close</button>
-    <button type="submit" form="schedule-form" class="btn btn-primary">Schedule Lesson</button>
+    <button type="button" id="cancel-day-modal" class="btn btn-secondary">{{ tr.t("common.close") }}</button>
+    <button type="submit" form="schedule-form" class="btn btn-primary">{{ tr.t("cal.schedule_submit") }}</button>
   </div>
 </dialog>
 
@@ -157,9 +157,9 @@
 
 <dialog id="clear-calendar-dialog" closedby="any" aria-labelledby="clear-cal-title">
   <div class="dialog-header">
-    <h1 id="clear-cal-title">Clear Entire Course Calendar?</h1>
+    <h1 id="clear-cal-title">{{ tr.t("cal.clear_title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
   <div class="dialog-body">
@@ -167,65 +167,65 @@
     <p id="clear-cal-message" style="margin:0;font-size:0.95rem;"></p>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-clear-calendar" class="btn btn-secondary" autofocus>Cancel</button>
-    <button type="button" id="confirm-clear-calendar" class="btn btn-danger">Delete All Lessons</button>
+    <button type="button" id="cancel-clear-calendar" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-clear-calendar" class="btn btn-danger">{{ tr.t("cal.clear_confirm") }}</button>
   </div>
 </dialog>
 
 <dialog id="bulk-schedule-dialog" closedby="any" aria-labelledby="bulk-modal-title">
   <div class="dialog-header">
-    <h1 id="bulk-modal-title">Fill Date Range</h1>
+    <h1 id="bulk-modal-title">{{ tr.t("bulk.title") }}</h1>
     <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
     </form>
   </div>
 
   <div class="dialog-body">
     <div id="bulk-modal-alert" class="alert" role="alert" aria-live="polite"></div>
     <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);">
-      Schedule a repeating subject block across selected weekdays. Holidays are always skipped.
+      {{ tr.t("bulk.desc") }}
     </p>
 
     <form id="bulk-schedule-form" class="form-grid">
       <div class="form-row">
         <div class="field">
-          <label for="bulk-start-date">Start Date <span aria-hidden="true">*</span></label>
+          <label for="bulk-start-date">{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></label>
           <input id="bulk-start-date" name="start_date" type="date" value="{{ header.start_date }}" required>
         </div>
         <div class="field">
-          <label for="bulk-end-date">End Date <span aria-hidden="true">*</span></label>
+          <label for="bulk-end-date">{{ tr.t("bulk.end_date") }} <span aria-hidden="true">*</span></label>
           <input id="bulk-end-date" name="end_date" type="date" value="{{ header.projected_end_date }}" required>
         </div>
       </div>
 
       <fieldset style="border:0;padding:0;margin:0;">
-        <legend style="font-size:0.85rem;font-weight:600;margin-bottom:0.35rem;">Weekdays <span aria-hidden="true">*</span></legend>
+        <legend style="font-size:0.85rem;font-weight:600;margin-bottom:0.35rem;">{{ tr.t("bulk.weekdays") }} <span aria-hidden="true">*</span></legend>
         <div class="weekday-grid">
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="1"> Mon</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="2"> Tue</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="3"> Wed</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="4"> Thu</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="5"> Fri</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="6"> Sat</label>
-          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="7"> Sun</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="1"> {{ tr.t("wd.mon") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="2"> {{ tr.t("wd.tue") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="3"> {{ tr.t("wd.wed") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="4"> {{ tr.t("wd.thu") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="5"> {{ tr.t("wd.fri") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="6"> {{ tr.t("wd.sat") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="7"> {{ tr.t("wd.sun") }}</label>
         </div>
       </fieldset>
 
       <div class="form-row">
         <div class="field">
-          <label for="bulk-start-time">Start Time <span aria-hidden="true">*</span></label>
+          <label for="bulk-start-time">{{ tr.t("cal.start_time") }} <span aria-hidden="true">*</span></label>
           <input id="bulk-start-time" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
         </div>
         <div class="field">
-          <label for="bulk-duration">Duration (hours) <span aria-hidden="true">*</span></label>
+          <label for="bulk-duration">{{ tr.t("bulk.duration") }} <span aria-hidden="true">*</span></label>
           <input id="bulk-duration" name="duration_hours" type="number" step="0.5" min="0.5" max="16" value="{{ header.daily_hours }}" required>
         </div>
       </div>
 
       <div class="field">
-        <label for="bulk-subject">Subject / Module <span aria-hidden="true">*</span></label>
+        <label for="bulk-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
         <select id="bulk-subject" name="subject_id" required>
-          <option value="">— Select subject —</option>
+          <option value="">{{ tr.t("cal.select_subject") }}</option>
           {% for s in modal_subjects %}
           <option value="{{ s.id }}" data-category="{{ s.category }}">{{ s.name }} [{{ s.category }}]</option>
           {% endfor %}
@@ -233,31 +233,31 @@
       </div>
 
       <div class="field">
-        <label for="bulk-employee">Employee / Instructor <span id="bulk-employee-req" aria-hidden="true">*</span></label>
+        <label for="bulk-employee">{{ tr.t("bulk.employee") }} <span id="bulk-employee-req" aria-hidden="true">*</span></label>
         <select id="bulk-employee" name="employee_id" required>
-          <option value="">— Select employee —</option>
+          <option value="">{{ tr.t("bulk.select_employee") }}</option>
         </select>
         <span id="bulk-employee-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
       </div>
 
       <div class="field">
-        <label for="bulk-classroom">Classroom <span aria-hidden="true">*</span></label>
+        <label for="bulk-classroom">{{ tr.t("common.classroom") }} <span aria-hidden="true">*</span></label>
         <select id="bulk-classroom" name="classroom_id" required>
-          <option value="">— Select classroom —</option>
+          <option value="">{{ tr.t("bulk.select_classroom") }}</option>
           {% for room in classrooms %}
-          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} (cap. {{ cap }}){% when None %}{% endmatch %}</option>
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ tr.t("common.cap") }} {{ cap }}){% when None %}{% endmatch %}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="field">
-        <label for="bulk-notes">Notes</label>
-        <input id="bulk-notes" name="notes" type="text" placeholder="Optional label for this repeating block">
+        <label for="bulk-notes">{{ tr.t("common.notes") }}</label>
+        <input id="bulk-notes" name="notes" type="text" placeholder="{{ tr.t("bulk.notes_placeholder") }}">
       </div>
 
       <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;cursor:pointer;">
         <input id="bulk-skip-conflicts" name="skip_conflicts" type="checkbox" checked style="margin-top:0.2rem;">
-        <span>Skip holidays and conflicting days (don't fail the whole batch)</span>
+        <span>{{ tr.t("bulk.skip_conflicts") }}</span>
       </label>
     </form>
 
@@ -269,8 +269,8 @@
   </div>
 
   <div class="dialog-footer">
-    <button type="button" id="cancel-bulk-schedule" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="bulk-schedule-form" id="submit-bulk-schedule" class="btn btn-primary">Fill Date Range</button>
+    <button type="button" id="cancel-bulk-schedule" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="bulk-schedule-form" id="submit-bulk-schedule" class="btn btn-primary">{{ tr.t("cal.fill_range") }}</button>
   </div>
 </dialog>
 {% endblock %}

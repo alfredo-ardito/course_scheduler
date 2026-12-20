@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ tr.code() }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ cal.month_label }} — {{ scope_title }} ({{ paper }} Poster)</title>
+  <title>{{ cal.month_label }} — {{ scope_title }} ({{ paper }})</title>
   <style id="page-size-style">
     @page {
       size: {{ paper }} {{ orientation }};
@@ -556,18 +556,18 @@
     <div class="toolbar-row">
       <form id="poster-filter-form" class="toolbar-form" method="GET" action="/calendar/print">
         <div class="tb-field">
-          <label for="pt-month">Month</label>
+          <label for="pt-month">{{ tr.t("poster.month") }}</label>
           <div class="month-stepper">
-            <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ cal.prev_ym }}" title="Previous month" aria-label="Previous month">&larr;</button>
+            <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ cal.prev_ym }}" aria-label="{{ tr.t("common.prev") }}">&larr;</button>
             <input id="pt-month" name="month" type="month" value="{{ cal.month_ym }}">
-            <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ cal.next_ym }}" title="Next month" aria-label="Next month">&rarr;</button>
+            <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ cal.next_ym }}" aria-label="{{ tr.t("common.next") }}">&rarr;</button>
           </div>
         </div>
 
         <div class="tb-field">
-          <label for="pt-course">Scope / Course</label>
+          <label for="pt-course">{{ tr.t("poster.scope") }}</label>
           <select id="pt-course" name="course_id">
-            <option value="">All Courses</option>
+            <option value="">{{ tr.t("master.all_courses") }}</option>
             {% for c in courses %}
             <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
             {% endfor %}
@@ -575,7 +575,7 @@
         </div>
 
         <div class="tb-field">
-          <label for="pt-paper">Paper Size</label>
+          <label for="pt-paper">{{ tr.t("poster.paper") }}</label>
           <select id="pt-paper" name="paper">
             <option value="A4" {% if paper == "A4" %}selected{% endif %}>A4 (210×297 mm)</option>
             <option value="A3" {% if paper == "A3" %}selected{% endif %}>A3 (297×420 mm)</option>
@@ -585,26 +585,26 @@
         </div>
 
         <div class="tb-field">
-          <label for="pt-orientation">Orientation</label>
+          <label for="pt-orientation">{{ tr.t("poster.orientation") }}</label>
           <select id="pt-orientation" name="orientation">
-            <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>Landscape</option>
-            <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>Portrait</option>
+            <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>{{ tr.t("poster.landscape") }}</option>
+            <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>{{ tr.t("poster.portrait") }}</option>
           </select>
         </div>
 
         <div class="tb-field">
-          <label for="pt-session">Session</label>
+          <label for="pt-session">{{ tr.t("master.session") }}</label>
           <select id="pt-session" name="session">
-            <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>All</option>
-            <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>Morning</option>
-            <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>Afternoon</option>
+            <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>{{ tr.t("common.all") }}</option>
+            <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>{{ tr.t("common.morning") }}</option>
+            <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>{{ tr.t("common.afternoon") }}</option>
           </select>
         </div>
 
         <div class="tb-field">
-          <label for="pt-classroom">Classroom</label>
+          <label for="pt-classroom">{{ tr.t("common.classroom") }}</label>
           <select id="pt-classroom" name="classroom_id">
-            <option value="">All Rooms</option>
+            <option value="">{{ tr.t("poster.all_rooms") }}</option>
             {% for r in classrooms %}
             <option value="{{ r.id }}" {% if selected_classroom_id == r.id %}selected{% endif %}>{{ r.name }}</option>
             {% endfor %}
@@ -612,9 +612,9 @@
         </div>
 
         <div class="tb-field">
-          <label for="pt-employee">Employee</label>
+          <label for="pt-employee">{{ tr.t("emp.col_person") }}</label>
           <select id="pt-employee" name="employee_id">
-            <option value="">All Staff</option>
+            <option value="">{{ tr.t("poster.all_staff") }}</option>
             {% for emp in employees %}
             <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.first_name }} {{ emp.last_name }}</option>
             {% endfor %}
@@ -623,18 +623,18 @@
       </form>
 
       <div class="toolbar-actions">
-        <button type="button" id="poster-print-btn" class="btn btn-primary">Print / Save as PDF</button>
-        <a href="{{ back_url }}" class="btn btn-outline">&larr; Master Calendar</a>
+        <button type="button" id="poster-print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
+        <a href="{{ back_url }}" class="btn btn-outline">&larr; {{ tr.t("poster.back_master") }}</a>
       </div>
     </div>
   </header>
 
   <div class="preview-stage">
-    <main class="poster-sheet paper-{{ paper_lower }} orient-{{ orientation }}" aria-label="{{ cal.month_label }} Wall Poster">
+    <main class="poster-sheet paper-{{ paper_lower }} orient-{{ orientation }}" aria-label="{{ cal.month_label }}">
       <header class="poster-header">
         <div class="poster-org">
           <h1 class="poster-org-name">
-            {% if !school.name.is_empty() %}{{ school.name }}{% else %}Training Organization{% endif %}
+            {% if !school.name.is_empty() %}{{ school.name }}{% else %}{{ tr.t("poster.org_fallback") }}{% endif %}
           </h1>
           <p class="poster-org-meta">
             {% match school.accreditation_code %}
@@ -659,19 +659,19 @@
             {{ scope_title }}{% if !filter_subtitle.is_empty() %} — {{ filter_subtitle }}{% endif %}
           </p>
           <p class="poster-stats">
-            {{ cal.total_lessons }} lesson(s) · {{ cal.total_hours }}h across {{ cal.active_days }} active day(s)
+            {{ cal.total_lessons }} {{ tr.t("master.lessons_word") }} · {{ cal.total_hours }}h · {{ cal.active_days }} {{ tr.t("master.active_days") }}
           </p>
         </div>
       </header>
 
-      <section class="poster-cal" role="grid" aria-label="{{ cal.month_label }} monthly timetable grid">
-        <div class="poster-wd" role="columnheader">Mon</div>
-        <div class="poster-wd" role="columnheader">Tue</div>
-        <div class="poster-wd" role="columnheader">Wed</div>
-        <div class="poster-wd" role="columnheader">Thu</div>
-        <div class="poster-wd" role="columnheader">Fri</div>
-        <div class="poster-wd" role="columnheader">Sat</div>
-        <div class="poster-wd" role="columnheader">Sun</div>
+      <section class="poster-cal" role="grid" aria-label="{{ cal.month_label }}">
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.mon") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.tue") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.wed") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.thu") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.fri") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.sat") }}</div>
+        <div class="poster-wd" role="columnheader">{{ tr.t("wd.sun") }}</div>
 
         {% for day in cal.days %}
         <div class="poster-day{% if !day.in_current_month %} outside{% endif %}{% if day.is_weekend %} weekend{% endif %}{% if !day.holiday_name.is_empty() %} holiday{% endif %}" role="gridcell">
@@ -708,11 +708,11 @@
           {% endfor %}
           <span class="legend-item">
             <span class="legend-swatch" style="background:#fef3c7;border-color:#f59e0b;" aria-hidden="true"></span>
-            <span>Holiday / Closed</span>
+            <span>{{ tr.t("cal.legend_holiday") }}</span>
           </span>
         </div>
         <div class="footer-meta">
-          Generated {{ generated_at }} · {{ paper }} {{ orientation }}
+          {{ tr.t("poster.generated") }} {{ generated_at }} · {{ paper }} {{ orientation }}
         </div>
       </footer>
     </main>
