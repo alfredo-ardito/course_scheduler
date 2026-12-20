@@ -1,0 +1,327 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{delete, get},
+    Json, Router,
+};
+
+use crate::{
+    errors::AppError,
+    models::{
+        CreateEmployee, Employee, EmployeeSubject, LinkEmployeeSubjectRequest, Subject,
+        UpdateEmployee,
+    },
+    AppState,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/employees", get(list_employees).post(create_employee))
+        .route(
+            "/api/employees/{id}",
+            get(get_employee)
+                .put(update_employee)
+                .patch(update_employee)
+                .delete(delete_employee),
+        )
+        .route(
+            "/api/employees/{id}/subjects",
+            get(list_employee_subjects).post(link_employee_subject),
+        )
+        .route(
+            "/api/employees/{id}/subjects/{subject_id}",
+            delete(unlink_employee_subject),
+        )
+}
+
+fn validate_employment_type(value: &str) -> Result<String, AppError> {
+    let upper = value.trim().to_uppercase();
+    match upper.as_str() {
+        "INTERNO" | "ESTERNO" => Ok(upper),
+        _ => Err(AppError::BadRequest(
+            "employment_type must be 'INTERNO' or 'ESTERNO'.".to_string(),
+        )),
+    }
+}
+
+fn trim_opt(opt: &Option<String>) -> Option<String> {
+    opt.as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+async fn list_employees(State(state): State<AppState>) -> Result<Json<Vec<Employee>>, AppError> {
+    let employees = sqlx::query_as::<_, Employee>(
+        "SELECT id, first_name, last_name, email, phone, color_code,
+                employment_type, role_function, contract_role,
+                holds_corporate_office, profile_description, assigned_units
+         FROM employees
+         ORDER BY employment_type ASC, last_name ASC, first_name ASC, id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(employees))
+}
+
+async fn get_employee(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<Employee>, AppError> {
+    let employee = sqlx::query_as::<_, Employee>(
+        "SELECT id, first_name, last_name, email, phone, color_code,
+                employment_type, role_function, contract_role,
+                holds_corporate_office, profile_description, assigned_units
+         FROM employees
+         WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(employee))
+}
+
+async fn create_employee(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateEmployee>,
+) -> Result<(StatusCode, Json<Employee>), AppError> {
+    let first_name = payload.first_name.trim();
+    let last_name = payload.last_name.trim();
+    if first_name.is_empty() || last_name.is_empty() {
+        return Err(AppError::BadRequest(
+            "First name and last name are required.".to_string(),
+        ));
+    }
+
+    let color_code = payload
+        .color_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("#3B82F6")
+        .to_string();
+
+    let employment_type = match payload.employment_type {
+        Some(ref et) => validate_employment_type(et)?,
+        None => "ESTERNO".to_string(),
+    };
+
+    let role_function = payload
+        .role_function
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Docente")
+        .to_string();
+
+    let employee = sqlx::query_as::<_, Employee>(
+        "INSERT INTO employees (
+             first_name, last_name, email, phone, color_code,
+             employment_type, role_function, contract_role,
+             holds_corporate_office, profile_description, assigned_units
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING id, first_name, last_name, email, phone, color_code,
+                   employment_type, role_function, contract_role,
+                   holds_corporate_office, profile_description, assigned_units",
+    )
+    .bind(first_name)
+    .bind(last_name)
+    .bind(trim_opt(&payload.email))
+    .bind(trim_opt(&payload.phone))
+    .bind(&color_code)
+    .bind(&employment_type)
+    .bind(&role_function)
+    .bind(trim_opt(&payload.contract_role))
+    .bind(payload.holds_corporate_office)
+    .bind(trim_opt(&payload.profile_description))
+    .bind(trim_opt(&payload.assigned_units))
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(employee)))
+}
+
+async fn update_employee(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+    Json(payload): Json<UpdateEmployee>,
+) -> Result<Json<Employee>, AppError> {
+    let first_name = match payload.first_name {
+        Some(ref s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("First name is required.".to_string()));
+            }
+            Some(t.to_string())
+        }
+        None => None,
+    };
+    let last_name = match payload.last_name {
+        Some(ref s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("Last name is required.".to_string()));
+            }
+            Some(t.to_string())
+        }
+        None => None,
+    };
+    let employment_type = match payload.employment_type {
+        Some(ref et) => Some(validate_employment_type(et)?),
+        None => None,
+    };
+    let role_function = payload
+        .role_function
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let (set_email, email_val) = match payload.email {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+    let (set_phone, phone_val) = match payload.phone {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+    let (set_contract, contract_val) = match payload.contract_role {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+    let (set_profile, profile_val) = match payload.profile_description {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+    let (set_units, units_val) = match payload.assigned_units {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+
+    let employee = sqlx::query_as::<_, Employee>(
+        "UPDATE employees
+         SET first_name             = COALESCE($1, first_name),
+             last_name              = COALESCE($2, last_name),
+             email                  = CASE WHEN $3 THEN $4 ELSE email END,
+             phone                  = CASE WHEN $5 THEN $6 ELSE phone END,
+             color_code             = COALESCE($7, color_code),
+             employment_type        = COALESCE($8, employment_type),
+             role_function          = COALESCE($9, role_function),
+             contract_role          = CASE WHEN $10 THEN $11 ELSE contract_role END,
+             holds_corporate_office = COALESCE($12, holds_corporate_office),
+             profile_description    = CASE WHEN $13 THEN $14 ELSE profile_description END,
+             assigned_units         = CASE WHEN $15 THEN $16 ELSE assigned_units END
+         WHERE id = $17
+         RETURNING id, first_name, last_name, email, phone, color_code,
+                   employment_type, role_function, contract_role,
+                   holds_corporate_office, profile_description, assigned_units",
+    )
+    .bind(&first_name)
+    .bind(&last_name)
+    .bind(set_email)
+    .bind(&email_val)
+    .bind(set_phone)
+    .bind(&phone_val)
+    .bind(&payload.color_code)
+    .bind(&employment_type)
+    .bind(&role_function)
+    .bind(set_contract)
+    .bind(&contract_val)
+    .bind(payload.holds_corporate_office)
+    .bind(set_profile)
+    .bind(&profile_val)
+    .bind(set_units)
+    .bind(&units_val)
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(employee))
+}
+
+async fn delete_employee(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<StatusCode, AppError> {
+    let result = sqlx::query("DELETE FROM employees WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("Employee {id} not found.")));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_employee_subjects(
+    State(state): State<AppState>,
+    Path(employee_id): Path<i32>,
+) -> Result<Json<Vec<Subject>>, AppError> {
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM employees WHERE id = $1")
+        .bind(employee_id)
+        .fetch_optional(&state.pool)
+        .await?;
+
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!(
+            "Employee {employee_id} not found."
+        )));
+    }
+
+    let subjects = sqlx::query_as::<_, Subject>(
+        "SELECT s.id, s.name, s.description, s.default_hours, s.category
+         FROM employee_subjects es
+         JOIN subjects s ON s.id = es.subject_id
+         WHERE es.employee_id = $1
+         ORDER BY s.name ASC, s.id ASC",
+    )
+    .bind(i64::from(employee_id))
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(subjects))
+}
+
+async fn link_employee_subject(
+    State(state): State<AppState>,
+    Path(employee_id): Path<i32>,
+    Json(payload): Json<LinkEmployeeSubjectRequest>,
+) -> Result<(StatusCode, Json<EmployeeSubject>), AppError> {
+    let link = sqlx::query_as::<_, EmployeeSubject>(
+        "INSERT INTO employee_subjects (employee_id, subject_id)
+         VALUES ($1, $2)
+         RETURNING employee_id, subject_id",
+    )
+    .bind(i64::from(employee_id))
+    .bind(payload.subject_id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(link)))
+}
+
+async fn unlink_employee_subject(
+    State(state): State<AppState>,
+    Path((employee_id, subject_id)): Path<(i32, i64)>,
+) -> Result<StatusCode, AppError> {
+    let result = sqlx::query(
+        "DELETE FROM employee_subjects WHERE employee_id = $1 AND subject_id = $2",
+    )
+    .bind(i64::from(employee_id))
+    .bind(subject_id)
+    .execute(&state.pool)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!(
+            "Subject {subject_id} is not linked to employee {employee_id}."
+        )));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}

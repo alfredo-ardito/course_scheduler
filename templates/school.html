@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+
+{% block title %}School Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>School &amp; Accreditation Settings</h1>
+    <p class="page-subtitle">Official training body details (Regione Puglia — Allegato 4) and Stage host companies.</p>
+  </div>
+</div>
+
+<div id="school-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<section class="card" style="margin-block-end:1.5rem;" aria-labelledby="school-form-heading">
+  <h2 id="school-form-heading" style="margin-top:0;font-size:1.15rem;">Training Organization Details</h2>
+  <form id="school-form" class="form-grid" action="/api/school" method="PUT">
+    <div class="form-row">
+      <div class="field">
+        <label for="sc-name">Organization Name <span aria-hidden="true">*</span></label>
+        <input id="sc-name" name="name" type="text" value="{{ school.name }}" required>
+      </div>
+      <div class="field">
+        <label for="sc-rep">Legal Representative</label>
+        <input id="sc-rep" name="legal_representative" type="text" value="{% match school.legal_representative %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="sc-acc-code">Accreditation Code</label>
+        <input id="sc-acc-code" name="accreditation_code" type="text" value="{% match school.accreditation_code %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-acc-details">Accreditation Details</label>
+        <input id="sc-acc-details" name="accreditation_details" type="text" value="{% match school.accreditation_details %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="sc-address">Address</label>
+        <input id="sc-address" name="address" type="text" value="{% match school.address %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-cap">Postal Code (CAP)</label>
+        <input id="sc-cap" name="postal_code" type="text" value="{% match school.postal_code %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-city">City</label>
+        <input id="sc-city" name="city" type="text" value="{% match school.city %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-prov">Province</label>
+        <input id="sc-prov" name="province" type="text" value="{% match school.province %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="sc-phone">Phone</label>
+        <input id="sc-phone" name="phone" type="tel" value="{% match school.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-fax">Fax</label>
+        <input id="sc-fax" name="fax" type="tel" value="{% match school.fax %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+      <div class="field">
+        <label for="sc-email">Email</label>
+        <input id="sc-email" name="email" type="email" autocapitalize="none" spellcheck="false" value="{% match school.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+      </div>
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn-primary">Save School Settings</button>
+    </div>
+  </form>
+</section>
+
+<div id="company-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-company-heading">
+    <h2 id="add-company-heading" style="margin-top:0;font-size:1.1rem;">Add Stage Host Company</h2>
+    <form id="company-form" class="form-grid" action="/api/host-companies" method="POST">
+      <div class="field">
+        <label for="hc-name">Company Name <span aria-hidden="true">*</span></label>
+        <input id="hc-name" name="name" type="text" required>
+      </div>
+      <div class="field">
+        <label for="hc-desc">Description / Notes</label>
+        <textarea id="hc-desc" name="description" rows="2"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">Add Host Company</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="companies-table-caption">Stage Host Companies ({{ host_companies.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Company Name</th>
+          <th>Notes</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if host_companies.is_empty() %}
+        <tr><td colspan="3" class="empty-state">No host companies added yet.</td></tr>
+        {% else %}
+        {% for hc in host_companies %}
+        <tr>
+          <th>{{ hc.name }}</th>
+          <td>{% match hc.description %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <button type="button" class="btn btn-danger btn-sm delete-company-btn" data-url="/api/host-companies/{{ hc.id }}">Delete</button>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('school-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('school-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      legal_representative: (f.get('legal_representative') || '').trim() || null,
+      accreditation_code: (f.get('accreditation_code') || '').trim() || null,
+      accreditation_details: (f.get('accreditation_details') || '').trim() || null,
+      address: (f.get('address') || '').trim() || null,
+      postal_code: (f.get('postal_code') || '').trim() || null,
+      city: (f.get('city') || '').trim() || null,
+      province: (f.get('province') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null,
+      fax: (f.get('fax') || '').trim() || null,
+      email: (f.get('email') || '').trim() || null
+    };
+    try {
+      await apiRequest('/api/school', 'PUT', payload);
+      showAlert('school-alert', 'School settings saved successfully.', 'success');
+    } catch (err) {
+      showAlert('school-alert', err.message, 'error');
+    }
+  });
+
+  document.getElementById('company-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('company-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      description: (f.get('description') || '').trim() || null
+    };
+    try {
+      await apiRequest('/api/host-companies', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('company-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-company-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('company-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('company-alert', err.message, 'error');
+      }
+    });
+  });
+</script>
+{% endblock %}

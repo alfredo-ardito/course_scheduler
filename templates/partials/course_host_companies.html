@@ -1,0 +1,62 @@
+<div id="host-companies-inner" class="card" style="margin-block-start:0.5rem;">
+  <div id="host-company-alert" class="alert" role="alert" aria-live="polite"></div>
+
+  <form id="link-host-company-form" class="form-grid" style="margin-block-end:1rem;" action="/api/courses/{{ course_id }}/host-companies" method="POST">
+    <div class="form-row">
+      <div class="field">
+        <label for="hc-select">Link Stage Host Company</label>
+        <select id="hc-select" name="host_company_id" required>
+          <option value="">— Select a company —</option>
+          {% for hc in available_host_companies %}
+          <option value="{{ hc.id }}">{{ hc.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="hc-slots">Max Slots (optional)</label>
+        <input id="hc-slots" name="max_slots" type="number" min="1" step="1" placeholder="e.g. 2">
+      </div>
+      <div class="field">
+        <label for="hc-notes">Notes (optional)</label>
+        <input id="hc-notes" name="notes" type="text" placeholder="Department or tutor notes">
+      </div>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary btn-sm">Link Company</button>
+    </div>
+  </form>
+
+  <div tabindex="0" role="region" aria-labelledby="host-companies-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="host-companies-table-caption">Stage Host Companies ({{ linked_host_companies.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Company</th>
+          <th>Max Slots</th>
+          <th>Notes</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if linked_host_companies.is_empty() %}
+        <tr><td colspan="4" class="empty-state">No host companies linked to this course yet.</td></tr>
+        {% else %}
+        {% for hc in linked_host_companies %}
+        <tr>
+          <th>{{ hc.company_name }}</th>
+          <td>{% match hc.max_slots %}{% when Some with (s) %}{{ s }}{% when None %}—{% endmatch %}</td>
+          <td>{% match hc.notes %}{% when Some with (n) %}{{ n }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <button type="button"
+                    class="btn btn-danger btn-sm unlink-company-btn"
+                    data-url="/api/courses/{{ course_id }}/host-companies/{{ hc.host_company_id }}">
+              Unlink
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>

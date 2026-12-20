@@ -1,0 +1,112 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    routing::get,
+    Json, Router,
+};
+
+use crate::{
+    errors::AppError,
+    models::{CreateStudent, Student, UpdateStudent},
+    AppState,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/students", get(list_students).post(create_student))
+        .route(
+            "/api/students/{id}",
+            get(get_student)
+                .put(update_student)
+                .patch(update_student)
+                .delete(delete_student),
+        )
+}
+
+async fn list_students(State(state): State<AppState>) -> Result<Json<Vec<Student>>, AppError> {
+    let students = sqlx::query_as::<_, Student>(
+        "SELECT id, first_name, last_name, email, phone
+         FROM students
+         ORDER BY last_name, first_name, id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(students))
+}
+
+async fn get_student(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<Json<Student>, AppError> {
+    let student = sqlx::query_as::<_, Student>(
+        "SELECT id, first_name, last_name, email, phone
+         FROM students
+         WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(student))
+}
+
+async fn create_student(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateStudent>,
+) -> Result<(StatusCode, Json<Student>), AppError> {
+    let student = sqlx::query_as::<_, Student>(
+        "INSERT INTO students (first_name, last_name, email, phone)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, first_name, last_name, email, phone",
+    )
+    .bind(&payload.first_name)
+    .bind(&payload.last_name)
+    .bind(&payload.email)
+    .bind(&payload.phone)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(student)))
+}
+
+async fn update_student(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+    Json(payload): Json<UpdateStudent>,
+) -> Result<Json<Student>, AppError> {
+    let student = sqlx::query_as::<_, Student>(
+        "UPDATE students
+         SET first_name = COALESCE($1, first_name),
+             last_name  = COALESCE($2, last_name),
+             email      = COALESCE($3, email),
+             phone      = COALESCE($4, phone)
+         WHERE id = $5
+         RETURNING id, first_name, last_name, email, phone",
+    )
+    .bind(&payload.first_name)
+    .bind(&payload.last_name)
+    .bind(&payload.email)
+    .bind(&payload.phone)
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(student))
+}
+
+async fn delete_student(
+    State(state): State<AppState>,
+    Path(id): Path<i32>,
+) -> Result<StatusCode, AppError> {
+    let result = sqlx::query("DELETE FROM students WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("Student {id} not found.")));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}

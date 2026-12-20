@@ -1,0 +1,52 @@
+<div id="enrollments-inner" class="card" style="margin-block-start:0.5rem;">
+  <div id="enroll-alert" class="alert" role="alert" aria-live="polite"></div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;margin-block-end:1rem;">
+    <form id="enroll-student-form" style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:flex-end;flex:1;" action="/api/courses/{{ course_id }}/enrollments" method="POST">
+      <div class="field" style="min-inline-size:220px;flex:1;">
+        <label for="enroll-student-select">Add Student to Course</label>
+        <select id="enroll-student-select" name="student_id" required>
+          <option value="">— Select a student —</option>
+          {% for st in available_students %}
+          <option value="{{ st.id }}">{{ st.first_name }} {{ st.last_name }}{% match st.email %}{% when Some with (em) %} ({{ em }}){% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Enroll Student</button>
+    </form>
+  </div>
+
+  <div tabindex="0" role="region" aria-labelledby="enrolled-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="enrolled-table-caption">Enrolled Students ({{ enrolled_students.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Email</th>
+          <th>Phone</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if enrolled_students.is_empty() %}
+        <tr><td colspan="4" class="empty-state">No students enrolled in this course yet.</td></tr>
+        {% else %}
+        {% for st in enrolled_students %}
+        <tr>
+          <th>{{ st.first_name }} {{ st.last_name }}</th>
+          <td>{% match st.email %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>{% match st.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <button type="button"
+                    class="btn btn-danger btn-sm unenroll-btn"
+                    data-url="/api/courses/{{ course_id }}/enrollments/{{ st.id }}">
+              Remove
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>

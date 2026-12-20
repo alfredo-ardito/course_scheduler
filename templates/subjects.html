@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+
+{% block title %}Subjects{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Subjects &amp; Modules</h1>
+    <p class="page-subtitle">Define Unità Formative (classroom), Stage, Orientamento, and Start-Up modules.</p>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-subject-heading">
+    <h2 id="add-subject-heading" style="margin-top:0;font-size:1.1rem;">Add Subject / Module</h2>
+    <form id="subject-form" class="form-grid" action="/api/subjects" method="POST">
+      <div class="field">
+        <label for="s-name">Subject Name <span aria-hidden="true">*</span></label>
+        <input id="s-name" name="name" type="text" required>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="s-category">Category <span aria-hidden="true">*</span></label>
+          <select id="s-category" name="category" required>
+            <option value="CLASSROOM">CLASSROOM (Aula)</option>
+            <option value="STAGE">STAGE (Tirocinio)</option>
+            <option value="ORIENTAMENTO">ORIENTAMENTO</option>
+            <option value="STARTUP">STARTUP</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="s-hours">Default Hours</label>
+          <input id="s-hours" name="default_hours" type="number" step="0.5" min="0" value="70">
+        </div>
+      </div>
+      <div class="field">
+        <label for="s-desc">Description</label>
+        <textarea id="s-desc" name="description" rows="2"></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">Add Subject</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="subjects-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="subjects-table-caption">Subjects &amp; Modules ({{ subjects.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Category</th>
+          <th>Hours</th>
+          <th>Description</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if subjects.is_empty() %}
+        <tr><td colspan="5" class="empty-state">No subjects yet. Add one using the form.</td></tr>
+        {% else %}
+        {% for s in subjects %}
+        <tr>
+          <th>{{ s.name }}</th>
+          <td>
+            <span class="badge {% if s.category == "CLASSROOM" %}badge-primary{% else if s.category == "STAGE" %}badge-success{% else if s.category == "ORIENTAMENTO" %}badge-warning{% else %}badge-neutral{% endif %}">
+              {{ s.category }}
+            </span>
+          </td>
+          <td>{{ s.default_hours }}h</td>
+          <td>{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button"
+                      class="btn btn-secondary btn-sm edit-subj-btn"
+                      data-id="{{ s.id }}"
+                      data-name="{{ s.name }}"
+                      data-category="{{ s.category }}"
+                      data-hours="{{ s.default_hours }}"
+                      data-desc="{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+                Edit
+              </button>
+              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/subjects/{{ s.id }}">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="edit-subject-dialog" closedby="any" aria-labelledby="edit-subj-title">
+  <div class="dialog-header">
+    <h1 id="edit-subj-title">Edit Subject</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-subj-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-subj-form" class="form-grid" method="POST">
+      <input type="hidden" id="es-id" name="id">
+      <div class="field">
+        <label for="es-name">Subject Name <span aria-hidden="true">*</span></label>
+        <input id="es-name" name="name" type="text" required autofocus>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="es-category">Category <span aria-hidden="true">*</span></label>
+          <select id="es-category" name="category" required>
+            <option value="CLASSROOM">CLASSROOM (Aula)</option>
+            <option value="STAGE">STAGE (Tirocinio)</option>
+            <option value="ORIENTAMENTO">ORIENTAMENTO</option>
+            <option value="STARTUP">STARTUP</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="es-hours">Default Hours</label>
+          <input id="es-hours" name="default_hours" type="number" step="0.5" min="0" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="es-desc">Description</label>
+        <textarea id="es-desc" name="description" rows="2"></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-subj" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="edit-subj-form" class="btn btn-primary">Save Changes</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('subject-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('page-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      category: f.get('category') || 'CLASSROOM',
+      description: (f.get('description') || '').trim() || null,
+      default_hours: f.get('default_hours') || '0'
+    };
+    try {
+      await apiRequest('/api/subjects', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('page-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-item-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  const editSubjDialog = document.getElementById('edit-subject-dialog');
+  const editSubjForm = document.getElementById('edit-subj-form');
+  document.getElementById('cancel-edit-subj')?.addEventListener('click', () => editSubjDialog.close());
+
+  document.querySelectorAll('.edit-subj-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-subj-alert', '');
+      const d = btn.dataset;
+      document.getElementById('es-id').value = d.id;
+      document.getElementById('es-name').value = d.name || '';
+      document.getElementById('es-category').value = d.category || 'CLASSROOM';
+      document.getElementById('es-hours').value = d.hours || '0';
+      document.getElementById('es-desc').value = d.desc || '';
+      editSubjDialog.showModal();
+    });
+  });
+
+  editSubjForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-subj-alert', '');
+    const id = document.getElementById('es-id').value;
+    const f = new FormData(editSubjForm);
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      category: f.get('category') || 'CLASSROOM',
+      default_hours: f.get('default_hours') || '0',
+      description: (f.get('description') || '').trim() || null
+    };
+    try {
+      await apiRequest(`/api/subjects/${id}`, 'PUT', payload);
+      editSubjDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-subj-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

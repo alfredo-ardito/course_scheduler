@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ cal.month_label }} — {{ scope_title }} ({{ paper }} Poster)</title>
+  <style id="page-size-style">
+    @page {
+      size: {{ paper }} {{ orientation }};
+      margin: 8mm;
+    }
+  </style>
+  <style>
+    :root {
+      --bg: #e2e8f0;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #94a3b8;
+      --border-soft: #cbd5e1;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --holiday-bg: #fef3c7;
+      --holiday-text: #92400e;
+      --weekend-bg: #f8fafc;
+      --outside-bg: #f1f5f9;
+      /* Default A3 typography scale */
+      --month-size: 24px;
+      --org-size: 14px;
+      --meta-size: 10.5px;
+      --weekday-size: 10.5px;
+      --daynum-size: 11.5px;
+      --chip-size: 9.5px;
+      --chip-meta-size: 8.5px;
+      --chip-pad: 3px 5px;
+      --cell-pad: 4px 5px;
+      --cell-gap: 3px;
+      --footer-size: 10px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    /* Sticky Preview Toolbar (hidden when printing) */
+    .poster-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 0.7rem 1rem;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+    }
+
+    .toolbar-row {
+      max-width: 1600px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 0.65rem 0.9rem;
+    }
+
+    .toolbar-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.5rem 0.65rem;
+      flex: 1 1 auto;
+    }
+
+    .tb-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      min-width: 0;
+    }
+
+    .tb-field label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+
+    .tb-field select,
+    .tb-field input[type="month"] {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 0.36rem 0.5rem;
+      font: inherit;
+      font-size: 0.82rem;
+      max-width: 210px;
+    }
+
+    .tb-field select:focus-visible,
+    .tb-field input:focus-visible {
+      outline: 2px solid #60a5fa;
+      outline-offset: 1px;
+    }
+
+    .month-stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.42rem 0.8rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      line-height: 1.2;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: #e2e8f0;
+      border-color: #475569;
+    }
+    .btn-outline:hover {
+      background: #1e293b;
+      color: #ffffff;
+    }
+
+    .btn-step {
+      padding: 0.38rem 0.55rem;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn-step:hover {
+      background: #334155;
+      color: #ffffff;
+    }
+
+    /* Screen preview wrapper */
+    .preview-stage {
+      padding: 1.25rem;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* Full-Sheet Poster Container */
+    .poster-sheet {
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+      padding: 14px 16px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 8px;
+      width: 100%;
+      max-width: 1440px;
+      min-height: calc(100vh - 110px);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .poster-sheet.orient-portrait {
+      max-width: 1020px;
+    }
+
+    /* Paper-size typography scaling */
+    .poster-sheet.paper-a4 {
+      --month-size: 17px;
+      --org-size: 11.5px;
+      --meta-size: 8.5px;
+      --weekday-size: 8.5px;
+      --daynum-size: 9.5px;
+      --chip-size: 7.5px;
+      --chip-meta-size: 7px;
+      --chip-pad: 2px 3.5px;
+      --cell-pad: 2.5px 3.5px;
+      --cell-gap: 2px;
+      --footer-size: 8px;
+    }
+
+    .poster-sheet.paper-a3 {
+      --month-size: 24px;
+      --org-size: 14px;
+      --meta-size: 10.5px;
+      --weekday-size: 10.5px;
+      --daynum-size: 11.5px;
+      --chip-size: 9.5px;
+      --chip-meta-size: 8.5px;
+      --chip-pad: 3px 5px;
+      --cell-pad: 4px 5px;
+      --cell-gap: 3px;
+      --footer-size: 10px;
+    }
+
+    .poster-sheet.paper-a2 {
+      --month-size: 32px;
+      --org-size: 18px;
+      --meta-size: 13px;
+      --weekday-size: 13px;
+      --daynum-size: 15px;
+      --chip-size: 12.5px;
+      --chip-meta-size: 11px;
+      --chip-pad: 4px 7px;
+      --cell-pad: 6px 7px;
+      --cell-gap: 4px;
+      --footer-size: 12.5px;
+    }
+
+    .poster-sheet.paper-a1 {
+      --month-size: 42px;
+      --org-size: 23px;
+      --meta-size: 16.5px;
+      --weekday-size: 16.5px;
+      --daynum-size: 19px;
+      --chip-size: 16px;
+      --chip-meta-size: 14px;
+      --chip-pad: 6px 9px;
+      --cell-pad: 8px 9px;
+      --cell-gap: 5px;
+      --footer-size: 15.5px;
+    }
+
+    /* 1. Compact Header */
+    .poster-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      padding-bottom: 6px;
+      border-bottom: 2px solid var(--text);
+    }
+
+    .poster-org {
+      min-width: 0;
+    }
+
+    .poster-org-name {
+      margin: 0;
+      font-size: var(--org-size);
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .poster-org-meta {
+      margin: 2px 0 0;
+      font-size: var(--meta-size);
+      color: var(--muted);
+    }
+
+    .poster-org-meta strong {
+      color: var(--text);
+    }
+
+    .poster-title-block {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .poster-month {
+      margin: 0;
+      font-size: var(--month-size);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      line-height: 1.05;
+      color: var(--text);
+    }
+
+    .poster-scope {
+      margin: 3px 0 0;
+      font-size: var(--meta-size);
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .poster-stats {
+      margin: 1px 0 0;
+      font-size: var(--meta-size);
+      color: var(--muted);
+    }
+
+    /* 2. Full-Height Monthly Calendar Grid */
+    .poster-cal {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-rows: auto repeat({{ week_rows }}, minmax(0, 1fr));
+      border-top: 1.5px solid var(--border);
+      border-left: 1.5px solid var(--border);
+      min-height: 0;
+    }
+
+    .poster-wd {
+      background: #0f172a;
+      color: #ffffff;
+      font-size: var(--weekday-size);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      text-align: center;
+      padding: 5px 4px;
+      border-right: 1px solid #334155;
+      border-bottom: 1.5px solid var(--border);
+    }
+
+    .poster-day {
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: var(--cell-pad);
+      display: flex;
+      flex-direction: column;
+      gap: var(--cell-gap);
+      background: #ffffff;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .poster-day.outside {
+      background: var(--outside-bg);
+      opacity: 0.6;
+    }
+
+    .poster-day.weekend:not(.holiday):not(.outside) {
+      background: var(--weekend-bg);
+    }
+
+    .poster-day.holiday {
+      background: var(--holiday-bg);
+    }
+
+    .poster-day-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .poster-day-num {
+      font-size: var(--daynum-size);
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1;
+    }
+
+    .poster-day.outside .poster-day-num {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .poster-holiday-badge {
+      font-size: var(--chip-meta-size);
+      font-weight: 700;
+      color: var(--holiday-text);
+      background: #fde68a;
+      border: 1px solid #f59e0b;
+      border-radius: 3px;
+      padding: 1px 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 78%;
+    }
+
+    .poster-entries {
+      display: flex;
+      flex-direction: column;
+      gap: var(--cell-gap);
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .poster-chip {
+      --chip-color: #2563eb;
+      border-left: 4px solid var(--chip-color);
+      background: #f8fafc;
+      background: color-mix(in srgb, var(--chip-color) 11%, white);
+      border-top: 1px solid color-mix(in srgb, var(--chip-color) 24%, white);
+      border-right: 1px solid color-mix(in srgb, var(--chip-color) 24%, white);
+      border-bottom: 1px solid color-mix(in srgb, var(--chip-color) 24%, white);
+      border-radius: 3px;
+      padding: var(--chip-pad);
+      font-size: var(--chip-size);
+      line-height: 1.2;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .poster-chip-top {
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .poster-chip-time {
+      color: color-mix(in srgb, var(--chip-color) 80%, black);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .poster-chip-subject {
+      color: var(--text);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .poster-chip-meta {
+      font-size: var(--chip-meta-size);
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 3. Compact Legend Footer */
+    .poster-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 14px;
+      padding-top: 5px;
+      border-top: 1px solid var(--border-soft);
+      font-size: var(--footer-size);
+      color: var(--muted);
+    }
+
+    .legend-list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .legend-swatch {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+      border: 1px solid rgba(15, 23, 42, 0.25);
+      flex-shrink: 0;
+    }
+
+    .footer-meta {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 768px) {
+      .preview-stage {
+        padding: 0.5rem;
+      }
+      .poster-sheet {
+        min-width: 760px;
+        min-height: 620px;
+      }
+      .poster-header {
+        flex-direction: row;
+      }
+    }
+
+    @media print {
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: #ffffff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .preview-stage {
+        padding: 0;
+        overflow: visible;
+        width: 100%;
+        height: 100%;
+      }
+
+      .poster-sheet {
+        width: 100%;
+        height: 100vh;
+        min-width: 0;
+        max-width: none;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        overflow: hidden;
+        page-break-after: avoid;
+        break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="poster-toolbar no-print">
+    <div class="toolbar-row">
+      <form id="poster-filter-form" class="toolbar-form" method="GET" action="/calendar/print">
+        <div class="tb-field">
+          <label for="pt-month">Month</label>
+          <div class="month-stepper">
+            <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ cal.prev_ym }}" title="Previous month" aria-label="Previous month">&larr;</button>
+            <input id="pt-month" name="month" type="month" value="{{ cal.month_ym }}">
+            <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ cal.next_ym }}" title="Next month" aria-label="Next month">&rarr;</button>
+          </div>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-course">Scope / Course</label>
+          <select id="pt-course" name="course_id">
+            <option value="">All Courses</option>
+            {% for c in courses %}
+            <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-paper">Paper Size</label>
+          <select id="pt-paper" name="paper">
+            <option value="A4" {% if paper == "A4" %}selected{% endif %}>A4 (210×297 mm)</option>
+            <option value="A3" {% if paper == "A3" %}selected{% endif %}>A3 (297×420 mm)</option>
+            <option value="A2" {% if paper == "A2" %}selected{% endif %}>A2 (420×594 mm)</option>
+            <option value="A1" {% if paper == "A1" %}selected{% endif %}>A1 (594×841 mm)</option>
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-orientation">Orientation</label>
+          <select id="pt-orientation" name="orientation">
+            <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>Landscape</option>
+            <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>Portrait</option>
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-session">Session</label>
+          <select id="pt-session" name="session">
+            <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>All</option>
+            <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>Morning</option>
+            <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>Afternoon</option>
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-classroom">Classroom</label>
+          <select id="pt-classroom" name="classroom_id">
+            <option value="">All Rooms</option>
+            {% for r in classrooms %}
+            <option value="{{ r.id }}" {% if selected_classroom_id == r.id %}selected{% endif %}>{{ r.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="pt-employee">Employee</label>
+          <select id="pt-employee" name="employee_id">
+            <option value="">All Staff</option>
+            {% for emp in employees %}
+            <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.first_name }} {{ emp.last_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </form>
+
+      <div class="toolbar-actions">
+        <button type="button" id="poster-print-btn" class="btn btn-primary">Print / Save as PDF</button>
+        <a href="{{ back_url }}" class="btn btn-outline">&larr; Master Calendar</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="preview-stage">
+    <main class="poster-sheet paper-{{ paper_lower }} orient-{{ orientation }}" aria-label="{{ cal.month_label }} Wall Poster">
+      <header class="poster-header">
+        <div class="poster-org">
+          <h1 class="poster-org-name">
+            {% if !school.name.is_empty() %}{{ school.name }}{% else %}Training Organization{% endif %}
+          </h1>
+          <p class="poster-org-meta">
+            {% match school.accreditation_code %}
+              {% when Some with (code) %}
+                {% if !code.is_empty() %}<strong>Cod. Accr.:</strong> {{ code }}{% endif %}
+              {% when None %}{% endmatch %}
+            {% if !school_full_address.is_empty() %} · {{ school_full_address }}{% endif %}
+            {% match school.phone %}
+              {% when Some with (phone) %}
+                {% if !phone.is_empty() %} · <strong>Tel:</strong> {{ phone }}{% endif %}
+              {% when None %}{% endmatch %}
+            {% match school.email %}
+              {% when Some with (email) %}
+                {% if !email.is_empty() %} · {{ email }}{% endif %}
+              {% when None %}{% endmatch %}
+          </p>
+        </div>
+
+        <div class="poster-title-block">
+          <h2 class="poster-month">{{ cal.month_label }}</h2>
+          <p class="poster-scope">
+            {{ scope_title }}{% if !filter_subtitle.is_empty() %} — {{ filter_subtitle }}{% endif %}
+          </p>
+          <p class="poster-stats">
+            {{ cal.total_lessons }} lesson(s) · {{ cal.total_hours }}h across {{ cal.active_days }} active day(s)
+          </p>
+        </div>
+      </header>
+
+      <section class="poster-cal" role="grid" aria-label="{{ cal.month_label }} monthly timetable grid">
+        <div class="poster-wd" role="columnheader">Mon</div>
+        <div class="poster-wd" role="columnheader">Tue</div>
+        <div class="poster-wd" role="columnheader">Wed</div>
+        <div class="poster-wd" role="columnheader">Thu</div>
+        <div class="poster-wd" role="columnheader">Fri</div>
+        <div class="poster-wd" role="columnheader">Sat</div>
+        <div class="poster-wd" role="columnheader">Sun</div>
+
+        {% for day in cal.days %}
+        <div class="poster-day{% if !day.in_current_month %} outside{% endif %}{% if day.is_weekend %} weekend{% endif %}{% if !day.holiday_name.is_empty() %} holiday{% endif %}" role="gridcell">
+          <div class="poster-day-head">
+            <span class="poster-day-num">{{ day.day_number }}</span>
+            {% if !day.holiday_name.is_empty() %}
+            <span class="poster-holiday-badge" title="{{ day.holiday_name }}">{{ day.holiday_name }}</span>
+            {% endif %}
+          </div>
+
+          <div class="poster-entries">
+            {% for entry in day.entries %}
+            <div class="poster-chip" style="--chip-color:{{ entry.course_color }};">
+              <div class="poster-chip-top">
+                <span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span>
+                {% if !is_single_course %} · {{ entry.course_short }}{% endif %}
+              </div>
+              <div class="poster-chip-subject">{{ entry.subject_name }}</div>
+              <div class="poster-chip-meta">{{ entry.classroom_name }} · {{ entry.employee_name }}</div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </section>
+
+      <footer class="poster-footer">
+        <div class="legend-list" aria-label="Course color legend">
+          {% for item in legend_courses %}
+          <span class="legend-item">
+            <span class="legend-swatch" style="background:{{ item.color_code }};" aria-hidden="true"></span>
+            <span>{{ item.name }}</span>
+          </span>
+          {% endfor %}
+          <span class="legend-item">
+            <span class="legend-swatch" style="background:#fef3c7;border-color:#f59e0b;" aria-hidden="true"></span>
+            <span>Holiday / Closed</span>
+          </span>
+        </div>
+        <div class="footer-meta">
+          Generated {{ generated_at }} · {{ paper }} {{ orientation }}
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    const form = document.getElementById('poster-filter-form');
+    const monthInput = document.getElementById('pt-month');
+
+    function submitCleanForm() {
+      const params = new URLSearchParams();
+      const fd = new FormData(form);
+      for (const [k, v] of fd.entries()) {
+        const val = String(v || '').trim();
+        if (val && !(k === 'session' && val === 'ALL')) {
+          params.set(k, val);
+        }
+      }
+      window.location.href = `/calendar/print?${params.toString()}`;
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitCleanForm();
+    });
+
+    for (const el of form.querySelectorAll('select, input[type="month"]')) {
+      el.addEventListener('change', submitCleanForm);
+    }
+
+    document.getElementById('pt-prev-month')?.addEventListener('click', (e) => {
+      monthInput.value = e.currentTarget.dataset.ym;
+      submitCleanForm();
+    });
+    document.getElementById('pt-next-month')?.addEventListener('click', (e) => {
+      monthInput.value = e.currentTarget.dataset.ym;
+      submitCleanForm();
+    });
+
+    document.getElementById('poster-print-btn')?.addEventListener('click', () => {
+      window.print();
+    });
+  </script>
+</body>
+</html>

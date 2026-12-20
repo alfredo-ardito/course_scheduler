@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — Course &amp; Timetable Scheduler</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #94a3b8;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --radius: 0.75rem;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-block-size: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 1.25rem;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, #f8fafc 0%, #eef2ff 100%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .login-card {
+      inline-size: 100%;
+      max-inline-size: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 2rem 1.75rem;
+      box-shadow: 0 12px 30px rgb(15 23 42 / 0.08);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-block-end: 1.25rem;
+    }
+
+    .logo-badge {
+      display: inline-grid;
+      place-items: center;
+      inline-size: 2.25rem;
+      block-size: 2.25rem;
+      border-radius: 0.5rem;
+      background: var(--primary);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      line-height: 1.25;
+    }
+
+    .brand p {
+      margin: 0.1rem 0 0;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .alert-error {
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      border-radius: 0.5rem;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.88rem;
+      margin-block-end: 1rem;
+    }
+
+    .form-grid {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .field {
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .field label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .field input {
+      inline-size: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.45rem;
+      font: inherit;
+      font-size: 0.95rem;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .field input:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 1px;
+    }
+
+    .btn-submit {
+      inline-size: 100%;
+      padding: 0.65rem 1rem;
+      border: 0;
+      border-radius: 0.45rem;
+      background: var(--primary);
+      color: #ffffff;
+      font: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-block-start: 0.25rem;
+    }
+
+    .btn-submit:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-submit:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 480px) {
+      .login-card {
+        padding: 1.5rem 1.25rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="login-card">
+    <div class="brand">
+      <span class="logo-badge" aria-hidden="true">CS</span>
+      <div>
+        <h1>Course Scheduler</h1>
+        <p>Sign in to manage courses &amp; timetables</p>
+      </div>
+    </div>
+
+    {% if !error.is_empty() %}
+    <div class="alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="/login" class="form-grid">
+      <div class="field">
+        <label for="login-username">Username</label>
+        <input id="login-username"
+               name="username"
+               type="text"
+               value="{{ username }}"
+               autocomplete="username"
+               required
+               autofocus>
+      </div>
+
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password"
+               name="password"
+               type="password"
+               autocomplete="current-password"
+               required>
+      </div>
+
+      <button type="submit" class="btn-submit">Sign In</button>
+    </form>
+  </main>
+</body>
+</html>

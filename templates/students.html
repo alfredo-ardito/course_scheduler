@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}Students{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Students</h1>
+    <p class="page-subtitle">Manage student roster for course enrollments.</p>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-student-heading">
+    <h2 id="add-student-heading" style="margin-top:0;font-size:1.1rem;">Add Student</h2>
+    <form id="student-form" class="form-grid" action="/api/students" method="POST">
+      <div class="form-row">
+        <div class="field">
+          <label for="st-first">First Name <span aria-hidden="true">*</span></label>
+          <input id="st-first" name="first_name" type="text" required autocomplete="given-name">
+        </div>
+        <div class="field">
+          <label for="st-last">Last Name <span aria-hidden="true">*</span></label>
+          <input id="st-last" name="last_name" type="text" required autocomplete="family-name">
+        </div>
+      </div>
+      <div class="field">
+        <label for="st-email">Email</label>
+        <input id="st-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="st-phone">Phone</label>
+        <input id="st-phone" name="phone" type="tel" autocomplete="tel">
+      </div>
+      <button type="submit" class="btn btn-primary">Add Student</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="students-table-caption">Students ({{ students.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Phone</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if students.is_empty() %}
+        <tr><td colspan="4" class="empty-state">No students yet. Add one using the form.</td></tr>
+        {% else %}
+        {% for st in students %}
+        <tr>
+          <th>{{ st.first_name }} {{ st.last_name }}</th>
+          <td>{% match st.email %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>{% match st.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/students/{{ st.id }}">Delete</button>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('student-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('page-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      first_name: f.get('first_name').trim(),
+      last_name: f.get('last_name').trim(),
+      email: f.get('email').trim() || null,
+      phone: f.get('phone').trim() || null
+    };
+    try {
+      await apiRequest('/api/students', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('page-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-item-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+</script>
+{% endblock %}

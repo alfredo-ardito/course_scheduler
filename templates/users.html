@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+
+{% block title %}Users{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>User Accounts</h1>
+    <p class="page-subtitle">Manage administrator and staff login accounts (Argon2-hashed passwords).</p>
+  </div>
+  <button type="button" id="open-create-user" class="btn btn-primary">+ New User</button>
+</div>
+
+<div id="users-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="table-wrap card" style="padding:0;">
+  <table>
+    <caption>Registered Accounts ({{ users.len() }})</caption>
+    <thead>
+      <tr>
+        <th>Username</th>
+        <th>Full Name</th>
+        <th>Role</th>
+        <th>Created</th>
+        <th style="text-align:end;">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>
+          <strong>{{ u.username }}</strong>
+          {% if u.is_self %}<span class="badge badge-neutral" style="margin-inline-start:0.35rem;">You</span>{% endif %}
+        </td>
+        <td>{% if !u.full_name.is_empty() %}{{ u.full_name }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}</td>
+        <td>
+          <span class="badge {% if u.role == "ADMIN" %}badge-primary{% else %}badge-neutral{% endif %}">{{ u.role }}</span>
+        </td>
+        <td style="white-space:nowrap;color:var(--text-muted);font-size:0.85rem;">{{ u.created_at_str }}</td>
+        <td style="text-align:end;white-space:nowrap;">
+          <button type="button"
+                  class="btn btn-secondary btn-sm reset-pw-btn"
+                  data-id="{{ u.id }}"
+                  data-username="{{ u.username }}">
+            Reset Password
+          </button>
+          {% if !u.is_self %}
+          <button type="button"
+                  class="btn btn-danger btn-sm delete-user-btn"
+                  data-id="{{ u.id }}"
+                  data-username="{{ u.username }}">
+            Delete
+          </button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="create-user-dialog" closedby="any" aria-labelledby="create-user-title">
+  <div class="dialog-header">
+    <h1 id="create-user-title">Create User Account</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="create-user-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="create-user-form" class="form-grid">
+      <div class="field">
+        <label for="cu-username">Username <span aria-hidden="true">*</span></label>
+        <input id="cu-username" name="username" type="text" maxlength="64" required placeholder="e.g. m.rossi">
+      </div>
+      <div class="field">
+        <label for="cu-fullname">Full Name</label>
+        <input id="cu-fullname" name="full_name" type="text" placeholder="e.g. Mario Rossi">
+      </div>
+      <div class="field">
+        <label for="cu-role">Role <span aria-hidden="true">*</span></label>
+        <select id="cu-role" name="role" required>
+          <option value="STAFF" selected>STAFF (Standard Access)</option>
+          <option value="ADMIN">ADMIN (Full Access + User Management)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="cu-password">Initial Password (min 8 chars) <span aria-hidden="true">*</span></label>
+        <input id="cu-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-create-user" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="create-user-form" class="btn btn-primary">Create User</button>
+  </div>
+</dialog>
+
+<dialog id="reset-pw-dialog" closedby="any" aria-labelledby="reset-pw-title">
+  <div class="dialog-header">
+    <h1 id="reset-pw-title">Reset Password</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="reset-pw-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="reset-pw-subtitle" style="margin:0 0 0.85rem;font-size:0.9rem;color:var(--text-muted);"></p>
+    <form id="reset-pw-form" class="form-grid">
+      <input type="hidden" id="rp-user-id" name="user_id">
+      <div class="field">
+        <label for="rp-password">New Password (min 8 chars) <span aria-hidden="true">*</span></label>
+        <input id="rp-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-reset-pw" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="reset-pw-form" class="btn btn-primary">Update Password</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const createDialog = document.getElementById('create-user-dialog');
+  const createForm = document.getElementById('create-user-form');
+  const resetDialog = document.getElementById('reset-pw-dialog');
+  const resetForm = document.getElementById('reset-pw-form');
+
+  document.getElementById('open-create-user').addEventListener('click', () => {
+    showAlert('create-user-alert', '');
+    createForm.reset();
+    createDialog.showModal();
+  });
+  document.getElementById('cancel-create-user').addEventListener('click', () => createDialog.close());
+  document.getElementById('cancel-reset-pw').addEventListener('click', () => resetDialog.close());
+
+  createForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('create-user-alert', '');
+    const f = new FormData(createForm);
+    const payload = {
+      username: (f.get('username') || '').trim(),
+      full_name: (f.get('full_name') || '').trim() || null,
+      role: f.get('role'),
+      password: f.get('password') || ''
+    };
+    try {
+      await apiRequest('/api/users', 'POST', payload);
+      createDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('create-user-alert', err.message, 'error');
+    }
+  });
+
+  for (const btn of document.querySelectorAll('.reset-pw-btn')) {
+    btn.addEventListener('click', () => {
+      showAlert('reset-pw-alert', '');
+      document.getElementById('rp-user-id').value = btn.dataset.id;
+      document.getElementById('rp-password').value = '';
+      document.getElementById('reset-pw-subtitle').textContent =
+        `Set a new password for "${btn.dataset.username}". Any active sessions for this user will be revoked.`;
+      resetDialog.showModal();
+    });
+  }
+
+  resetForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('reset-pw-alert', '');
+    const userId = document.getElementById('rp-user-id').value;
+    const password = document.getElementById('rp-password').value;
+    try {
+      await apiRequest(`/api/users/${userId}/reset-password`, 'POST', { password });
+      resetDialog.close();
+      showAlert('users-alert', 'Password updated successfully.', 'success');
+    } catch (err) {
+      showAlert('reset-pw-alert', err.message, 'error');
+    }
+  });
+
+  for (const btn of document.querySelectorAll('.delete-user-btn')) {
+    btn.addEventListener('click', async () => {
+      const uname = btn.dataset.username;
+      if (!confirm(`Delete user "${uname}"? Their active sessions will be ended immediately.`)) return;
+      showAlert('users-alert', '');
+      try {
+        await apiRequest(`/api/users/${btn.dataset.id}`, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('users-alert', err.message, 'error');
+      }
+    });
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,1155 @@
+{% extends "base.html" %}
+
+{% block title %}{{ header.name }} — Calendar{% endblock %}
+
+{% block content %}
+<div id="course-header-container"
+     hx-get="/courses/{{ course_id }}/partials/header"
+     hx-trigger="scheduleChanged from:body, courseSubjectsChanged from:body"
+     hx-swap="innerHTML">
+  {% include "partials/course_header.html" %}
+</div>
+
+<div id="calendar-action-alert" class="alert" role="status" aria-live="polite"></div>
+
+<section class="card" style="margin-block-end:1.25rem;" aria-label="Course Monthly Calendar">
+  <div id="calendar-container">
+    {% include "partials/course_calendar_grid.html" %}
+  </div>
+</section>
+
+<section style="margin-block-end:0.9rem;" aria-label="Course Subjects Management">
+  <button type="button"
+          id="course-subjects-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="course-subjects-panel">
+    <span>Course Subjects ({{ linked_subjects.len() }})</span>
+    <span id="course-subjects-toggle-icon" aria-hidden="true">&#9662; Show</span>
+  </button>
+  <div id="course-subjects-panel" hidden>
+    <div id="course-subjects-container"
+         hx-get="/courses/{{ course_id }}/partials/subjects"
+         hx-trigger="courseSubjectsChanged from:body, scheduleChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_subjects.html" %}
+    </div>
+  </div>
+</section>
+
+<section style="margin-block-end:0.9rem;" aria-label="Enrolled Students Management">
+  <button type="button"
+          id="enrollments-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="enrollments-panel">
+    <span>Enrolled Students ({{ enrolled_students.len() }})</span>
+    <span id="enrollments-toggle-icon" aria-hidden="true">&#9662; Show</span>
+  </button>
+  <div id="enrollments-panel" hidden>
+    <div id="enrollments-container"
+         hx-get="/courses/{{ course_id }}/partials/enrollments"
+         hx-trigger="enrollmentsChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_enrollments.html" %}
+    </div>
+  </div>
+</section>
+
+<section aria-label="Stage Host Companies Management">
+  <button type="button"
+          id="host-companies-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="host-companies-panel">
+    <span>Stage Host Companies ({{ linked_host_companies.len() }})</span>
+    <span id="host-companies-toggle-icon" aria-hidden="true">&#9662; Show</span>
+  </button>
+  <div id="host-companies-panel" hidden>
+    <div id="host-companies-container"
+         hx-get="/courses/{{ course_id }}/partials/host-companies"
+         hx-trigger="hostCompaniesChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_host_companies.html" %}
+    </div>
+  </div>
+</section>
+
+<dialog id="day-modal" closedby="any" aria-labelledby="day-modal-title">
+  <div class="dialog-header">
+    <h1 id="day-modal-title">Schedule Lesson</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+
+  <div class="dialog-body">
+    <div id="day-holiday-alert" class="alert alert-warning" style="display:none;"></div>
+    <div id="day-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <div style="margin-block-end:1.1rem;">
+      <h2 style="margin:0 0 0.5rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
+        Scheduled Lessons on This Day
+      </h2>
+      <div id="day-existing-lessons"></div>
+    </div>
+
+    <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;">
+
+    <h2 style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
+      Add New Lesson
+    </h2>
+
+    <form id="schedule-form" class="form-grid" action="/api/schedule" method="POST">
+      <input type="hidden" id="sched-date" name="lesson_date">
+
+      <div class="form-row">
+        <div class="field">
+          <label for="sched-start">Start Time <span aria-hidden="true">*</span></label>
+          <input id="sched-start" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
+        </div>
+        <div class="field">
+          <label for="sched-end">End Time <span aria-hidden="true">*</span></label>
+          <input id="sched-end" name="end_time" type="time" value="{{ header.default_end_time }}" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="sched-subject">Subject / Module <span aria-hidden="true">*</span></label>
+        <select id="sched-subject" name="subject_id" required>
+          <option value="">— Select subject —</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sched-employee">Employee / Instructor (Live Availability) <span aria-hidden="true">*</span></label>
+        <select id="sched-employee" name="employee_id" required>
+          <option value="">Loading availability...</option>
+        </select>
+        <span id="employee-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="sched-classroom">Classroom (Live Availability) <span aria-hidden="true">*</span></label>
+        <select id="sched-classroom" name="classroom_id" required>
+          <option value="">Loading availability...</option>
+        </select>
+        <span id="room-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="sched-notes">Notes</label>
+        <input id="sched-notes" name="notes" type="text" placeholder="Optional topic or session notes">
+      </div>
+    </form>
+  </div>
+
+  <div class="dialog-footer">
+    <button type="button" id="cancel-day-modal" class="btn btn-secondary">Close</button>
+    <button type="submit" form="schedule-form" class="btn btn-primary">Schedule Lesson</button>
+  </div>
+</dialog>
+
+{% include "partials/edit_course_modal.html" %}
+
+<dialog id="clear-calendar-dialog" closedby="any" aria-labelledby="clear-cal-title">
+  <div class="dialog-header">
+    <h1 id="clear-cal-title">Clear Entire Course Calendar?</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="clear-cal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="clear-cal-message" style="margin:0;font-size:0.95rem;"></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-clear-calendar" class="btn btn-secondary" autofocus>Cancel</button>
+    <button type="button" id="confirm-clear-calendar" class="btn btn-danger">Delete All Lessons</button>
+  </div>
+</dialog>
+
+<dialog id="bulk-schedule-dialog" closedby="any" aria-labelledby="bulk-modal-title">
+  <div class="dialog-header">
+    <h1 id="bulk-modal-title">Fill Date Range</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+
+  <div class="dialog-body">
+    <div id="bulk-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);">
+      Schedule a repeating subject block across selected weekdays. Holidays are always skipped.
+    </p>
+
+    <form id="bulk-schedule-form" class="form-grid">
+      <div class="form-row">
+        <div class="field">
+          <label for="bulk-start-date">Start Date <span aria-hidden="true">*</span></label>
+          <input id="bulk-start-date" name="start_date" type="date" value="{{ header.start_date }}" required>
+        </div>
+        <div class="field">
+          <label for="bulk-end-date">End Date <span aria-hidden="true">*</span></label>
+          <input id="bulk-end-date" name="end_date" type="date" value="{{ header.projected_end_date }}" required>
+        </div>
+      </div>
+
+      <fieldset style="border:0;padding:0;margin:0;">
+        <legend style="font-size:0.85rem;font-weight:600;margin-bottom:0.35rem;">Weekdays <span aria-hidden="true">*</span></legend>
+        <div class="weekday-grid">
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="1"> Mon</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="2"> Tue</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="3"> Wed</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="4"> Thu</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="5"> Fri</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="6"> Sat</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="7"> Sun</label>
+        </div>
+      </fieldset>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="bulk-start-time">Start Time <span aria-hidden="true">*</span></label>
+          <input id="bulk-start-time" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
+        </div>
+        <div class="field">
+          <label for="bulk-duration">Duration (hours) <span aria-hidden="true">*</span></label>
+          <input id="bulk-duration" name="duration_hours" type="number" step="0.5" min="0.5" max="16" value="{{ header.daily_hours }}" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="bulk-subject">Subject / Module <span aria-hidden="true">*</span></label>
+        <select id="bulk-subject" name="subject_id" required>
+          <option value="">— Select subject —</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}" data-category="{{ s.category }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="bulk-employee">Employee / Instructor <span id="bulk-employee-req" aria-hidden="true">*</span></label>
+        <select id="bulk-employee" name="employee_id" required>
+          <option value="">— Select employee —</option>
+        </select>
+        <span id="bulk-employee-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="bulk-classroom">Classroom <span aria-hidden="true">*</span></label>
+        <select id="bulk-classroom" name="classroom_id" required>
+          <option value="">— Select classroom —</option>
+          {% for room in classrooms %}
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} (cap. {{ cap }}){% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="bulk-notes">Notes</label>
+        <input id="bulk-notes" name="notes" type="text" placeholder="Optional label for this repeating block">
+      </div>
+
+      <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;cursor:pointer;">
+        <input id="bulk-skip-conflicts" name="skip_conflicts" type="checkbox" checked style="margin-top:0.2rem;">
+        <span>Skip holidays and conflicting days (don't fail the whole batch)</span>
+      </label>
+    </form>
+
+    <template id="bulk-employees-source">
+      {% for emp in bulk_employees %}
+      <option value="{{ emp.id }}" data-role="{{ emp.role_function }}" data-subjects="{{ emp.subject_ids_csv }}">{{ emp.full_name }}</option>
+      {% endfor %}
+    </template>
+  </div>
+
+  <div class="dialog-footer">
+    <button type="button" id="cancel-bulk-schedule" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="bulk-schedule-form" id="submit-bulk-schedule" class="btn btn-primary">Fill Date Range</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const COURSE_ID = {{ course_id }};
+  let defaultStart = "{{ header.daily_start_time }}";
+  let defaultEnd = "{{ header.default_end_time }}";
+  let defaultDailyHours = "{{ header.daily_hours }}";
+  let defaultStartDate = "{{ header.start_date }}";
+  let defaultActiveWeekdays = "{{ header.active_weekdays_csv }}";
+  let defaultClassroomId = {% match header.classroom_id %}{% when Some with (cid) %}{{ cid }}{% when None %}null{% endmatch %};
+
+  const dayModal = document.getElementById('day-modal');
+  const dayTitle = document.getElementById('day-modal-title');
+  const dayHolidayAlert = document.getElementById('day-holiday-alert');
+  const dayExistingLessons = document.getElementById('day-existing-lessons');
+  const schedDateInput = document.getElementById('sched-date');
+  const schedStartInput = document.getElementById('sched-start');
+  const schedEndInput = document.getElementById('sched-end');
+  const schedSubjectSelect = document.getElementById('sched-subject');
+  const schedEmployeeSelect = document.getElementById('sched-employee');
+  const schedClassroomSelect = document.getElementById('sched-classroom');
+  const employeeHint = document.getElementById('employee-avail-hint');
+  const roomHint = document.getElementById('room-avail-hint');
+
+  document.getElementById('cancel-day-modal').addEventListener('click', () => dayModal.close());
+
+  async function refreshModalSubjectsDropdown() {
+    const prev = schedSubjectSelect.value;
+    try {
+      let items = await apiRequest(`/api/courses/${COURSE_ID}/subjects`, 'GET');
+      let fallback = false;
+      if (!items || items.length === 0) {
+        items = await apiRequest('/api/subjects', 'GET');
+        fallback = true;
+      }
+      schedSubjectSelect.innerHTML = '';
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = '— Select subject —';
+      schedSubjectSelect.appendChild(ph);
+      for (const s of items) {
+        const opt = document.createElement('option');
+        opt.value = String(fallback ? s.id : s.subject_id);
+        opt.textContent = fallback
+          ? `${s.name} [${s.category}]`
+          : `${s.subject_name} [${s.category}] (${s.remaining_hours}h left)`;
+        schedSubjectSelect.appendChild(opt);
+      }
+      if (prev && [...schedSubjectSelect.options].some((o) => o.value === prev)) {
+        schedSubjectSelect.value = prev;
+      }
+    } catch (_) {
+      // Keep existing SSR options on transient error
+    }
+  }
+
+  // Delegate clicks on calendar day cells (works across HTMX month swaps)
+  document.getElementById('calendar-container').addEventListener('click', (e) => {
+    const cell = e.target.closest('[data-day-cell="1"]');
+    if (!cell) return;
+    openDayModal(cell.dataset.date, cell.dataset.holiday || '', cell.dataset.active === 'true');
+  });
+
+  async function openDayModal(isoDate, holidayName, isActiveWeekday) {
+    showAlert('day-modal-alert', '');
+    dayTitle.textContent = `Schedule for ${isoDate}`;
+    schedDateInput.value = isoDate;
+    schedStartInput.value = defaultStart;
+    schedEndInput.value = defaultEnd;
+    document.getElementById('sched-notes').value = '';
+
+    if (holidayName) {
+      dayHolidayAlert.style.display = 'block';
+      dayHolidayAlert.textContent = `Holiday: ${holidayName} (Closed day).`;
+    } else if (!isActiveWeekday) {
+      dayHolidayAlert.style.display = 'block';
+      dayHolidayAlert.textContent = 'Note: This weekday is outside the course active weekdays.';
+    } else {
+      dayHolidayAlert.style.display = 'none';
+      dayHolidayAlert.textContent = '';
+    }
+
+    dayModal.showModal();
+    await Promise.all([
+      refreshModalSubjectsDropdown(),
+      loadExistingDayLessons(isoDate),
+      loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value)
+    ]);
+  }
+
+  async function loadExistingDayLessons(isoDate) {
+    dayExistingLessons.textContent = 'Loading...';
+    try {
+      const entries = await apiRequest(
+        `/api/schedule?course_id=${COURSE_ID}&from=${encodeURIComponent(isoDate)}&to=${encodeURIComponent(isoDate)}`,
+        'GET'
+      );
+      dayExistingLessons.innerHTML = '';
+      if (!entries || entries.length === 0) {
+        const empty = document.createElement('p');
+        empty.style.margin = '0';
+        empty.style.fontSize = '0.88rem';
+        empty.style.color = 'var(--text-muted)';
+        empty.textContent = 'No lessons scheduled on this date yet.';
+        dayExistingLessons.appendChild(empty);
+        return;
+      }
+
+      const list = document.createElement('div');
+      list.style.display = 'grid';
+      list.style.gap = '0.5rem';
+
+      for (const entry of entries) {
+        const row = document.createElement('div');
+        row.style.display = 'flex';
+        row.style.justifyContent = 'space-between';
+        row.style.alignItems = 'center';
+        row.style.gap = '0.75rem';
+        row.style.padding = '0.55rem 0.7rem';
+        row.style.borderRadius = '0.45rem';
+        row.style.border = '1px solid var(--border)';
+        row.style.borderInlineStart = `4px solid ${entry.employee_color || '#4f46e5'}`;
+        row.style.background = 'var(--surface-muted)';
+
+        const info = document.createElement('div');
+        const title = document.createElement('div');
+        title.style.fontWeight = '700';
+        title.style.fontSize = '0.9rem';
+        title.textContent = `${entry.subject_name} (${entry.start_time.slice(0, 5)}–${entry.end_time.slice(0, 5)})`;
+
+        const meta = document.createElement('div');
+        meta.style.fontSize = '0.82rem';
+        meta.style.color = 'var(--text-muted)';
+        meta.textContent = `${entry.employee_name} · ${entry.classroom_name}` + (entry.notes ? ` · ${entry.notes}` : '');
+
+        info.appendChild(title);
+        info.appendChild(meta);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger btn-sm';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          showAlert('day-modal-alert', '');
+          try {
+            await apiRequest(`/api/schedule/${entry.id}`, 'DELETE');
+            if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+            await Promise.all([
+              refreshModalSubjectsDropdown(),
+              loadExistingDayLessons(isoDate),
+              loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value)
+            ]);
+          } catch (err) {
+            showAlert('day-modal-alert', err.message, 'error');
+          }
+        });
+
+        row.appendChild(info);
+        row.appendChild(delBtn);
+        list.appendChild(row);
+      }
+
+      dayExistingLessons.appendChild(list);
+    } catch (err) {
+      dayExistingLessons.textContent = '';
+      showAlert('day-modal-alert', err.message, 'error');
+    }
+  }
+
+  async function loadAvailability(isoDate, startTime, endTime, subjectId) {
+    if (!isoDate || !startTime || !endTime || endTime <= startTime) {
+      employeeHint.textContent = 'End time must be after start time.';
+      roomHint.textContent = '';
+      return;
+    }
+
+    const prevEmp = schedEmployeeSelect.value;
+    const prevRoom = schedClassroomSelect.value;
+
+    let url = `/api/availability?date=${encodeURIComponent(isoDate)}&start_time=${encodeURIComponent(startTime)}&end_time=${encodeURIComponent(endTime)}`;
+    if (subjectId) {
+      url += `&subject_id=${encodeURIComponent(subjectId)}`;
+    }
+
+    try {
+      const data = await apiRequest(url, 'GET');
+
+      schedEmployeeSelect.innerHTML = '';
+      const ePlaceholder = document.createElement('option');
+      ePlaceholder.value = '';
+      ePlaceholder.textContent = '— Select employee —';
+      schedEmployeeSelect.appendChild(ePlaceholder);
+
+      let busyEmployees = 0;
+      let qualifiedCount = 0;
+      const hasSubject = Boolean(subjectId);
+
+      const buildEmpOption = (emp) => {
+        const opt = document.createElement('option');
+        opt.value = String(emp.id);
+        const roleTag = emp.role_function ? ` (${emp.role_function})` : '';
+        const qualTag = hasSubject
+          ? (emp.teaches_subject ? ' ★ Qualified' : ' (Other subject)')
+          : '';
+        if (emp.available) {
+          opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag}`;
+        } else {
+          busyEmployees++;
+          opt.disabled = true;
+          opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag} — Busy: ${emp.conflict_info || 'Booked'}`;
+        }
+        return opt;
+      };
+
+      if (hasSubject) {
+        const qualified = data.employees.filter((e) => e.teaches_subject);
+        const others = data.employees.filter((e) => !e.teaches_subject);
+        qualifiedCount = qualified.length;
+
+        if (qualified.length > 0) {
+          const grpQ = document.createElement('optgroup');
+          grpQ.label = 'Qualified for Selected Subject';
+          for (const emp of qualified) grpQ.appendChild(buildEmpOption(emp));
+          schedEmployeeSelect.appendChild(grpQ);
+        }
+        if (others.length > 0) {
+          const grpO = document.createElement('optgroup');
+          grpO.label = 'Other Employees';
+          for (const emp of others) grpO.appendChild(buildEmpOption(emp));
+          schedEmployeeSelect.appendChild(grpO);
+        }
+      } else {
+        for (const emp of data.employees) {
+          schedEmployeeSelect.appendChild(buildEmpOption(emp));
+        }
+      }
+
+      if (prevEmp && [...schedEmployeeSelect.options].some((o) => o.value === prevEmp && !o.disabled)) {
+        schedEmployeeSelect.value = prevEmp;
+      }
+
+      const qualHint = hasSubject
+        ? `${qualifiedCount} qualified for this subject. `
+        : '';
+      employeeHint.textContent = busyEmployees > 0
+        ? `${qualHint}${busyEmployees} employee(s) booked during ${startTime}–${endTime} (disabled).`
+        : `${qualHint}All employees available in this time window.`;
+
+      schedClassroomSelect.innerHTML = '';
+      const rPlaceholder = document.createElement('option');
+      rPlaceholder.value = '';
+      rPlaceholder.textContent = '— Select classroom —';
+      schedClassroomSelect.appendChild(rPlaceholder);
+
+      let busyRooms = 0;
+      for (const r of data.classrooms) {
+        const opt = document.createElement('option');
+        opt.value = String(r.id);
+        if (r.available) {
+          opt.textContent = r.capacity ? `${r.name} (${r.capacity} seats)` : r.name;
+        } else {
+          busyRooms++;
+          opt.disabled = true;
+          opt.textContent = `${r.name} — Busy: ${r.conflict_info || 'Booked'}`;
+        }
+        schedClassroomSelect.appendChild(opt);
+      }
+
+      const preferredRoom = prevRoom || (defaultClassroomId ? String(defaultClassroomId) : '');
+      if (preferredRoom && [...schedClassroomSelect.options].some((o) => o.value === preferredRoom && !o.disabled)) {
+        schedClassroomSelect.value = preferredRoom;
+      }
+      roomHint.textContent = busyRooms > 0
+        ? `${busyRooms} classroom(s) already booked during ${startTime}–${endTime} (disabled above).`
+        : 'All classrooms available in this time window.';
+    } catch (err) {
+      showAlert('day-modal-alert', err.message, 'error');
+    }
+  }
+
+  schedStartInput.addEventListener('change', () => {
+    loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
+  });
+  schedEndInput.addEventListener('change', () => {
+    loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
+  });
+  schedSubjectSelect.addEventListener('change', () => {
+    loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
+  });
+
+  document.getElementById('schedule-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('day-modal-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      course_id: COURSE_ID,
+      lesson_date: f.get('lesson_date'),
+      start_time: f.get('start_time'),
+      end_time: f.get('end_time'),
+      subject_id: parseInt(f.get('subject_id'), 10),
+      employee_id: parseInt(f.get('employee_id'), 10),
+      classroom_id: parseInt(f.get('classroom_id'), 10),
+      notes: f.get('notes').trim() || null
+    };
+    try {
+      await apiRequest('/api/schedule', 'POST', payload);
+      showAlert('day-modal-alert', 'Lesson scheduled successfully.', 'success');
+      document.getElementById('sched-notes').value = '';
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+      await Promise.all([
+        refreshModalSubjectsDropdown(),
+        loadExistingDayLessons(payload.lesson_date),
+        loadAvailability(payload.lesson_date, payload.start_time, payload.end_time, String(payload.subject_id))
+      ]);
+    } catch (err) {
+      showAlert('day-modal-alert', err.message, 'error');
+    }
+  });
+
+  // Helper for collapsible disclosure sections
+  function wireDisclosure(toggleId, panelId, iconId) {
+    const toggle = document.getElementById(toggleId);
+    const panel = document.getElementById(panelId);
+    const icon = document.getElementById(iconId);
+    toggle.addEventListener('click', () => {
+      const expanded = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!expanded));
+      panel.hidden = expanded;
+      icon.textContent = expanded ? '▾ Show' : '▴ Hide';
+    });
+    return toggle;
+  }
+
+  const csToggle = wireDisclosure('course-subjects-toggle', 'course-subjects-panel', 'course-subjects-toggle-icon');
+  const enrollToggle = wireDisclosure('enrollments-toggle', 'enrollments-panel', 'enrollments-toggle-icon');
+  const hcToggle = wireDisclosure('host-companies-toggle', 'host-companies-panel', 'host-companies-toggle-icon');
+
+  // Delegate Course Subjects link / update hours / unlink across HTMX swaps
+  const csContainer = document.getElementById('course-subjects-container');
+  csContainer.addEventListener('change', (e) => {
+    if (e.target.id !== 'cs-select') return;
+    const opt = e.target.selectedOptions[0];
+    const hoursInput = document.getElementById('cs-hours');
+    if (opt && opt.dataset.defaultHours && hoursInput) {
+      hoursInput.value = opt.dataset.defaultHours;
+    }
+  });
+
+  csContainer.addEventListener('submit', async (e) => {
+    if (e.target.id === 'link-course-subject-form') {
+      e.preventDefault();
+      showAlert('course-subject-alert', '');
+      const f = new FormData(e.target);
+      const subjectId = parseInt(f.get('subject_id'), 10);
+      const requiredHours = String(f.get('required_hours') || '').trim();
+      if (!subjectId || !requiredHours) return;
+      try {
+        await apiRequest(`/api/courses/${COURSE_ID}/subjects`, 'POST', {
+          subject_id: subjectId,
+          required_hours: requiredHours
+        });
+        if (window.htmx) htmx.trigger(document.body, 'courseSubjectsChanged');
+        refreshModalSubjectsDropdown();
+      } catch (err) {
+        showAlert('course-subject-alert', err.message, 'error');
+      }
+      return;
+    }
+    if (e.target.classList.contains('update-cs-hours-form')) {
+      e.preventDefault();
+      showAlert('course-subject-alert', '');
+      const requiredHours = String(new FormData(e.target).get('required_hours') || '').trim();
+      try {
+        await apiRequest(e.target.dataset.url, 'PUT', { required_hours: requiredHours });
+        if (window.htmx) htmx.trigger(document.body, 'courseSubjectsChanged');
+        refreshModalSubjectsDropdown();
+      } catch (err) {
+        showAlert('course-subject-alert', err.message, 'error');
+      }
+    }
+  });
+
+  csContainer.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.unlink-subject-btn');
+    if (!btn) return;
+    showAlert('course-subject-alert', '');
+    try {
+      await apiRequest(btn.dataset.url, 'DELETE');
+      if (window.htmx) htmx.trigger(document.body, 'courseSubjectsChanged');
+      refreshModalSubjectsDropdown();
+    } catch (err) {
+      showAlert('course-subject-alert', err.message, 'error');
+    }
+  });
+
+  // Delegate Enrollment form & Remove buttons across HTMX swaps
+  const enrollContainer = document.getElementById('enrollments-container');
+  enrollContainer.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'enroll-student-form') return;
+    e.preventDefault();
+    showAlert('enroll-alert', '');
+    const studentId = parseInt(new FormData(e.target).get('student_id'), 10);
+    if (!studentId) return;
+    try {
+      await apiRequest(`/api/courses/${COURSE_ID}/enrollments`, 'POST', { student_id: studentId });
+      if (window.htmx) htmx.trigger(document.body, 'enrollmentsChanged');
+    } catch (err) {
+      showAlert('enroll-alert', err.message, 'error');
+    }
+  });
+
+  enrollContainer.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.unenroll-btn');
+    if (!btn) return;
+    showAlert('enroll-alert', '');
+    try {
+      await apiRequest(btn.dataset.url, 'DELETE');
+      if (window.htmx) htmx.trigger(document.body, 'enrollmentsChanged');
+    } catch (err) {
+      showAlert('enroll-alert', err.message, 'error');
+    }
+  });
+
+  // Delegate Host Company link/unlink across HTMX swaps
+  const hcContainer = document.getElementById('host-companies-container');
+  hcContainer.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'link-host-company-form') return;
+    e.preventDefault();
+    showAlert('host-company-alert', '');
+    const f = new FormData(e.target);
+    const companyId = parseInt(f.get('host_company_id'), 10);
+    if (!companyId) return;
+    const slotsRaw = (f.get('max_slots') || '').trim();
+    const payload = {
+      host_company_id: companyId,
+      max_slots: slotsRaw ? parseInt(slotsRaw, 10) : null,
+      notes: (f.get('notes') || '').trim() || null
+    };
+    try {
+      await apiRequest(`/api/courses/${COURSE_ID}/host-companies`, 'POST', payload);
+      if (window.htmx) htmx.trigger(document.body, 'hostCompaniesChanged');
+    } catch (err) {
+      showAlert('host-company-alert', err.message, 'error');
+    }
+  });
+
+  hcContainer.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.unlink-company-btn');
+    if (!btn) return;
+    showAlert('host-company-alert', '');
+    try {
+      await apiRequest(btn.dataset.url, 'DELETE');
+      if (window.htmx) htmx.trigger(document.body, 'hostCompaniesChanged');
+    } catch (err) {
+      showAlert('host-company-alert', err.message, 'error');
+    }
+  });
+
+  // Keep disclosure counts & course defaults synced after HTMX swaps
+  document.body.addEventListener('htmx:afterSwap', (e) => {
+    if (e.detail.target && e.detail.target.id === 'course-subjects-container') {
+      const cap = document.getElementById('course-subjects-table-caption');
+      if (cap) csToggle.querySelector('span').textContent = cap.textContent;
+    }
+    if (e.detail.target && e.detail.target.id === 'enrollments-container') {
+      const cap = document.getElementById('enrolled-table-caption');
+      if (cap) enrollToggle.querySelector('span').textContent = cap.textContent;
+    }
+    if (e.detail.target && e.detail.target.id === 'host-companies-container') {
+      const cap = document.getElementById('host-companies-table-caption');
+      if (cap) hcToggle.querySelector('span').textContent = cap.textContent;
+    }
+    if (e.detail.target && e.detail.target.id === 'course-header-container') {
+      const btn = document.getElementById('open-edit-course');
+      if (btn) {
+        defaultStart = btn.dataset.dailyStartTime || defaultStart;
+        defaultEnd = btn.dataset.defaultEndTime || defaultEnd;
+        defaultDailyHours = btn.dataset.dailyHours || defaultDailyHours;
+        defaultStartDate = btn.dataset.startDate || defaultStartDate;
+        defaultActiveWeekdays = btn.dataset.activeWeekdays || defaultActiveWeekdays;
+        defaultClassroomId = btn.dataset.classroomId ? parseInt(btn.dataset.classroomId, 10) : null;
+      }
+    }
+  });
+
+  // Edit Course modal, Fill Date Range, Auto-Distribute & Clear Calendar (delegated clicks survive HTMX header swaps)
+  const editDialog = document.getElementById('edit-course-dialog');
+  const editForm = document.getElementById('edit-course-form');
+  const clearCalDialog = document.getElementById('clear-calendar-dialog');
+  const clearCalMsg = document.getElementById('clear-cal-message');
+  const confirmClearBtn = document.getElementById('confirm-clear-calendar');
+  const bulkDialog = document.getElementById('bulk-schedule-dialog');
+  const bulkForm = document.getElementById('bulk-schedule-form');
+  const bulkSubjectSelect = document.getElementById('bulk-subject');
+  const bulkEmployeeSelect = document.getElementById('bulk-employee');
+  const bulkEmployeeReq = document.getElementById('bulk-employee-req');
+  const bulkEmployeeHint = document.getElementById('bulk-employee-hint');
+  const bulkClassroomSelect = document.getElementById('bulk-classroom');
+  const bulkSubmitBtn = document.getElementById('submit-bulk-schedule');
+
+  document.getElementById('cancel-edit-course')?.addEventListener('click', () => editDialog.close());
+  document.getElementById('cancel-clear-calendar')?.addEventListener('click', () => clearCalDialog.close());
+  document.getElementById('cancel-bulk-schedule')?.addEventListener('click', () => bulkDialog.close());
+
+  const bulkEmployeesData = Array.from(
+    document.getElementById('bulk-employees-source')?.content.querySelectorAll('option') || []
+  ).map((opt) => ({
+    id: opt.value,
+    name: opt.textContent.trim(),
+    role: opt.dataset.role || '',
+    subjects: new Set((opt.dataset.subjects || '').split(',').filter(Boolean))
+  }));
+
+  function renderBulkEmployeesForSubject() {
+    const selectedOpt = bulkSubjectSelect.selectedOptions[0];
+    const subjectId = bulkSubjectSelect.value;
+    const isStage = selectedOpt && (selectedOpt.dataset.category || '').toUpperCase() === 'STAGE';
+    const prevEmp = bulkEmployeeSelect.value;
+
+    bulkEmployeeSelect.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = isStage
+      ? '— Auto-assign Stage tutor (optional) —'
+      : '— Select employee —';
+    bulkEmployeeSelect.appendChild(ph);
+
+    bulkEmployeeSelect.required = !isStage;
+    if (bulkEmployeeReq) bulkEmployeeReq.style.display = isStage ? 'none' : '';
+
+    const buildOpt = (emp, isQualified) => {
+      const opt = document.createElement('option');
+      opt.value = emp.id;
+      const roleTag = emp.role ? ` (${emp.role})` : '';
+      const qualTag = subjectId
+        ? (isQualified ? ' ★ Qualified' : ' (Other subject)')
+        : '';
+      opt.textContent = `${emp.name}${roleTag}${qualTag}`;
+      return opt;
+    };
+
+    if (subjectId) {
+      const qualified = bulkEmployeesData.filter((e) => e.subjects.has(subjectId));
+      const others = bulkEmployeesData.filter((e) => !e.subjects.has(subjectId));
+
+      if (qualified.length > 0) {
+        const grpQ = document.createElement('optgroup');
+        grpQ.label = 'Qualified for Selected Subject';
+        for (const emp of qualified) grpQ.appendChild(buildOpt(emp, true));
+        bulkEmployeeSelect.appendChild(grpQ);
+      }
+      if (others.length > 0) {
+        const grpO = document.createElement('optgroup');
+        grpO.label = 'Other Employees';
+        for (const emp of others) grpO.appendChild(buildOpt(emp, false));
+        bulkEmployeeSelect.appendChild(grpO);
+      }
+
+      bulkEmployeeHint.textContent = isStage
+        ? `${qualified.length} Stage tutor(s) linked. Leave blank to auto-assign an available tutor.`
+        : `${qualified.length} employee(s) qualified for this subject.`;
+    } else {
+      for (const emp of bulkEmployeesData) {
+        bulkEmployeeSelect.appendChild(buildOpt(emp, false));
+      }
+      bulkEmployeeHint.textContent = 'Select a subject to highlight qualified instructors.';
+    }
+
+    if (prevEmp && [...bulkEmployeeSelect.options].some((o) => o.value === prevEmp)) {
+      bulkEmployeeSelect.value = prevEmp;
+    }
+  }
+
+  bulkSubjectSelect.addEventListener('change', renderBulkEmployeesForSubject);
+
+  async function refreshBulkSubjectsDropdown() {
+    const prev = bulkSubjectSelect.value;
+    try {
+      let items = await apiRequest(`/api/courses/${COURSE_ID}/subjects`, 'GET');
+      let fallback = false;
+      if (!items || items.length === 0) {
+        items = await apiRequest('/api/subjects', 'GET');
+        fallback = true;
+      }
+      bulkSubjectSelect.innerHTML = '';
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = '— Select subject —';
+      bulkSubjectSelect.appendChild(ph);
+      for (const s of items) {
+        const opt = document.createElement('option');
+        opt.value = String(fallback ? s.id : s.subject_id);
+        opt.dataset.category = s.category || 'CLASSROOM';
+        opt.textContent = fallback
+          ? `${s.name} [${s.category}]`
+          : `${s.subject_name} [${s.category}] (${s.remaining_hours}h left)`;
+        bulkSubjectSelect.appendChild(opt);
+      }
+      if (prev && [...bulkSubjectSelect.options].some((o) => o.value === prev)) {
+        bulkSubjectSelect.value = prev;
+      }
+    } catch (_) {
+      // Keep existing SSR options on transient error
+    }
+    renderBulkEmployeesForSubject();
+  }
+
+  async function openBulkScheduleModal() {
+    showAlert('bulk-modal-alert', '');
+    document.getElementById('bulk-start-date').value = defaultStartDate;
+    const startDt = new Date(`${defaultStartDate}T00:00:00`);
+    if (!Number.isNaN(startDt.getTime())) {
+      const endDt = new Date(startDt);
+      endDt.setDate(endDt.getDate() + 28);
+      const y = endDt.getFullYear();
+      const m = String(endDt.getMonth() + 1).padStart(2, '0');
+      const d = String(endDt.getDate()).padStart(2, '0');
+      document.getElementById('bulk-end-date').value = `${y}-${m}-${d}`;
+    }
+    document.getElementById('bulk-start-time').value = (defaultStart || '09:00').slice(0, 5);
+    document.getElementById('bulk-duration').value = defaultDailyHours || '4';
+    document.getElementById('bulk-notes').value = '';
+    document.getElementById('bulk-skip-conflicts').checked = true;
+
+    const activeSet = new Set((defaultActiveWeekdays || '1,2,3,4,5').split(',').filter(Boolean));
+    for (const cb of bulkForm.querySelectorAll('input[name="weekdays"]')) {
+      cb.checked = activeSet.has(cb.value);
+    }
+
+    if (defaultClassroomId !== null) {
+      bulkClassroomSelect.value = String(defaultClassroomId);
+    }
+
+    bulkDialog.showModal();
+    await refreshBulkSubjectsDropdown();
+  }
+
+  bulkForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('bulk-modal-alert', '');
+
+    const f = new FormData(bulkForm);
+    const startDate = f.get('start_date');
+    const endDate = f.get('end_date');
+    const weekdays = f.getAll('weekdays').map((v) => parseInt(v, 10));
+    const startTime = f.get('start_time');
+    const durationVal = (f.get('duration_hours') || '').trim();
+    const subjectId = parseInt(f.get('subject_id'), 10);
+    const empRaw = (f.get('employee_id') || '').trim();
+    const classroomId = parseInt(f.get('classroom_id'), 10);
+    const skipConflicts = document.getElementById('bulk-skip-conflicts').checked;
+    const notes = (f.get('notes') || '').trim() || null;
+
+    if (!startDate || !endDate) {
+      showAlert('bulk-modal-alert', 'Start date and end date are required.', 'error');
+      return;
+    }
+    if (endDate < startDate) {
+      showAlert('bulk-modal-alert', 'End date must be on or after start date.', 'error');
+      return;
+    }
+    if (weekdays.length === 0) {
+      showAlert('bulk-modal-alert', 'Please select at least one weekday.', 'error');
+      return;
+    }
+    if (!subjectId || !classroomId) {
+      showAlert('bulk-modal-alert', 'Please select a subject and classroom.', 'error');
+      return;
+    }
+
+    const payload = {
+      start_date: startDate,
+      end_date: endDate,
+      weekdays,
+      start_time: startTime || null,
+      duration_hours: durationVal || null,
+      subject_id: subjectId,
+      employee_id: empRaw ? parseInt(empRaw, 10) : null,
+      classroom_id: classroomId,
+      skip_conflicts: skipConflicts,
+      notes
+    };
+
+    bulkSubmitBtn.disabled = true;
+    const origLabel = bulkSubmitBtn.textContent;
+    bulkSubmitBtn.textContent = 'Scheduling...';
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/bulk`, 'POST', payload);
+      bulkDialog.close();
+      const hasWarnings = res.warnings && res.warnings.length > 0;
+      const summary = `Added ${res.created_entries} lesson(s) (${res.total_hours_added}h total). Skipped ${res.skipped_holidays} holiday(s) and ${res.skipped_conflicts} conflict(s).`;
+      showCalendarActionBanner(summary, res.warnings, hasWarnings ? 'warning' : 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      showAlert('bulk-modal-alert', err.message, 'error');
+    } finally {
+      bulkSubmitBtn.disabled = false;
+      bulkSubmitBtn.textContent = origLabel;
+    }
+  });
+
+  function showCalendarActionBanner(summaryText, warnings, type = 'success') {
+    const el = document.getElementById('calendar-action-alert');
+    if (!el) return;
+    el.className = `alert alert-${type}`;
+    el.innerHTML = '';
+    const p = document.createElement('div');
+    p.style.fontWeight = '600';
+    p.textContent = summaryText;
+    el.appendChild(p);
+    if (warnings && warnings.length > 0) {
+      const ul = document.createElement('ul');
+      ul.style.margin = '0.4rem 0 0 1.2rem';
+      ul.style.padding = '0';
+      ul.style.fontSize = '0.85rem';
+      for (const w of warnings) {
+        const li = document.createElement('li');
+        li.textContent = w;
+        ul.appendChild(li);
+      }
+      el.appendChild(ul);
+    }
+  }
+
+  document.getElementById('course-header-container').addEventListener('click', async (e) => {
+    const bulkBtn = e.target.closest('#open-bulk-schedule-btn');
+    if (bulkBtn) {
+      await openBulkScheduleModal();
+      return;
+    }
+
+    const autoBtn = e.target.closest('#auto-distribute-btn');
+    if (autoBtn && !autoBtn.disabled) {
+      autoBtn.disabled = true;
+      const origLabel = autoBtn.textContent;
+      autoBtn.textContent = 'Distributing...';
+      showAlert('calendar-action-alert', '');
+      try {
+        const res = await apiRequest(`/api/courses/${COURSE_ID}/auto-distribute`, 'POST');
+        const hasWarnings = res.warnings && res.warnings.length > 0;
+        const summary = `Auto-distributed ${res.created_entries} lesson(s) (${res.total_hours_placed}h placed, ${res.unplaced_hours}h remaining unplaced).`;
+        showCalendarActionBanner(summary, res.warnings, hasWarnings ? 'warning' : 'success');
+        if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+      } catch (err) {
+        showCalendarActionBanner(err.message, [], 'error');
+        autoBtn.disabled = false;
+        autoBtn.textContent = origLabel;
+      }
+      return;
+    }
+
+    const clearBtn = e.target.closest('#open-clear-calendar-btn');
+    if (clearBtn && !clearBtn.disabled) {
+      showAlert('clear-cal-alert', '');
+      const count = clearBtn.dataset.entryCount || '0';
+      clearCalMsg.textContent = `This will permanently delete all ${count} scheduled lesson(s) from this course's calendar. Existing course settings, subjects, students, and host companies will not be affected.`;
+      clearCalDialog.showModal();
+      return;
+    }
+
+    const btn = e.target.closest('.edit-course-btn');
+    if (!btn) return;
+    showAlert('edit-course-modal-alert', '');
+    const d = btn.dataset;
+    document.getElementById('ec-id').value = d.id || String(COURSE_ID);
+    document.getElementById('ec-name').value = d.name || '';
+    document.getElementById('ec-desc').value = d.description || '';
+    document.getElementById('ec-total').value = d.totalHours || '';
+    document.getElementById('ec-classroom-hours').value = d.classroomHours || '';
+    document.getElementById('ec-stage-hours').value = d.stageHours || '0';
+    document.getElementById('ec-daily').value = d.dailyHours || '';
+    document.getElementById('ec-start').value = d.startDate || '';
+    document.getElementById('ec-time').value = (d.dailyStartTime || '').slice(0, 5);
+    document.getElementById('ec-room').value = d.classroomId || '';
+    const ecParent = document.getElementById('ec-parent');
+    if (ecParent) {
+      for (const opt of ecParent.options) {
+        opt.hidden = opt.value === String(d.id || COURSE_ID);
+      }
+      ecParent.value = d.parentCourseId || '';
+    }
+    const ecColor = document.getElementById('ec-color');
+    if (ecColor) ecColor.value = d.colorCode || '#2563eb';
+
+    for (const radio of editForm.querySelectorAll('input[name="session_type"]')) {
+      radio.checked = radio.value === (d.sessionType || 'MORNING');
+    }
+    const activeSet = new Set((d.activeWeekdays || '1,2,3,4,5').split(',').filter(Boolean));
+    for (const cb of editForm.querySelectorAll('input[name="active_weekdays"]')) {
+      cb.checked = activeSet.has(cb.value);
+    }
+    editDialog.showModal();
+  });
+
+  confirmClearBtn.addEventListener('click', async () => {
+    showAlert('clear-cal-alert', '');
+    confirmClearBtn.disabled = true;
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule`, 'DELETE');
+      clearCalDialog.close();
+      showCalendarActionBanner(`Cleared ${res.deleted_entries} scheduled lesson(s) from this course.`, [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+    } catch (err) {
+      showAlert('clear-cal-alert', err.message, 'error');
+    } finally {
+      confirmClearBtn.disabled = false;
+    }
+  });
+
+  editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-course-modal-alert', '');
+    const f = new FormData(editForm);
+    const id = f.get('id') || String(COURSE_ID);
+    const name = (f.get('name') || '').trim();
+    const totalHours = parseFloat(f.get('total_hours'));
+    const dailyHours = parseFloat(f.get('daily_hours'));
+    const startDate = f.get('start_date');
+    const startTime = f.get('daily_start_time');
+    const weekdays = f.getAll('active_weekdays').map((v) => parseInt(v, 10));
+
+    if (!name) {
+      showAlert('edit-course-modal-alert', 'Course name is required.', 'error');
+      document.getElementById('ec-name').focus();
+      return;
+    }
+    if (!Number.isFinite(totalHours) || totalHours <= 0) {
+      showAlert('edit-course-modal-alert', 'Total hours must be greater than 0.', 'error');
+      document.getElementById('ec-total').focus();
+      return;
+    }
+    if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
+      showAlert('edit-course-modal-alert', 'Daily hours must be greater than 0.', 'error');
+      document.getElementById('ec-daily').focus();
+      return;
+    }
+    if (!startDate || !startTime) {
+      showAlert('edit-course-modal-alert', 'Start date and daily start time are required.', 'error');
+      return;
+    }
+    if (weekdays.length === 0) {
+      showAlert('edit-course-modal-alert', 'Please select at least one active weekday.', 'error');
+      return;
+    }
+
+    const roomVal = f.get('classroom_id');
+    const parentVal = (f.get('parent_course_id') || '').trim();
+    const colorVal = (f.get('color_code') || '').trim();
+    const chVal = (f.get('classroom_hours') || '').trim();
+    const shVal = (f.get('stage_hours') || '').trim();
+    const payload = {
+      name,
+      description: (f.get('description') || '').trim() || null,
+      total_hours: String(f.get('total_hours')),
+      classroom_hours: chVal || null,
+      stage_hours: shVal || '0',
+      start_date: startDate,
+      session_type: f.get('session_type'),
+      daily_start_time: startTime,
+      daily_hours: String(f.get('daily_hours')),
+      classroom_id: roomVal ? parseInt(roomVal, 10) : null,
+      active_weekdays: weekdays,
+      parent_course_id: parentVal ? parseInt(parentVal, 10) : null,
+      color_code: colorVal || null
+    };
+    try {
+      await apiRequest(`/api/courses/${id}`, 'PUT', payload);
+      editDialog.close();
+      if (window.htmx) {
+        htmx.trigger(document.body, 'scheduleChanged');
+      } else {
+        location.reload();
+      }
+    } catch (err) {
+      showAlert('edit-course-modal-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

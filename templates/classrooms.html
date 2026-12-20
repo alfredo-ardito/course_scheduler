@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Classrooms{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Classrooms</h1>
+    <p class="page-subtitle">Manage rooms, capacity, and locations.</p>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-room-heading">
+    <h2 id="add-room-heading" style="margin-top:0;font-size:1.1rem;">Add Classroom</h2>
+    <form id="classroom-form" class="form-grid" action="/api/classrooms" method="POST">
+      <div class="field">
+        <label for="c-name">Room Name <span aria-hidden="true">*</span></label>
+        <input id="c-name" name="name" type="text" required>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="c-cap">Capacity</label>
+          <input id="c-cap" name="capacity" type="number" min="1" step="1">
+        </div>
+        <div class="field">
+          <label for="c-loc">Location</label>
+          <input id="c-loc" name="location" type="text">
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">Add Classroom</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="classrooms-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="classrooms-table-caption">Classrooms ({{ classrooms.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Capacity</th>
+          <th>Location</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if classrooms.is_empty() %}
+        <tr><td colspan="4" class="empty-state">No classrooms yet. Add one using the form.</td></tr>
+        {% else %}
+        {% for c in classrooms %}
+        <tr>
+          <th>{{ c.name }}</th>
+          <td>{% match c.capacity %}{% when Some with (v) %}{{ v }} seats{% when None %}—{% endmatch %}</td>
+          <td>{% match c.location %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+          <td>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button"
+                      class="btn btn-secondary btn-sm edit-room-btn"
+                      data-id="{{ c.id }}"
+                      data-name="{{ c.name }}"
+                      data-capacity="{% match c.capacity %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-location="{% match c.location %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+                Edit
+              </button>
+              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/classrooms/{{ c.id }}">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="edit-classroom-dialog" closedby="any" aria-labelledby="edit-room-title">
+  <div class="dialog-header">
+    <h1 id="edit-room-title">Edit Classroom</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-room-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-room-form" class="form-grid" method="POST">
+      <input type="hidden" id="er-id" name="id">
+
+      <div class="field">
+        <label for="er-name">Room Name <span aria-hidden="true">*</span></label>
+        <input id="er-name" name="name" type="text" required autofocus>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="er-cap">Capacity</label>
+          <input id="er-cap" name="capacity" type="number" min="1" step="1">
+        </div>
+        <div class="field">
+          <label for="er-loc">Location</label>
+          <input id="er-loc" name="location" type="text">
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-room" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="edit-room-form" class="btn btn-primary">Save Changes</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('classroom-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('page-alert', '');
+    const f = new FormData(e.target);
+    const cap = f.get('capacity').trim();
+    const payload = {
+      name: f.get('name').trim(),
+      capacity: cap ? parseInt(cap, 10) : null,
+      location: f.get('location').trim() || null
+    };
+    try {
+      await apiRequest('/api/classrooms', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('page-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-item-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  const editRoomDialog = document.getElementById('edit-classroom-dialog');
+  const editRoomForm = document.getElementById('edit-room-form');
+  document.getElementById('cancel-edit-room')?.addEventListener('click', () => editRoomDialog.close());
+
+  document.querySelectorAll('.edit-room-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-room-alert', '');
+      const d = btn.dataset;
+      document.getElementById('er-id').value = d.id;
+      document.getElementById('er-name').value = d.name || '';
+      document.getElementById('er-cap').value = d.capacity || '';
+      document.getElementById('er-loc').value = d.location || '';
+      editRoomDialog.showModal();
+    });
+  });
+
+  editRoomForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-room-alert', '');
+    const id = document.getElementById('er-id').value;
+    const f = new FormData(editRoomForm);
+    const name = (f.get('name') || '').trim();
+    if (!name) {
+      showAlert('edit-room-alert', 'Classroom name is required.', 'error');
+      document.getElementById('er-name').focus();
+      return;
+    }
+    const capRaw = (f.get('capacity') || '').trim();
+    const payload = {
+      name,
+      capacity: capRaw ? parseInt(capRaw, 10) : null,
+      location: (f.get('location') || '').trim() || null
+    };
+    try {
+      await apiRequest(`/api/classrooms/${id}`, 'PUT', payload);
+      editRoomDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-room-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

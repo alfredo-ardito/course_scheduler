@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}Master Calendar{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Master School Calendar</h1>
+    <p class="page-subtitle">School-wide view across all courses, classrooms, and instructors. Click any lesson chip to open its course calendar.</p>
+  </div>
+  <a id="mc-print-poster-btn"
+     href="/calendar/print?month={{ cal.month_ym }}"
+     target="_blank"
+     rel="noopener"
+     class="btn btn-primary">
+    Print Poster / PDF
+  </a>
+</div>
+
+<section class="card" style="margin-block-end:1.15rem;" aria-label="Calendar Filters">
+  <search>
+    <form id="master-filter-form"
+          class="filter-bar"
+          hx-get="/calendar/partials/grid"
+          hx-target="#master-calendar-container"
+          hx-swap="innerHTML"
+          hx-trigger="change, submit">
+      <input type="hidden" id="mc-month-input" name="month" value="{{ cal.month_ym }}">
+
+      <div class="field">
+        <label for="mc-course">Course</label>
+        <select id="mc-course" name="course_id" class="mc-filter">
+          <option value="">All Courses</option>
+          {% for c in courses %}
+          <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="mc-classroom">Classroom</label>
+        <select id="mc-classroom" name="classroom_id" class="mc-filter">
+          <option value="">All Classrooms</option>
+          {% for r in classrooms %}
+          <option value="{{ r.id }}" {% if selected_classroom_id == r.id %}selected{% endif %}>{{ r.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="mc-employee">Employee</label>
+        <select id="mc-employee" name="employee_id" class="mc-filter">
+          <option value="">All Employees</option>
+          {% for emp in employees %}
+          <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.first_name }} {{ emp.last_name }} ({{ emp.role_function }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="mc-session">Session</label>
+        <select id="mc-session" name="session" class="mc-filter">
+          <option value="ALL" {% if selected_session == "ALL" %}selected{% endif %}>All Sessions</option>
+          <option value="MORNING" {% if selected_session == "MORNING" %}selected{% endif %}>Morning</option>
+          <option value="AFTERNOON" {% if selected_session == "AFTERNOON" %}selected{% endif %}>Afternoon</option>
+        </select>
+      </div>
+
+      <div style="display:flex;gap:0.5rem;align-items:center;">
+        <button type="button" id="mc-clear-filters" class="btn btn-secondary" style="inline-size:100%;">Clear Filters</button>
+      </div>
+    </form>
+  </search>
+</section>
+
+<section class="card" aria-label="Master School Monthly Calendar">
+  <div id="master-calendar-container">
+    {% include "partials/master_calendar_grid.html" %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const filterForm = document.getElementById('master-filter-form');
+  const monthInput = document.getElementById('mc-month-input');
+  const printPosterBtn = document.getElementById('mc-print-poster-btn');
+
+  function syncPrintPosterHref() {
+    if (!printPosterBtn) return;
+    const params = new URLSearchParams();
+    const m = (monthInput.value || '').trim();
+    const courseId = (document.getElementById('mc-course').value || '').trim();
+    const roomId = (document.getElementById('mc-classroom').value || '').trim();
+    const empId = (document.getElementById('mc-employee').value || '').trim();
+    const sess = (document.getElementById('mc-session').value || '').trim();
+    if (m) params.set('month', m);
+    if (courseId) params.set('course_id', courseId);
+    if (roomId) params.set('classroom_id', roomId);
+    if (empId) params.set('employee_id', empId);
+    if (sess && sess !== 'ALL') params.set('session', sess);
+    params.set('paper', 'A3');
+    params.set('orientation', 'landscape');
+    printPosterBtn.href = `/calendar/print?${params.toString()}`;
+  }
+
+  syncPrintPosterHref();
+  filterForm.addEventListener('change', syncPrintPosterHref);
+
+  document.getElementById('mc-clear-filters').addEventListener('click', () => {
+    document.getElementById('mc-course').value = '';
+    document.getElementById('mc-classroom').value = '';
+    document.getElementById('mc-employee').value = '';
+    document.getElementById('mc-session').value = 'ALL';
+    syncPrintPosterHref();
+    if (window.htmx) {
+      htmx.trigger(filterForm, 'submit');
+    } else {
+      filterForm.submit();
+    }
+  });
+
+  // Keep hidden month input & Print Poster URL synced whenever Prev/Next swaps the grid
+  document.body.addEventListener('htmx:afterSwap', (e) => {
+    if (e.detail.target && e.detail.target.id === 'master-calendar-container') {
+      const inner = document.getElementById('master-calendar-inner');
+      if (inner && inner.dataset.currentMonth) {
+        monthInput.value = inner.dataset.currentMonth;
+        syncPrintPosterHref();
+      }
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Timetable — {{ header.name }}</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --border-light: #e2e8f0;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --tint: #f8fafc;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      font-size: 14px;
+    }
+
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 0.7rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+    }
+
+    .toolbar-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-light {
+      background: #ffffff;
+      color: #0f172a;
+      border-color: var(--border);
+    }
+
+    .btn-light:hover {
+      background: #f1f5f9;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: #e2e8f0;
+      border-color: #475569;
+    }
+
+    .btn-outline:hover {
+      background: #1e293b;
+      color: #ffffff;
+    }
+
+    .doc-sheet {
+      max-width: 1020px;
+      margin: 1.5rem auto 2.5rem;
+      background: var(--surface);
+      padding: 2rem 2.25rem;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    }
+
+    .org-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 2px solid var(--text);
+    }
+
+    .org-name {
+      margin: 0 0 0.25rem;
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .org-meta {
+      margin: 0.15rem 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .org-meta strong {
+      color: var(--text);
+    }
+
+    .doc-badge-col {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .doc-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 700;
+      color: var(--muted);
+      margin: 0 0 0.2rem;
+    }
+
+    .session-pill {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--tint);
+      color: var(--text);
+      margin-bottom: 0.35rem;
+    }
+
+    .generated-at {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .course-box {
+      margin: 1.15rem 0 1.35rem;
+      padding: 1rem 1.15rem;
+      background: var(--tint);
+      border: 1px solid var(--border-light);
+      border-radius: 8px;
+    }
+
+    .course-title {
+      margin: 0 0 0.25rem;
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .course-desc {
+      margin: 0 0 0.6rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .course-meta-line {
+      margin: 0 0 0.85rem;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .course-meta-line strong {
+      color: var(--text);
+    }
+
+    .hours-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.6rem;
+    }
+
+    .hour-card {
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+      padding: 0.5rem 0.65rem;
+      text-align: center;
+    }
+
+    .hour-card-label {
+      display: block;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .hour-card-value {
+      display: block;
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 0.1rem;
+    }
+
+    .section-heading {
+      margin: 1.5rem 0 0.6rem;
+      font-size: 1rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.3rem;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.42rem 0.55rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    thead th {
+      background: #f1f5f9;
+      font-weight: 700;
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #1e293b;
+      white-space: nowrap;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #fafafa;
+    }
+
+    tfoot td {
+      background: #f1f5f9;
+      font-weight: 700;
+    }
+
+    .num {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nowrap {
+      white-space: nowrap;
+    }
+
+    .cat-tag {
+      display: inline-block;
+      padding: 0.1rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+
+    .empty-state {
+      padding: 1.25rem;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .signatures {
+      margin-top: 2.25rem;
+      padding-top: 1rem;
+    }
+
+    .signature-date {
+      margin: 0 0 1.6rem;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+
+    .signature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 3rem;
+    }
+
+    .signature-box {
+      text-align: center;
+    }
+
+    .signature-role {
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin: 0 0 0.15rem;
+    }
+
+    .signature-name {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 0 0 2.5rem;
+      min-height: 1.2em;
+    }
+
+    .signature-line {
+      border-top: 1px solid var(--text);
+      margin: 0 auto;
+      max-width: 260px;
+      padding-top: 0.25rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .avoid-break {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    @media (max-width: 768px) {
+      .print-toolbar {
+        padding: 0.65rem 0.85rem;
+      }
+
+      .doc-sheet {
+        margin: 0.75rem;
+        padding: 1.15rem;
+      }
+
+      .org-header {
+        flex-direction: column;
+      }
+
+      .doc-badge-col {
+        text-align: left;
+      }
+
+      .hours-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .signature-grid {
+        grid-template-columns: 1fr;
+        gap: 2rem;
+      }
+    }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 12mm;
+      }
+
+      body {
+        background: #ffffff;
+        color: #000000;
+        font-size: 11px;
+        line-height: 1.35;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .doc-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .table-wrap {
+        overflow: visible;
+      }
+
+      table {
+        font-size: 10px;
+      }
+
+      th, td {
+        padding: 0.28rem 0.4rem;
+        border-color: #94a3b8;
+      }
+
+      thead {
+        display: table-header-group;
+      }
+
+      tfoot {
+        display: table-row-group;
+      }
+
+      tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .course-box {
+        padding: 0.7rem 0.85rem;
+        margin: 0.8rem 0 1rem;
+      }
+
+      .hours-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.4rem;
+      }
+
+      .hour-card {
+        padding: 0.35rem 0.45rem;
+      }
+
+      .hour-card-value {
+        font-size: 0.95rem;
+      }
+
+      .signatures {
+        margin-top: 1.75rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="print-toolbar no-print">
+    <div class="toolbar-title">
+      <span>Print Preview — {{ header.name }}</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" id="print-btn" class="btn btn-primary">Print / Save as PDF</button>
+      <a href="/api/courses/{{ header.id }}/export/csv" class="btn btn-light">Download CSV</a>
+      <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; Back to Calendar</a>
+    </div>
+  </header>
+
+  <main class="doc-sheet">
+    <section class="org-header">
+      <div>
+        <h1 class="org-name">
+          {% if !school.name.is_empty() %}{{ school.name }}{% else %}Training Organization{% endif %}
+        </h1>
+        {% match school.accreditation_code %}
+          {% when Some with (code) %}
+            {% if !code.is_empty() %}
+            <p class="org-meta">
+              <strong>Codice Accreditamento:</strong> {{ code }}
+              {% match school.accreditation_details %}
+                {% when Some with (details) %}
+                  {% if !details.is_empty() %} — {{ details }}{% endif %}
+                {% when None %}{% endmatch %}
+            </p>
+            {% endif %}
+          {% when None %}{% endmatch %}
+        {% if !school_full_address.is_empty() %}
+        <p class="org-meta"><strong>Sede:</strong> {{ school_full_address }}</p>
+        {% endif %}
+        <p class="org-meta">
+          {% match school.phone %}
+            {% when Some with (phone) %}
+              {% if !phone.is_empty() %}<strong>Tel:</strong> {{ phone }}{% endif %}
+            {% when None %}{% endmatch %}
+          {% match school.fax %}
+            {% when Some with (fax) %}
+              {% if !fax.is_empty() %} · <strong>Fax:</strong> {{ fax }}{% endif %}
+            {% when None %}{% endmatch %}
+          {% match school.email %}
+            {% when Some with (email) %}
+              {% if !email.is_empty() %} · <strong>Email:</strong> {{ email }}{% endif %}
+            {% when None %}{% endmatch %}
+        </p>
+        {% match school.legal_representative %}
+          {% when Some with (rep) %}
+            {% if !rep.is_empty() %}
+            <p class="org-meta"><strong>Legale Rappresentante:</strong> {{ rep }}</p>
+            {% endif %}
+          {% when None %}{% endmatch %}
+      </div>
+
+      <div class="doc-badge-col">
+        <p class="doc-label">Calendario Didattico</p>
+        <span class="session-pill">Session: {{ header.session_type_value }}</span>
+        <p class="generated-at">Generated: {{ generated_at }}</p>
+      </div>
+    </section>
+
+    <section class="course-box">
+      <h2 class="course-title">{{ header.name }}</h2>
+      {% if !header.description.is_empty() %}
+      <p class="course-desc">{{ header.description }}</p>
+      {% endif %}
+      <p class="course-meta-line">
+        <strong>Start Date:</strong> {{ header.start_date }}
+        · <strong>Projected End:</strong> {{ header.projected_end_date }}
+        · <strong>Default Slot:</strong> {{ header.daily_start_time }}–{{ header.default_end_time }} ({{ header.daily_hours }}h/day)
+        · <strong>Active Days:</strong> {{ header.weekdays_label }}
+        · <strong>Default Classroom:</strong> {{ header.classroom_name }}
+      </p>
+
+      <div class="hours-grid">
+        <div class="hour-card">
+          <span class="hour-card-label">Total</span>
+          <span class="hour-card-value">{{ header.total_hours }}h</span>
+        </div>
+        <div class="hour-card">
+          <span class="hour-card-label">Classroom</span>
+          <span class="hour-card-value">{{ header.classroom_hours_display }}</span>
+        </div>
+        <div class="hour-card">
+          <span class="hour-card-label">Stage</span>
+          <span class="hour-card-value">{{ header.stage_hours }}h</span>
+        </div>
+        <div class="hour-card">
+          <span class="hour-card-label">Scheduled</span>
+          <span class="hour-card-value">{{ header.scheduled_hours }}h</span>
+        </div>
+        <div class="hour-card">
+          <span class="hour-card-label">Remaining</span>
+          <span class="hour-card-value">{{ header.remaining_hours }}h</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-heading">Scheduled Lessons ({{ lessons.len() }})</h3>
+      {% if lessons.is_empty() %}
+      <div class="empty-state">No lessons have been scheduled for this course yet.</div>
+      {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="num">#</th>
+              <th>Date</th>
+              <th>Day</th>
+              <th>Time</th>
+              <th class="num">Hours</th>
+              <th>Subject</th>
+              <th>Category</th>
+              <th>Employee</th>
+              <th>Classroom</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in lessons %}
+            <tr>
+              <td class="num">{{ row.index }}</td>
+              <td class="nowrap">{{ row.date }}</td>
+              <td class="nowrap">{{ row.weekday }}</td>
+              <td class="nowrap">{{ row.time_window }}</td>
+              <td class="num">{{ row.hours }}</td>
+              <td>{{ row.subject_name }}</td>
+              <td><span class="cat-tag">{{ row.category }}</span></td>
+              <td>{{ row.employee_name }}</td>
+              <td class="nowrap">{{ row.classroom_name }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4">Total Scheduled Lessons: {{ lessons.len() }}</td>
+              <td class="num">{{ header.scheduled_hours }}</td>
+              <td colspan="4"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="avoid-break">
+      <h3 class="section-heading">Hours by Subject</h3>
+      {% if subjects_summary.is_empty() %}
+      <div class="empty-state">No subjects are linked to this course yet.</div>
+      {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Category</th>
+              <th class="num">Required (h)</th>
+              <th class="num">Scheduled (h)</th>
+              <th class="num">Remaining (h)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in subjects_summary %}
+            <tr>
+              <td>{{ s.subject_name }}</td>
+              <td><span class="cat-tag">{{ s.category }}</span></td>
+              <td class="num">{{ s.required_hours }}</td>
+              <td class="num">{{ s.scheduled_hours }}</td>
+              <td class="num">{{ s.remaining_hours }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="2">Total</td>
+              <td class="num">{{ total_required_hours }}</td>
+              <td class="num">{{ total_subject_scheduled_hours }}</td>
+              <td class="num">{{ total_subject_remaining_hours }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="signatures avoid-break">
+      <p class="signature-date">
+        {% match school.city %}
+          {% when Some with (city) %}
+            {% if !city.is_empty() %}{{ city }},{% endif %}
+          {% when None %}{% endmatch %}
+        lì ________________________
+      </p>
+      <div class="signature-grid">
+        <div class="signature-box">
+          <p class="signature-role">Il Legale Rappresentante</p>
+          <p class="signature-name">
+            {% match school.legal_representative %}
+              {% when Some with (rep) %}{{ rep }}
+              {% when None %}{% endmatch %}
+          </p>
+          <div class="signature-line">Timbro e Firma</div>
+        </div>
+        <div class="signature-box">
+          <p class="signature-role">Il Tutor</p>
+          <p class="signature-name"></p>
+          <div class="signature-line">Firma</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const printBtn = document.getElementById("print-btn");
+    if (printBtn) {
+      printBtn.addEventListener("click", () => window.print());
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,383 @@
+{% extends "base.html" %}
+
+{% block title %}Holidays{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Holidays</h1>
+    <p class="page-subtitle">Manage recurring annual holidays, single closure days, and multi-day holiday ranges. Holidays are highlighted on calendars and excluded from projected end dates.</p>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-holiday-heading">
+    <h2 id="add-holiday-heading" style="margin-top:0;font-size:1.1rem;">Add Holiday</h2>
+    <form id="holiday-form" class="form-grid" action="/api/holidays" method="POST">
+      <div class="field">
+        <label for="h-name">Description <span aria-hidden="true">*</span></label>
+        <input id="h-name" name="name" type="text" placeholder="e.g., Christmas Day or Summer Break" required>
+      </div>
+
+      <label class="choice-item" style="padding:0.25rem 0;">
+        <input id="h-recurring" name="is_recurring" type="checkbox">
+        <span><strong>Repeats every year (fixed holiday)</strong></span>
+      </label>
+
+      <fieldset>
+        <legend>Start Date <span aria-hidden="true">*</span></legend>
+        <div class="form-row" style="margin-top:0.35rem;">
+          <div class="field">
+            <label for="h-month">Month</label>
+            <select id="h-month" name="month" required>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-day">Day</label>
+            <input id="h-day" name="day" type="number" min="1" max="31" value="1" required>
+          </div>
+          <div id="h-year-field" class="field">
+            <label for="h-year">Year</label>
+            <input id="h-year" name="year" type="number" min="2000" max="2100" value="{{ current_year }}" required>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>End Date (optional, for a holiday range)</legend>
+        <div class="form-row" style="margin-top:0.35rem;">
+          <div class="field">
+            <label for="h-end-month">End Month</label>
+            <select id="h-end-month" name="end_month">
+              <option value="">— Single day —</option>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-end-day">End Day</label>
+            <input id="h-end-day" name="end_day" type="number" min="1" max="31" placeholder="Optional">
+          </div>
+          <div id="h-end-year-field" class="field">
+            <label for="h-end-year">End Year</label>
+            <input id="h-end-year" name="end_year" type="number" min="2000" max="2100" placeholder="Same year">
+          </div>
+        </div>
+      </fieldset>
+
+      <button type="submit" class="btn btn-primary">Add Holiday</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="holidays-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="holidays-table-caption">Holidays ({{ holidays.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Date / Range</th>
+          <th>Applies</th>
+          <th>Description</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if holidays.is_empty() %}
+        <tr><td colspan="4" class="empty-state">No holidays configured yet.</td></tr>
+        {% else %}
+        {% for h in holidays %}
+        <tr>
+          <th style="white-space:nowrap;">{{ h.date_label }}</th>
+          <td>
+            {% if h.is_recurring %}
+            <span class="badge badge-primary">Every year</span>
+            {% else %}
+            <span class="badge badge-neutral">{{ h.recurrence_label }}</span>
+            {% endif %}
+          </td>
+          <td>{{ h.name }}</td>
+          <td>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button"
+                      class="btn btn-secondary btn-sm edit-holiday-btn"
+                      data-id="{{ h.id }}"
+                      data-name="{{ h.name }}"
+                      data-day="{{ h.day }}"
+                      data-month="{{ h.month }}"
+                      data-year="{{ h.year_str }}"
+                      data-end-day="{{ h.end_day_str }}"
+                      data-end-month="{{ h.end_month_str }}"
+                      data-end-year="{{ h.end_year_str }}"
+                      data-recurring="{{ h.is_recurring }}">
+                Edit
+              </button>
+              <button type="button"
+                      class="btn btn-danger btn-sm delete-item-btn"
+                      data-url="/api/holidays/{{ h.id }}">
+                Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="edit-holiday-dialog" closedby="any" aria-labelledby="edit-holiday-title">
+  <div class="dialog-header">
+    <h1 id="edit-holiday-title">Edit Holiday</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-holiday-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-holiday-form" class="form-grid" method="POST">
+      <input type="hidden" id="eh-id" name="id">
+
+      <div class="field">
+        <label for="eh-name">Description <span aria-hidden="true">*</span></label>
+        <input id="eh-name" name="name" type="text" required autofocus>
+      </div>
+
+      <label class="choice-item" style="padding:0.25rem 0;">
+        <input id="eh-recurring" name="is_recurring" type="checkbox">
+        <span><strong>Repeats every year (fixed holiday)</strong></span>
+      </label>
+
+      <fieldset>
+        <legend>Start Date <span aria-hidden="true">*</span></legend>
+        <div class="form-row" style="margin-top:0.35rem;">
+          <div class="field">
+            <label for="eh-month">Month</label>
+            <select id="eh-month" name="month" required>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eh-day">Day</label>
+            <input id="eh-day" name="day" type="number" min="1" max="31" required>
+          </div>
+          <div id="eh-year-field" class="field">
+            <label for="eh-year">Year</label>
+            <input id="eh-year" name="year" type="number" min="2000" max="2100" required>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>End Date (optional, leave blank for single day)</legend>
+        <div class="form-row" style="margin-top:0.35rem;">
+          <div class="field">
+            <label for="eh-end-month">End Month</label>
+            <select id="eh-end-month" name="end_month">
+              <option value="">— Single day —</option>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eh-end-day">End Day</label>
+            <input id="eh-end-day" name="end_day" type="number" min="1" max="31" placeholder="Optional">
+          </div>
+          <div id="eh-end-year-field" class="field">
+            <label for="eh-end-year">End Year</label>
+            <input id="eh-end-year" name="end_year" type="number" min="2000" max="2100" placeholder="Same year">
+          </div>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-holiday" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="edit-holiday-form" class="btn btn-primary">Save Changes</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const CURRENT_YEAR = {{ current_year }};
+
+  function syncYearFields(checkboxEl, startWrapEl, startInputEl, endWrapEl, endInputEl) {
+    const recurring = checkboxEl.checked;
+    startWrapEl.hidden = recurring;
+    startInputEl.disabled = recurring;
+    startInputEl.required = !recurring;
+    endWrapEl.hidden = recurring;
+    endInputEl.disabled = recurring;
+    if (!recurring && !startInputEl.value) {
+      startInputEl.value = String(CURRENT_YEAR);
+    }
+  }
+
+  function parseOptionalInt(val) {
+    const t = String(val || '').trim();
+    return t ? parseInt(t, 10) : null;
+  }
+
+  // Add Holiday form
+  const addRecurring = document.getElementById('h-recurring');
+  const addYearWrap = document.getElementById('h-year-field');
+  const addYearInput = document.getElementById('h-year');
+  const addEndYearWrap = document.getElementById('h-end-year-field');
+  const addEndYearInput = document.getElementById('h-end-year');
+  addRecurring.addEventListener('change', () =>
+    syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput)
+  );
+  syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput);
+
+  document.getElementById('holiday-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('page-alert', '');
+    const f = new FormData(e.target);
+    const isRecurring = addRecurring.checked;
+    const endMonth = parseOptionalInt(f.get('end_month'));
+    const endDay = parseOptionalInt(f.get('end_day'));
+    const hasEnd = endMonth !== null || endDay !== null;
+    if (hasEnd && (endMonth === null || endDay === null)) {
+      showAlert('page-alert', 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.', 'error');
+      return;
+    }
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      month: parseInt(f.get('month'), 10),
+      day: parseInt(f.get('day'), 10),
+      year: isRecurring ? null : parseOptionalInt(addYearInput.value),
+      end_month: endMonth,
+      end_day: endDay,
+      end_year: isRecurring || !hasEnd ? null : parseOptionalInt(addEndYearInput.value),
+      is_recurring: isRecurring
+    };
+    try {
+      await apiRequest('/api/holidays', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('page-alert', err.message, 'error');
+    }
+  });
+
+  // Delete Holiday buttons
+  document.querySelectorAll('.delete-item-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  // Edit Holiday modal
+  const editDialog = document.getElementById('edit-holiday-dialog');
+  const editForm = document.getElementById('edit-holiday-form');
+  const editRecurring = document.getElementById('eh-recurring');
+  const editYearWrap = document.getElementById('eh-year-field');
+  const editYearInput = document.getElementById('eh-year');
+  const editEndYearWrap = document.getElementById('eh-end-year-field');
+  const editEndYearInput = document.getElementById('eh-end-year');
+
+  editRecurring.addEventListener('change', () =>
+    syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput)
+  );
+  document.getElementById('cancel-edit-holiday')?.addEventListener('click', () => editDialog.close());
+
+  document.querySelectorAll('.edit-holiday-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-holiday-alert', '');
+      const d = btn.dataset;
+      document.getElementById('eh-id').value = d.id;
+      document.getElementById('eh-name').value = d.name || '';
+      document.getElementById('eh-month').value = d.month || '1';
+      document.getElementById('eh-day').value = d.day || '1';
+      editYearInput.value = d.year || String(CURRENT_YEAR);
+      document.getElementById('eh-end-month').value = d.endMonth || '';
+      document.getElementById('eh-end-day').value = d.endDay || '';
+      editEndYearInput.value = d.endYear || '';
+      editRecurring.checked = d.recurring === 'true';
+      syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput);
+      editDialog.showModal();
+    });
+  });
+
+  editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-holiday-alert', '');
+    const id = document.getElementById('eh-id').value;
+    const isRecurring = editRecurring.checked;
+    const endMonth = parseOptionalInt(document.getElementById('eh-end-month').value);
+    const endDay = parseOptionalInt(document.getElementById('eh-end-day').value);
+    const hasEnd = endMonth !== null || endDay !== null;
+    if (hasEnd && (endMonth === null || endDay === null)) {
+      showAlert('edit-holiday-alert', 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.', 'error');
+      return;
+    }
+    const payload = {
+      name: document.getElementById('eh-name').value.trim(),
+      month: parseInt(document.getElementById('eh-month').value, 10),
+      day: parseInt(document.getElementById('eh-day').value, 10),
+      year: isRecurring ? null : parseOptionalInt(editYearInput.value),
+      end_month: endMonth,
+      end_day: endDay,
+      end_year: isRecurring || !hasEnd ? null : parseOptionalInt(editEndYearInput.value),
+      is_recurring: isRecurring
+    };
+    try {
+      await apiRequest(`/api/holidays/${id}`, 'PUT', payload);
+      editDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-holiday-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

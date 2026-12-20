@@ -1,0 +1,5 @@
+/target
+/persist
+.git
+.env
+*.md

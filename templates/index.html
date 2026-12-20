@@ -1,0 +1,542 @@
+{% extends "base.html" %}
+
+{% block title %}Courses{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Courses Dashboard</h1>
+    <p class="page-subtitle">Grouped by training project — track scheduled hours, projected end dates, and open interactive timetables.</p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+    <a href="/staffing" class="btn btn-secondary">Course Staffing</a>
+    <button type="button" id="open-create-course" class="btn btn-primary">+ New Course</button>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+{% if total_courses_count == 0 %}
+<section class="card empty-state">
+  <h2 style="margin-top:0;">No courses scheduled yet</h2>
+  <p>Create your first course to start scheduling instructors and classrooms.</p>
+  <button type="button" id="open-create-course-empty" class="btn btn-primary">+ Create Course</button>
+</section>
+{% else %}
+<div class="session-filter-bar">
+  <div class="filter-pills" role="group" aria-label="Filter courses by session">
+    <button type="button" class="filter-pill-btn" data-session-filter="ALL" aria-pressed="true">
+      All ({{ total_courses_count }})
+    </button>
+    <button type="button" class="filter-pill-btn" data-session-filter="MORNING" aria-pressed="false">
+      Morning ({{ morning_courses_count }})
+    </button>
+    <button type="button" class="filter-pill-btn" data-session-filter="AFTERNOON" aria-pressed="false">
+      Afternoon ({{ afternoon_courses_count }})
+    </button>
+  </div>
+  <span id="filter-summary" style="font-size:0.85rem;color:var(--text-muted);">
+    Showing {{ total_courses_count }} course(s) across {{ project_groups.len() }} project(s)
+  </span>
+</div>
+
+<div class="project-groups-stack" id="dashboard-groups">
+  {% for group in project_groups %}
+  <section class="project-group" data-project-group="1" style="--group-accent:{{ group.color_code }};">
+    <header class="project-group-header">
+      <div class="project-group-title-wrap">
+        <span class="project-color-dot" aria-hidden="true"></span>
+        <h2 class="project-group-title">{{ group.title }}</h2>
+      </div>
+      <div class="project-group-meta">
+        <span class="badge badge-neutral">1 Main · {{ group.tracks_count }} Track(s)</span>
+        <span class="badge badge-neutral">{{ group.group_total_hours }}h combined</span>
+      </div>
+    </header>
+
+    <div class="project-cards-grid">
+      {% for c in group.cards %}
+      <article class="card course-card course-card-tinted"
+               data-course-card="1"
+               data-session="{{ c.session_type_value }}"
+               style="--card-accent:{{ c.color_code }};">
+        <div style="display:flex;flex-direction:column;gap:0.85rem;">
+          <div class="course-card-top">
+            <div style="min-width:0;">
+              <h3 style="margin:0;font-size:1.08rem;line-height:1.3;"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
+              {% if !c.description.is_empty() %}
+              <p style="margin:0.25rem 0 0;font-size:0.85rem;color:var(--text-muted);">{{ c.description }}</p>
+              {% endif %}
+            </div>
+            <div class="course-card-badges">
+              <span class="badge badge-accent">{{ c.track_tag }}</span>
+              <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">
+                {{ c.session_label }}
+              </span>
+              {% if c.missing_teachers_count > 0 %}
+              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link" title="View missing qualified teachers">
+                &#9888; {{ c.missing_teachers_count }} missing
+              </a>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="course-meta">
+            <div>Schedule: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/day</strong></div>
+            <div>Classroom: <strong>{{ c.classroom_name }}</strong></div>
+            <div>Classroom / Stage: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
+            <div>Days: <strong>{{ c.weekdays_label }}</strong></div>
+            <div>Start Date: <strong>{{ c.start_date }}</strong></div>
+            <div>Projected End: <strong>{{ c.projected_end_date }}</strong></div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-block-end:0.3rem;gap:0.5rem;">
+              <span><strong>{{ c.scheduled_hours }}h</strong> / {{ c.total_hours }}h ({{ c.progress_pct }}%)</span>
+              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h left</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }} hours scheduled">
+              <div class="progress-fill {% if c.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ c.progress_pct }}%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="course-card-actions">
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">Open Calendar</a>
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-course-btn"
+                    data-id="{{ c.id }}"
+                    data-name="{{ c.name }}"
+                    data-description="{{ c.description }}"
+                    data-total-hours="{{ c.total_hours }}"
+                    data-classroom-hours="{{ c.classroom_hours_str }}"
+                    data-stage-hours="{{ c.stage_hours }}"
+                    data-start-date="{{ c.start_date }}"
+                    data-session-type="{{ c.session_type_value }}"
+                    data-daily-start-time="{{ c.daily_start_time }}"
+                    data-daily-hours="{{ c.daily_hours }}"
+                    data-classroom-id="{{ c.classroom_id_str }}"
+                    data-active-weekdays="{{ c.active_weekdays_csv }}"
+                    data-parent-course-id="{{ c.parent_course_id_str }}"
+                    data-color-code="{{ c.color_code }}">
+              Edit
+            </button>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">Delete</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  {% if !standalone_courses.is_empty() %}
+  <section class="project-group" data-project-group="1" id="standalone-section" style="--group-accent:#4f46e5;">
+    <header class="project-group-header">
+      <div class="project-group-title-wrap">
+        <span class="project-color-dot" aria-hidden="true"></span>
+        <h2 class="project-group-title">Other / Standalone Courses</h2>
+      </div>
+      <div class="project-group-meta">
+        <span class="badge badge-neutral">{{ standalone_courses.len() }} course(s)</span>
+      </div>
+    </header>
+
+    <div class="project-cards-grid">
+      {% for c in standalone_courses %}
+      <article class="card course-card course-card-tinted"
+               data-course-card="1"
+               data-session="{{ c.session_type_value }}"
+               style="--card-accent:{{ c.color_code }};">
+        <div style="display:flex;flex-direction:column;gap:0.85rem;">
+          <div class="course-card-top">
+            <div style="min-width:0;">
+              <h3 style="margin:0;font-size:1.08rem;line-height:1.3;"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
+              {% if !c.description.is_empty() %}
+              <p style="margin:0.25rem 0 0;font-size:0.86rem;color:var(--text-muted);">{{ c.description }}</p>
+              {% endif %}
+            </div>
+            <div class="course-card-badges">
+              <span class="badge badge-accent">{{ c.track_tag }}</span>
+              <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">
+                {{ c.session_label }}
+              </span>
+              {% if c.missing_teachers_count > 0 %}
+              <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link" title="View missing qualified teachers">
+                &#9888; {{ c.missing_teachers_count }} missing
+              </a>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="course-meta">
+            <div>Schedule: <strong>{{ c.daily_start_time }} · {{ c.daily_hours }}h/day</strong></div>
+            <div>Classroom: <strong>{{ c.classroom_name }}</strong></div>
+            <div>Classroom / Stage: <strong>{{ c.classroom_hours_display }} / {{ c.stage_hours }}h</strong></div>
+            <div>Days: <strong>{{ c.weekdays_label }}</strong></div>
+            <div>Start Date: <strong>{{ c.start_date }}</strong></div>
+            <div>Projected End: <strong>{{ c.projected_end_date }}</strong></div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin-block-end:0.3rem;gap:0.5rem;">
+              <span><strong>{{ c.scheduled_hours }}h</strong> / {{ c.total_hours }}h ({{ c.progress_pct }}%)</span>
+              <span style="color:var(--text-muted);">{{ c.remaining_hours }}h left</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuenow="{{ c.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ c.name }} hours scheduled">
+              <div class="progress-fill {% if c.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ c.progress_pct }}%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="course-card-actions">
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+            <a href="/courses/{{ c.id }}" class="btn btn-primary btn-sm">Open Calendar</a>
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-course-btn"
+                    data-id="{{ c.id }}"
+                    data-name="{{ c.name }}"
+                    data-description="{{ c.description }}"
+                    data-total-hours="{{ c.total_hours }}"
+                    data-classroom-hours="{{ c.classroom_hours_str }}"
+                    data-stage-hours="{{ c.stage_hours }}"
+                    data-start-date="{{ c.start_date }}"
+                    data-session-type="{{ c.session_type_value }}"
+                    data-daily-start-time="{{ c.daily_start_time }}"
+                    data-daily-hours="{{ c.daily_hours }}"
+                    data-classroom-id="{{ c.classroom_id_str }}"
+                    data-active-weekdays="{{ c.active_weekdays_csv }}"
+                    data-parent-course-id="{{ c.parent_course_id_str }}"
+                    data-color-code="{{ c.color_code }}">
+              Edit
+            </button>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">Delete</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+<dialog id="create-course-dialog" closedby="any" aria-labelledby="create-course-title">
+  <div class="dialog-header">
+    <h1 id="create-course-title">Create New Course</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="course-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="create-course-form" class="form-grid" action="/api/courses" method="POST">
+      <div class="field">
+        <label for="cr-name">Course Name <span aria-hidden="true">*</span></label>
+        <input id="cr-name" name="name" type="text" required autofocus>
+      </div>
+      <div class="field">
+        <label for="cr-desc">Description</label>
+        <textarea id="cr-desc" name="description" rows="2"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="cr-total">Total Hours <span aria-hidden="true">*</span></label>
+          <input id="cr-total" name="total_hours" type="number" step="0.5" min="0.5" value="900" required>
+        </div>
+        <div class="field">
+          <label for="cr-classroom-hours">Classroom Hours</label>
+          <input id="cr-classroom-hours" name="classroom_hours" type="number" step="0.5" min="0" placeholder="e.g. 630">
+        </div>
+        <div class="field">
+          <label for="cr-stage-hours">Stage Hours</label>
+          <input id="cr-stage-hours" name="stage_hours" type="number" step="0.5" min="0" value="0">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="cr-daily">Daily Hours <span aria-hidden="true">*</span></label>
+          <input id="cr-daily" name="daily_hours" type="number" step="0.5" min="0.5" value="4" required>
+        </div>
+        <div class="field">
+          <label for="cr-start">Start Date <span aria-hidden="true">*</span></label>
+          <input id="cr-start" name="start_date" type="date" value="{{ today }}" required>
+        </div>
+        <div class="field">
+          <label for="cr-time">Daily Start Time <span aria-hidden="true">*</span></label>
+          <input id="cr-time" name="daily_start_time" type="time" value="09:00" required>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Session Type <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item">
+            <input type="radio" name="session_type" value="MORNING" checked>
+            <span>Morning</span>
+          </label>
+          <label class="choice-item">
+            <input type="radio" name="session_type" value="AFTERNOON">
+            <span>Afternoon</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="cr-room">Default Classroom</label>
+        <select id="cr-room" name="classroom_id">
+          <option value="">— Unassigned —</option>
+          {% for room in classrooms %}
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} seats){% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="cr-parent">Parent Course (optional)</label>
+          <select id="cr-parent" name="parent_course_id">
+            <option value="">— Main / Standalone Course —</option>
+            {% for pc in parent_course_options %}
+            <option value="{{ pc.id }}">{{ pc.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="cr-color">Accent Color</label>
+          <input id="cr-color" name="color_code" type="color" value="#2563eb" style="inline-size:100%;block-size:2.45rem;padding:0.2rem;cursor:pointer;">
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Active Weekdays <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1" checked><span>Mon</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2" checked><span>Tue</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3" checked><span>Wed</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4" checked><span>Thu</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5" checked><span>Fri</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>Sat</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>Sun</span></label>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-create-course" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="create-course-form" class="btn btn-primary">Create Course</button>
+  </div>
+</dialog>
+
+{% include "partials/edit_course_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Instant Session Filter (All | Morning | Afternoon)
+  const filterBtns = document.querySelectorAll('[data-session-filter]');
+  const filterSummary = document.getElementById('filter-summary');
+
+  function applySessionFilter(mode) {
+    let visibleCards = 0;
+    let visibleGroups = 0;
+
+    for (const btn of filterBtns) {
+      btn.setAttribute('aria-pressed', btn.dataset.sessionFilter === mode ? 'true' : 'false');
+    }
+
+    for (const group of document.querySelectorAll('[data-project-group="1"]')) {
+      let groupVisible = 0;
+      for (const card of group.querySelectorAll('[data-course-card="1"]')) {
+        const match = mode === 'ALL' || card.dataset.session === mode;
+        card.hidden = !match;
+        if (match) {
+          groupVisible++;
+          visibleCards++;
+        }
+      }
+      group.hidden = groupVisible === 0;
+      if (groupVisible > 0) visibleGroups++;
+    }
+
+    if (filterSummary) {
+      const label = mode === 'ALL' ? '' : ` (${mode.toLowerCase()} only)`;
+      filterSummary.textContent = `Showing ${visibleCards} course(s) across ${visibleGroups} section(s)${label}`;
+    }
+  }
+
+  for (const btn of filterBtns) {
+    btn.addEventListener('click', () => applySessionFilter(btn.dataset.sessionFilter));
+  }
+
+  // Create Course modal
+  const createDialog = document.getElementById('create-course-dialog');
+  const openModal = () => {
+    showAlert('course-modal-alert', '');
+    createDialog.showModal();
+  };
+  document.getElementById('open-create-course')?.addEventListener('click', openModal);
+  document.getElementById('open-create-course-empty')?.addEventListener('click', openModal);
+  document.getElementById('cancel-create-course')?.addEventListener('click', () => createDialog.close());
+
+  document.getElementById('create-course-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('course-modal-alert', '');
+    const form = e.target;
+    const f = new FormData(form);
+    const weekdays = f.getAll('active_weekdays').map((v) => parseInt(v, 10));
+    if (weekdays.length === 0) {
+      showAlert('course-modal-alert', 'Please select at least one active weekday.', 'error');
+      return;
+    }
+    const roomVal = f.get('classroom_id');
+    const parentVal = (f.get('parent_course_id') || '').trim();
+    const colorVal = (f.get('color_code') || '').trim();
+    const chVal = (f.get('classroom_hours') || '').trim();
+    const shVal = (f.get('stage_hours') || '').trim();
+    const payload = {
+      name: f.get('name').trim(),
+      description: f.get('description').trim() || null,
+      total_hours: f.get('total_hours'),
+      classroom_hours: chVal || null,
+      stage_hours: shVal || '0',
+      start_date: f.get('start_date'),
+      session_type: f.get('session_type'),
+      daily_start_time: f.get('daily_start_time'),
+      daily_hours: f.get('daily_hours'),
+      classroom_id: roomVal ? parseInt(roomVal, 10) : null,
+      active_weekdays: weekdays,
+      parent_course_id: parentVal ? parseInt(parentVal, 10) : null,
+      color_code: colorVal || null
+    };
+    try {
+      await apiRequest('/api/courses', 'POST', payload);
+      createDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('course-modal-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-course-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  // Edit Course modal
+  const editDialog = document.getElementById('edit-course-dialog');
+  const editForm = document.getElementById('edit-course-form');
+  document.getElementById('cancel-edit-course')?.addEventListener('click', () => editDialog.close());
+
+  function openEditCourseFromButton(btn) {
+    showAlert('edit-course-modal-alert', '');
+    const d = btn.dataset;
+    document.getElementById('ec-id').value = d.id || '';
+    document.getElementById('ec-name').value = d.name || '';
+    document.getElementById('ec-desc').value = d.description || '';
+    document.getElementById('ec-total').value = d.totalHours || '';
+    document.getElementById('ec-classroom-hours').value = d.classroomHours || '';
+    document.getElementById('ec-stage-hours').value = d.stageHours || '0';
+    document.getElementById('ec-daily').value = d.dailyHours || '';
+    document.getElementById('ec-start').value = d.startDate || '';
+    document.getElementById('ec-time').value = (d.dailyStartTime || '').slice(0, 5);
+    document.getElementById('ec-room').value = d.classroomId || '';
+
+    const ecParent = document.getElementById('ec-parent');
+    if (ecParent) {
+      for (const opt of ecParent.options) {
+        opt.hidden = opt.value === String(d.id || '');
+      }
+      ecParent.value = d.parentCourseId || '';
+    }
+    const ecColor = document.getElementById('ec-color');
+    if (ecColor) ecColor.value = d.colorCode || '#2563eb';
+
+    for (const radio of editForm.querySelectorAll('input[name="session_type"]')) {
+      radio.checked = radio.value === (d.sessionType || 'MORNING');
+    }
+    const activeSet = new Set((d.activeWeekdays || '1,2,3,4,5').split(',').filter(Boolean));
+    for (const cb of editForm.querySelectorAll('input[name="active_weekdays"]')) {
+      cb.checked = activeSet.has(cb.value);
+    }
+    editDialog.showModal();
+  }
+
+  document.querySelectorAll('.edit-course-btn').forEach((btn) => {
+    btn.addEventListener('click', () => openEditCourseFromButton(btn));
+  });
+
+  editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-course-modal-alert', '');
+    const f = new FormData(editForm);
+    const id = f.get('id');
+    const name = (f.get('name') || '').trim();
+    const totalHours = parseFloat(f.get('total_hours'));
+    const dailyHours = parseFloat(f.get('daily_hours'));
+    const startDate = f.get('start_date');
+    const startTime = f.get('daily_start_time');
+    const weekdays = f.getAll('active_weekdays').map((v) => parseInt(v, 10));
+
+    if (!name) {
+      showAlert('edit-course-modal-alert', 'Course name is required.', 'error');
+      document.getElementById('ec-name').focus();
+      return;
+    }
+    if (!Number.isFinite(totalHours) || totalHours <= 0) {
+      showAlert('edit-course-modal-alert', 'Total hours must be greater than 0.', 'error');
+      document.getElementById('ec-total').focus();
+      return;
+    }
+    if (!Number.isFinite(dailyHours) || dailyHours <= 0) {
+      showAlert('edit-course-modal-alert', 'Daily hours must be greater than 0.', 'error');
+      document.getElementById('ec-daily').focus();
+      return;
+    }
+    if (!startDate || !startTime) {
+      showAlert('edit-course-modal-alert', 'Start date and daily start time are required.', 'error');
+      return;
+    }
+    if (weekdays.length === 0) {
+      showAlert('edit-course-modal-alert', 'Please select at least one active weekday.', 'error');
+      return;
+    }
+
+    const roomVal = f.get('classroom_id');
+    const parentVal = (f.get('parent_course_id') || '').trim();
+    const colorVal = (f.get('color_code') || '').trim();
+    const chVal = (f.get('classroom_hours') || '').trim();
+    const shVal = (f.get('stage_hours') || '').trim();
+    const payload = {
+      name,
+      description: (f.get('description') || '').trim() || null,
+      total_hours: String(f.get('total_hours')),
+      classroom_hours: chVal || null,
+      stage_hours: shVal || '0',
+      start_date: startDate,
+      session_type: f.get('session_type'),
+      daily_start_time: startTime,
+      daily_hours: String(f.get('daily_hours')),
+      classroom_id: roomVal ? parseInt(roomVal, 10) : null,
+      active_weekdays: weekdays,
+      parent_course_id: parentVal ? parseInt(parentVal, 10) : null,
+      color_code: colorVal || null
+    };
+    try {
+      await apiRequest(`/api/courses/${id}`, 'PUT', payload);
+      editDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-course-modal-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

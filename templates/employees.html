@@ -1,0 +1,381 @@
+{% extends "base.html" %}
+
+{% block title %}Employees{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Employees &amp; Staff</h1>
+    <p class="page-subtitle">Manage internal staff, external instructors, tutors, CCNL roles, and qualified subjects.</p>
+  </div>
+  <a href="/staffing" class="btn btn-secondary">Course Staffing Overview &rarr;</a>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div class="split-layout">
+  <section class="card" aria-labelledby="add-employee-heading">
+    <h2 id="add-employee-heading" style="margin-top:0;font-size:1.1rem;">Add Employee</h2>
+    <form id="employee-form" class="form-grid" action="/api/employees" method="POST">
+      <div class="form-row">
+        <div class="field">
+          <label for="e-first">First Name <span aria-hidden="true">*</span></label>
+          <input id="e-first" name="first_name" type="text" required autocomplete="given-name">
+        </div>
+        <div class="field">
+          <label for="e-last">Last Name <span aria-hidden="true">*</span></label>
+          <input id="e-last" name="last_name" type="text" required autocomplete="family-name">
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Employment Type <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item">
+            <input type="radio" name="employment_type" value="ESTERNO" checked>
+            <span>Esterno</span>
+          </label>
+          <label class="choice-item">
+            <input type="radio" name="employment_type" value="INTERNO">
+            <span>Interno</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="e-role">Role / Function <span aria-hidden="true">*</span></label>
+        <input id="e-role" name="role_function" type="text" value="Docente" list="role-suggestions" required>
+        <datalist id="role-suggestions">
+          <option value="Docente"></option>
+          <option value="Docente / Orientamento"></option>
+          <option value="Tutor"></option>
+          <option value="Direzione"></option>
+          <option value="Coordinamento"></option>
+          <option value="Segreteria"></option>
+        </datalist>
+      </div>
+
+      <div class="field">
+        <label for="e-contract">Contract Role (CCNL)</label>
+        <input id="e-contract" name="contract_role" type="text" placeholder="e.g. CCNL Formazione Professionale">
+      </div>
+
+      <label class="choice-item">
+        <input id="e-office" name="holds_corporate_office" type="checkbox">
+        <span>Holds Corporate Office (Carica sociale)</span>
+      </label>
+
+      <div class="field">
+        <label for="e-units">Assigned Units / Notes</label>
+        <textarea id="e-units" name="assigned_units" rows="2" placeholder="e.g. UF 1: Comunicazione..."></textarea>
+      </div>
+
+      <div class="field">
+        <label for="e-profile">Profile Description</label>
+        <textarea id="e-profile" name="profile_description" rows="2"></textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="e-email">Email</label>
+          <input id="e-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="e-phone">Phone</label>
+          <input id="e-phone" name="phone" type="tel" autocomplete="tel">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="e-color">Calendar Color</label>
+        <input id="e-color" name="color_code" type="color" value="#3B82F6">
+      </div>
+
+      <button type="submit" class="btn btn-primary">Add Employee</button>
+    </form>
+  </section>
+
+  <div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="employees-table-caption">Employees ({{ employees.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Color</th>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Role &amp; Contract</th>
+          <th>Qualified Subjects</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if employees.is_empty() %}
+        <tr><td colspan="6" class="empty-state">No employees yet. Add one using the form.</td></tr>
+        {% else %}
+        {% for row in employees %}
+        <tr>
+          <td>
+            <span class="color-swatch" style="background:{{ row.employee.color_code }};" title="{{ row.employee.color_code }}"></span>
+          </td>
+          <th>
+            <div>{{ row.employee.first_name }} {{ row.employee.last_name }}</div>
+            {% if row.employee.holds_corporate_office %}
+            <span class="badge badge-warning" style="margin-top:0.2rem;">Corporate Office</span>
+            {% endif %}
+          </th>
+          <td>
+            <span class="badge {% if row.employee.employment_type == "INTERNO" %}badge-primary{% else %}badge-neutral{% endif %}">
+              {{ row.employee.employment_type }}
+            </span>
+          </td>
+          <td>
+            <div style="font-weight:600;">{{ row.employee.role_function }}</div>
+            {% match row.employee.contract_role %}
+            {% when Some with (cr) %}<div style="font-size:0.78rem;color:var(--text-muted);">{{ cr }}</div>
+            {% when None %}{% endmatch %}
+          </td>
+          <td style="max-inline-size:300px;">
+            {% if row.linked_subjects.is_empty() %}
+              <span style="color:var(--text-muted);font-size:0.84rem;">
+                {% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}
+              </span>
+            {% else %}
+              <div style="display:flex;flex-wrap:wrap;gap:0.25rem;">
+                {% for s in row.linked_subjects %}
+                <span class="badge badge-primary" style="white-space:normal;line-height:1.25;font-size:0.72rem;">{{ s.name }}</span>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button"
+                      class="btn btn-secondary btn-sm edit-emp-btn"
+                      data-id="{{ row.employee.id }}"
+                      data-first="{{ row.employee.first_name }}"
+                      data-last="{{ row.employee.last_name }}"
+                      data-email="{% match row.employee.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-phone="{% match row.employee.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-color="{{ row.employee.color_code }}"
+                      data-type="{{ row.employee.employment_type }}"
+                      data-role="{{ row.employee.role_function }}"
+                      data-contract="{% match row.employee.contract_role %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-office="{{ row.employee.holds_corporate_office }}"
+                      data-units="{% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-profile="{% match row.employee.profile_description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                      data-subjects="{{ row.subject_ids_csv }}">
+                Edit
+              </button>
+              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">Delete</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<dialog id="edit-employee-dialog" closedby="any" aria-labelledby="edit-emp-title">
+  <div class="dialog-header">
+    <h1 id="edit-emp-title">Edit Employee</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-emp-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-emp-form" class="form-grid" method="POST">
+      <input type="hidden" id="ee-id" name="id">
+      <div class="form-row">
+        <div class="field">
+          <label for="ee-first">First Name <span aria-hidden="true">*</span></label>
+          <input id="ee-first" name="first_name" type="text" required autofocus>
+        </div>
+        <div class="field">
+          <label for="ee-last">Last Name <span aria-hidden="true">*</span></label>
+          <input id="ee-last" name="last_name" type="text" required>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Employment Type <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item"><input type="radio" name="employment_type" value="ESTERNO"><span>Esterno</span></label>
+          <label class="choice-item"><input type="radio" name="employment_type" value="INTERNO"><span>Interno</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="ee-role">Role / Function <span aria-hidden="true">*</span></label>
+        <input id="ee-role" name="role_function" type="text" list="role-suggestions" required>
+      </div>
+
+      <div class="field">
+        <label for="ee-contract">Contract Role (CCNL)</label>
+        <input id="ee-contract" name="contract_role" type="text">
+      </div>
+
+      <label class="choice-item">
+        <input id="ee-office" name="holds_corporate_office" type="checkbox">
+        <span>Holds Corporate Office (Carica sociale)</span>
+      </label>
+
+      <fieldset>
+        <legend>Qualified Subjects (for Calendar Scheduling)</legend>
+        <div style="max-block-size:180px;overflow-y:auto;display:grid;gap:0.35rem;padding-block-start:0.25rem;">
+          {% for s in all_subjects %}
+          <label class="choice-item" style="align-items:flex-start;">
+            <input type="checkbox" name="subject_ids" value="{{ s.id }}">
+            <span>{{ s.name }} <small style="color:var(--text-muted);">[{{ s.category }}]</small></span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="ee-units">Assigned Units / Notes</label>
+        <textarea id="ee-units" name="assigned_units" rows="2"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="ee-profile">Profile Description</label>
+        <textarea id="ee-profile" name="profile_description" rows="2"></textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ee-email">Email</label>
+          <input id="ee-email" name="email" type="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="ee-phone">Phone</label>
+          <input id="ee-phone" name="phone" type="tel">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ee-color">Calendar Color</label>
+        <input id="ee-color" name="color_code" type="color">
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-emp" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="edit-emp-form" class="btn btn-primary">Save Changes</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('employee-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('page-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      first_name: (f.get('first_name') || '').trim(),
+      last_name: (f.get('last_name') || '').trim(),
+      email: (f.get('email') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null,
+      color_code: f.get('color_code') || '#3B82F6',
+      employment_type: f.get('employment_type') || 'ESTERNO',
+      role_function: (f.get('role_function') || '').trim() || 'Docente',
+      contract_role: (f.get('contract_role') || '').trim() || null,
+      holds_corporate_office: document.getElementById('e-office').checked,
+      assigned_units: (f.get('assigned_units') || '').trim() || null,
+      profile_description: (f.get('profile_description') || '').trim() || null
+    };
+    try {
+      await apiRequest('/api/employees', 'POST', payload);
+      location.reload();
+    } catch (err) {
+      showAlert('page-alert', err.message, 'error');
+    }
+  });
+
+  document.querySelectorAll('.delete-item-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  const editEmpDialog = document.getElementById('edit-employee-dialog');
+  const editEmpForm = document.getElementById('edit-emp-form');
+  let initialEmpSubjectIds = new Set();
+  document.getElementById('cancel-edit-emp')?.addEventListener('click', () => editEmpDialog.close());
+
+  document.querySelectorAll('.edit-emp-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-emp-alert', '');
+      const d = btn.dataset;
+      document.getElementById('ee-id').value = d.id;
+      document.getElementById('ee-first').value = d.first || '';
+      document.getElementById('ee-last').value = d.last || '';
+      document.getElementById('ee-email').value = d.email || '';
+      document.getElementById('ee-phone').value = d.phone || '';
+      document.getElementById('ee-color').value = d.color || '#3B82F6';
+      document.getElementById('ee-role').value = d.role || 'Docente';
+      document.getElementById('ee-contract').value = d.contract || '';
+      document.getElementById('ee-office').checked = d.office === 'true';
+      document.getElementById('ee-units').value = d.units || '';
+      document.getElementById('ee-profile').value = d.profile || '';
+      for (const r of editEmpForm.querySelectorAll('input[name="employment_type"]')) {
+        r.checked = r.value === (d.type || 'ESTERNO');
+      }
+      initialEmpSubjectIds = new Set((d.subjects || '').split(',').filter(Boolean));
+      for (const cb of editEmpForm.querySelectorAll('input[name="subject_ids"]')) {
+        cb.checked = initialEmpSubjectIds.has(cb.value);
+      }
+      editEmpDialog.showModal();
+    });
+  });
+
+  editEmpForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-emp-alert', '');
+    const id = document.getElementById('ee-id').value;
+    const f = new FormData(editEmpForm);
+    const payload = {
+      first_name: (f.get('first_name') || '').trim(),
+      last_name: (f.get('last_name') || '').trim(),
+      email: (f.get('email') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null,
+      color_code: f.get('color_code') || '#3B82F6',
+      employment_type: f.get('employment_type') || 'ESTERNO',
+      role_function: (f.get('role_function') || '').trim() || 'Docente',
+      contract_role: (f.get('contract_role') || '').trim() || null,
+      holds_corporate_office: document.getElementById('ee-office').checked,
+      assigned_units: (f.get('assigned_units') || '').trim() || null,
+      profile_description: (f.get('profile_description') || '').trim() || null
+    };
+
+    const selectedSubjectIds = new Set(f.getAll('subject_ids').map(String));
+    const toAdd = [...selectedSubjectIds].filter((sid) => !initialEmpSubjectIds.has(sid));
+    const toRemove = [...initialEmpSubjectIds].filter((sid) => !selectedSubjectIds.has(sid));
+
+    try {
+      await apiRequest(`/api/employees/${id}`, 'PUT', payload);
+      await Promise.all([
+        ...toAdd.map((sid) =>
+          apiRequest(`/api/employees/${id}/subjects`, 'POST', { subject_id: parseInt(sid, 10) })
+        ),
+        ...toRemove.map((sid) =>
+          apiRequest(`/api/employees/${id}/subjects/${sid}`, 'DELETE')
+        )
+      ]);
+      editEmpDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-emp-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

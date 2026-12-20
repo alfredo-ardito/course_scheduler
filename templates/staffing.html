@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+
+{% block title %}Course Staffing{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Course Staffing &amp; Teachers Overview</h1>
+    <p class="page-subtitle">See every course's subjects, qualified teachers assigned, and any staffing gaps blocking Auto-Distribute.</p>
+  </div>
+  <a href="/employees" class="btn btn-primary">Manage Employees &rarr;</a>
+</div>
+
+<div class="session-filter-bar">
+  <div class="filter-pills" role="group" aria-label="Filter courses by staffing status">
+    <button type="button" class="filter-pill-btn" data-staffing-filter="ALL" aria-pressed="true">
+      All Courses ({{ total_courses }})
+    </button>
+    <button type="button" class="filter-pill-btn" data-staffing-filter="MISSING" aria-pressed="false">
+      Missing Teachers Only ({{ courses_with_missing }})
+    </button>
+  </div>
+  <span id="staffing-filter-summary" style="font-size:0.86rem;color:var(--text-muted);">
+    {% if total_missing_subjects > 0 %}
+    <strong style="color:var(--warning);">{{ total_missing_subjects }} subject(s)</strong> missing a qualified teacher across {{ courses_with_missing }} course(s)
+    {% else %}
+    <strong style="color:var(--success);">All courses fully staffed</strong>
+    {% endif %}
+  </span>
+</div>
+
+<div id="staffing-empty-filtered" class="card empty-state" hidden>
+  <h2 style="margin-top:0;">No missing teachers!</h2>
+  <p>Every non-Stage subject across all courses currently has at least one qualified instructor assigned.</p>
+</div>
+
+<div class="project-groups-stack" id="staffing-groups">
+  {% for group in project_groups %}
+  <section class="project-group" data-staffing-group="1" style="--group-accent:{{ group.color_code }};">
+    <header class="project-group-header">
+      <div class="project-group-title-wrap">
+        <span class="project-color-dot" aria-hidden="true"></span>
+        <h2 class="project-group-title">{{ group.title }}</h2>
+      </div>
+      <div class="project-group-meta">
+        {% if group.missing_count > 0 %}
+        <span class="badge badge-warning">&#9888; {{ group.missing_count }} missing</span>
+        {% else %}
+        <span class="badge badge-success">Fully staffed</span>
+        {% endif %}
+      </div>
+    </header>
+
+    <div style="display:flex;flex-direction:column;gap:1.1rem;">
+      {% for c in group.courses %}
+      <article id="course-{{ c.id }}"
+               class="card staffing-course-card"
+               data-staffing-course="1"
+               data-has-missing="{% if c.missing_count > 0 %}1{% else %}0{% endif %}"
+               style="padding:0;overflow:hidden;border-inline-start:5px solid {{ c.color_code }};">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.85rem 1rem;background:color-mix(in srgb, {{ c.color_code }} 7%, white);border-bottom:1px solid var(--border);">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
+            <h3 style="margin:0;font-size:1.05rem;">
+              <a href="/courses/{{ c.id }}">{{ c.name }}</a>
+            </h3>
+            <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">{{ c.session_label }}</span>
+            <span class="badge badge-neutral">{{ c.track_tag }}</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem;">
+            {% if c.missing_count > 0 %}
+            <span class="badge badge-warning">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · {{ c.missing_count }} missing</span>
+            {% else %}
+            <span class="badge badge-success">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · 0 missing</span>
+            {% endif %}
+            <a href="/courses/{{ c.id }}" class="btn btn-secondary btn-sm">Calendar</a>
+          </div>
+        </div>
+
+        {% if c.subjects.is_empty() %}
+        <div style="padding:0.9rem 1rem;color:var(--text-muted);font-size:0.88rem;">
+          No subjects linked to this course yet.
+        </div>
+        {% else %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Category</th>
+                <th style="text-align:end;">Required</th>
+                <th style="text-align:end;">Scheduled</th>
+                <th>Qualified Teacher(s)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in c.subjects %}
+              <tr class="{% if s.missing_teacher %}staffing-row-missing{% endif %}">
+                <td><strong>{{ s.subject_name }}</strong></td>
+                <td><span class="badge badge-neutral">{{ s.category }}</span></td>
+                <td style="text-align:end;white-space:nowrap;">{{ s.required_hours }}h</td>
+                <td style="text-align:end;white-space:nowrap;">{{ s.scheduled_hours }}h</td>
+                <td>
+                  {% if s.teachers.is_empty() %}
+                    {% if s.is_stage %}
+                    <span class="badge badge-neutral">Auto Stage Tutor</span>
+                    {% else %}
+                    <span style="color:var(--warning);font-weight:600;font-size:0.85rem;">None assigned</span>
+                    {% endif %}
+                  {% else %}
+                  <div class="teacher-pill-list">
+                    {% for t in s.teachers %}
+                    <span class="teacher-pill" style="--teacher-color:{{ t.color_code }};">
+                      <span class="teacher-dot" aria-hidden="true"></span>
+                      <span>{{ t.full_name }}</span>
+                      <span class="teacher-role">({{ t.role_function }})</span>
+                    </span>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                </td>
+                <td style="white-space:nowrap;">
+                  {% if s.missing_teacher %}
+                  <span class="badge badge-warning">&#9888; Missing teacher</span>
+                  <a href="/employees" class="btn btn-secondary btn-sm" style="margin-inline-start:0.35rem;">Assign &rarr;</a>
+                  {% else if s.is_stage && s.teachers.is_empty() %}
+                  <span class="badge badge-neutral">Stage</span>
+                  {% else %}
+                  <span class="badge badge-success">Staffed</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  {% if !standalone_courses.is_empty() %}
+  <section class="project-group" data-staffing-group="1" style="--group-accent:#4f46e5;">
+    <header class="project-group-header">
+      <div class="project-group-title-wrap">
+        <span class="project-color-dot" aria-hidden="true"></span>
+        <h2 class="project-group-title">Other / Standalone Courses</h2>
+      </div>
+    </header>
+    <div style="display:flex;flex-direction:column;gap:1.1rem;">
+      {% for c in standalone_courses %}
+      <article id="course-{{ c.id }}"
+               class="card staffing-course-card"
+               data-staffing-course="1"
+               data-has-missing="{% if c.missing_count > 0 %}1{% else %}0{% endif %}"
+               style="padding:0;overflow:hidden;border-inline-start:5px solid {{ c.color_code }};">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.85rem 1rem;background:color-mix(in srgb, {{ c.color_code }} 7%, white);border-bottom:1px solid var(--border);">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
+            <h3 style="margin:0;font-size:1.05rem;">
+              <a href="/courses/{{ c.id }}">{{ c.name }}</a>
+            </h3>
+            <span class="badge {% if c.session_label == "Morning" %}badge-primary{% else %}badge-warning{% endif %}">{{ c.session_label }}</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem;">
+            {% if c.missing_count > 0 %}
+            <span class="badge badge-warning">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · {{ c.missing_count }} missing</span>
+            {% else %}
+            <span class="badge badge-success">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · 0 missing</span>
+            {% endif %}
+            <a href="/courses/{{ c.id }}" class="btn btn-secondary btn-sm">Calendar</a>
+          </div>
+        </div>
+        {% if c.subjects.is_empty() %}
+        <div style="padding:0.9rem 1rem;color:var(--text-muted);font-size:0.88rem;">
+          No subjects linked to this course yet.
+        </div>
+        {% else %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Category</th>
+                <th style="text-align:end;">Required</th>
+                <th style="text-align:end;">Scheduled</th>
+                <th>Qualified Teacher(s)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in c.subjects %}
+              <tr class="{% if s.missing_teacher %}staffing-row-missing{% endif %}">
+                <td><strong>{{ s.subject_name }}</strong></td>
+                <td><span class="badge badge-neutral">{{ s.category }}</span></td>
+                <td style="text-align:end;white-space:nowrap;">{{ s.required_hours }}h</td>
+                <td style="text-align:end;white-space:nowrap;">{{ s.scheduled_hours }}h</td>
+                <td>
+                  {% if s.teachers.is_empty() %}
+                    {% if s.is_stage %}
+                    <span class="badge badge-neutral">Auto Stage Tutor</span>
+                    {% else %}
+                    <span style="color:var(--warning);font-weight:600;font-size:0.85rem;">None assigned</span>
+                    {% endif %}
+                  {% else %}
+                  <div class="teacher-pill-list">
+                    {% for t in s.teachers %}
+                    <span class="teacher-pill" style="--teacher-color:{{ t.color_code }};">
+                      <span class="teacher-dot" aria-hidden="true"></span>
+                      <span>{{ t.full_name }}</span>
+                      <span class="teacher-role">({{ t.role_function }})</span>
+                    </span>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                </td>
+                <td style="white-space:nowrap;">
+                  {% if s.missing_teacher %}
+                  <span class="badge badge-warning">&#9888; Missing teacher</span>
+                  <a href="/employees" class="btn btn-secondary btn-sm" style="margin-inline-start:0.35rem;">Assign &rarr;</a>
+                  {% else if s.is_stage && s.teachers.is_empty() %}
+                  <span class="badge badge-neutral">Stage</span>
+                  {% else %}
+                  <span class="badge badge-success">Staffed</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const staffingFilterBtns = document.querySelectorAll('[data-staffing-filter]');
+  const emptyFiltered = document.getElementById('staffing-empty-filtered');
+
+  function applyStaffingFilter(mode) {
+    let visibleCourses = 0;
+
+    for (const btn of staffingFilterBtns) {
+      btn.setAttribute('aria-pressed', btn.dataset.staffingFilter === mode ? 'true' : 'false');
+    }
+
+    for (const group of document.querySelectorAll('[data-staffing-group="1"]')) {
+      let groupVisible = 0;
+      for (const card of group.querySelectorAll('[data-staffing-course="1"]')) {
+        const hasMissing = card.dataset.hasMissing === '1';
+        const show = mode === 'ALL' || hasMissing;
+        card.hidden = !show;
+        if (show) {
+          groupVisible++;
+          visibleCourses++;
+        }
+      }
+      group.hidden = groupVisible === 0;
+    }
+
+    if (emptyFiltered) {
+      emptyFiltered.hidden = !(mode === 'MISSING' && visibleCourses === 0);
+    }
+  }
+
+  for (const btn of staffingFilterBtns) {
+    btn.addEventListener('click', () => applyStaffingFilter(btn.dataset.staffingFilter));
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+# Rust build artifacts
+/target/
+
+# Local PostgreSQL data & SQL backups (keep db/init.sql tracked)
+/persist/
+*.sql.gz
+*.dump
+
+# Local environment secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# OS & editor temp files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Local chat progress reports
+*_REPORT.md

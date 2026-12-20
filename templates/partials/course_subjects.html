@@ -1,0 +1,79 @@
+<div id="course-subjects-inner" class="card" style="margin-block-start:0.5rem;">
+  <div id="course-subject-alert" class="alert" role="alert" aria-live="polite"></div>
+
+  <form id="link-course-subject-form" class="form-grid" style="margin-block-end:1rem;" action="/api/courses/{{ course_id }}/subjects" method="POST">
+    <div class="form-row">
+      <div class="field">
+        <label for="cs-select">Add Subject / Module to Course</label>
+        <select id="cs-select" name="subject_id" required>
+          <option value="">— Select a subject —</option>
+          {% for s in available_subjects %}
+          <option value="{{ s.id }}" data-default-hours="{{ s.default_hours }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="cs-hours">Required Hours <span aria-hidden="true">*</span></label>
+        <input id="cs-hours" name="required_hours" type="number" step="0.5" min="0.5" placeholder="e.g. 70" required>
+      </div>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary btn-sm">Link Subject</button>
+    </div>
+  </form>
+
+  <div tabindex="0" role="region" aria-labelledby="course-subjects-table-caption" class="table-wrap table-wrapper">
+    <table>
+      <caption id="course-subjects-table-caption">Course Subjects ({{ linked_subjects.len() }})</caption>
+      <thead>
+        <tr>
+          <th>Subject</th>
+          <th>Category</th>
+          <th>Required</th>
+          <th>Scheduled</th>
+          <th>Remaining</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if linked_subjects.is_empty() %}
+        <tr><td colspan="6" class="empty-state">No subjects linked to this course yet.</td></tr>
+        {% else %}
+        {% for s in linked_subjects %}
+        <tr>
+          <th>{{ s.subject_name }}</th>
+          <td>
+            <span class="badge {% if s.category == "CLASSROOM" %}badge-primary{% else if s.category == "STAGE" %}badge-success{% else if s.category == "ORIENTAMENTO" %}badge-warning{% else %}badge-neutral{% endif %}">
+              {{ s.category }}
+            </span>
+          </td>
+          <td>
+            <form class="update-cs-hours-form"
+                  data-url="/api/courses/{{ course_id }}/subjects/{{ s.subject_id }}"
+                  style="display:inline-flex;align-items:center;gap:0.35rem;">
+              <input type="number"
+                     name="required_hours"
+                     step="0.5"
+                     min="0.5"
+                     value="{{ s.required_hours }}"
+                     aria-label="Required hours for {{ s.subject_name }}"
+                     style="inline-size:5.2rem;padding:0.25rem 0.4rem;border:1px solid var(--border-strong);border-radius:0.35rem;font:inherit;font-size:0.85rem;">
+              <button type="submit" class="btn btn-secondary btn-sm">Save</button>
+            </form>
+          </td>
+          <td><strong style="color:var(--primary);">{{ s.scheduled_hours }}h</strong></td>
+          <td><strong>{{ s.remaining_hours }}h</strong></td>
+          <td>
+            <button type="button"
+                    class="btn btn-danger btn-sm unlink-subject-btn"
+                    data-url="/api/courses/{{ course_id }}/subjects/{{ s.subject_id }}">
+              Unlink
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>

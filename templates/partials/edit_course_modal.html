@@ -1,0 +1,114 @@
+<dialog id="edit-course-dialog" closedby="any" aria-labelledby="edit-course-title">
+  <div class="dialog-header">
+    <h1 id="edit-course-title">Edit Course</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="Close dialog">Close</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-course-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p style="margin:0 0 0.9rem;font-size:0.84rem;color:var(--text-muted);">
+      Updating course defaults will keep all already-scheduled lessons intact.
+    </p>
+    <form id="edit-course-form" class="form-grid" method="POST" novalidate>
+      <input type="hidden" id="ec-id" name="id">
+
+      <div class="field">
+        <label for="ec-name">Course Name <span aria-hidden="true">*</span></label>
+        <input id="ec-name" name="name" type="text" required autofocus>
+      </div>
+
+      <div class="field">
+        <label for="ec-desc">Description</label>
+        <textarea id="ec-desc" name="description" rows="2"></textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ec-total">Total Hours <span aria-hidden="true">*</span></label>
+          <input id="ec-total" name="total_hours" type="number" step="0.5" required>
+        </div>
+        <div class="field">
+          <label for="ec-classroom-hours">Classroom Hours</label>
+          <input id="ec-classroom-hours" name="classroom_hours" type="number" step="0.5" min="0">
+        </div>
+        <div class="field">
+          <label for="ec-stage-hours">Stage Hours</label>
+          <input id="ec-stage-hours" name="stage_hours" type="number" step="0.5" min="0" value="0">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ec-daily">Daily Hours <span aria-hidden="true">*</span></label>
+          <input id="ec-daily" name="daily_hours" type="number" step="0.5" required>
+        </div>
+        <div class="field">
+          <label for="ec-start">Start Date <span aria-hidden="true">*</span></label>
+          <input id="ec-start" name="start_date" type="date" required>
+        </div>
+        <div class="field">
+          <label for="ec-time">Daily Start Time <span aria-hidden="true">*</span></label>
+          <input id="ec-time" name="daily_start_time" type="time" required>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Session Type <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item">
+            <input type="radio" name="session_type" value="MORNING">
+            <span>Morning</span>
+          </label>
+          <label class="choice-item">
+            <input type="radio" name="session_type" value="AFTERNOON">
+            <span>Afternoon</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="ec-room">Default Classroom</label>
+        <select id="ec-room" name="classroom_id">
+          <option value="">— Unassigned —</option>
+          {% for room in classrooms %}
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} seats){% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ec-parent">Parent Course (optional)</label>
+          <select id="ec-parent" name="parent_course_id">
+            <option value="">— Main / Standalone Course —</option>
+            {% for pc in parent_course_options %}
+            <option value="{{ pc.id }}">{{ pc.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="ec-color">Accent Color</label>
+          <input id="ec-color" name="color_code" type="color" value="#2563eb" style="inline-size:100%;block-size:2.45rem;padding:0.2rem;cursor:pointer;">
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Active Weekdays <span aria-hidden="true">*</span></legend>
+        <div class="choice-group">
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="1"><span>Mon</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="2"><span>Tue</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="3"><span>Wed</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="4"><span>Thu</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="5"><span>Fri</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="6"><span>Sat</span></label>
+          <label class="choice-item"><input type="checkbox" name="active_weekdays" value="7"><span>Sun</span></label>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-course" class="btn btn-secondary">Cancel</button>
+    <button type="submit" form="edit-course-form" class="btn btn-primary">Save Changes</button>
+  </div>
+</dialog>
