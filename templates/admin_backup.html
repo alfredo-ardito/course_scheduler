@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("backup.page_title") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("backup.page_title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("backup.page_subtitle") }}</p>
+  </div>
+  <a href="/" class="btn btn-secondary btn-sm">&larr; {{ tr.t("nav.courses") }}</a>
+</div>
+
+{% if !error.is_empty() %}
+<div class="alert alert-error" role="alert" style="margin-block-end:1rem;">{{ error }}</div>
+{% endif %}
+{% if !success.is_empty() %}
+<div class="alert alert-success" role="status" style="margin-block-end:1rem;">{{ success }}</div>
+{% endif %}
+
+<div class="grid-2" style="align-items:start;">
+  <section class="card">
+    <h2 style="margin:0 0 0.5rem;font-size:1.15rem;">{{ tr.t("backup.download_title") }}</h2>
+    <p style="margin:0 0 1rem;font-size:0.9rem;color:var(--text-muted);">
+      {{ tr.t("backup.download_desc") }}
+    </p>
+    <form method="POST" action="/admin/backup" style="margin:0;">
+      <button type="submit" id="admin-download-backup-btn" class="btn btn-primary">
+        &#8681; {{ tr.t("backup.download_btn") }}
+      </button>
+    </form>
+  </section>
+
+  <section class="card" style="border-inline-start:4px solid var(--danger);">
+    <h2 style="margin:0 0 0.5rem;font-size:1.15rem;color:var(--danger);">{{ tr.t("backup.restore_title") }}</h2>
+    <div class="alert alert-warning" role="note" style="margin:0 0 1rem;font-size:0.85rem;">
+      {{ tr.t("backup.restore_warn") }}
+    </div>
+
+    <form method="POST" action="/admin/restore" enctype="multipart/form-data" class="form-grid">
+      <div class="field">
+        <label for="restore-file">{{ tr.t("backup.restore_file_label") }} <span aria-hidden="true">*</span></label>
+        <input id="restore-file" name="backup_file" type="file" accept=".sql,.gz,.sql.gz" required>
+      </div>
+
+      <div class="field">
+        <label for="restore-confirm">{{ tr.t("backup.restore_confirm_label") }} <span aria-hidden="true">*</span></label>
+        <input id="restore-confirm" name="confirm" type="text" placeholder="RESTORE" autocomplete="off" spellcheck="false" required>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" id="admin-restore-submit-btn" class="btn btn-danger">
+          {{ tr.t("backup.restore_btn") }}
+        </button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

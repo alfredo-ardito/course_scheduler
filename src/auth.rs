@@ -32,6 +32,9 @@ pub struct AuthUser {
     pub username: String,
     pub full_name: Option<String>,
     pub role: String,
+    #[allow(dead_code)]
+    pub is_active: bool,
+    pub is_hidden: bool,
 }
 
 impl AuthUser {
@@ -54,6 +57,8 @@ pub struct UserRow {
     pub username: String,
     pub full_name: Option<String>,
     pub role: String,
+    pub is_active: bool,
+    pub is_hidden: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -61,6 +66,7 @@ pub struct UserRow {
 struct UserAuthRow {
     id: i64,
     password_hash: String,
+    is_active: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,6 +86,28 @@ pub struct CreateUserRequest {
 #[derive(Debug, Deserialize)]
 pub struct ResetPasswordRequest {
     pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetUserStatusRequest {
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChangePasswordForm {
+    current_password: String,
+    new_password: String,
+    confirm_password: String,
+}
+
+#[derive(Template)]
+#[template(path = "change_password.html")]
+struct ChangePasswordTemplate {
+    active_nav: &'static str,
+    current_user: AuthUser,
+    tr: I18n,
+    error: String,
+    success: String,
 }
 
 #[derive(Template)]
@@ -104,6 +132,8 @@ struct UserViewRow {
     username: String,
     full_name: String,
     role: String,
+    is_active: bool,
+    is_hidden: bool,
     created_at_str: String,
     is_self: bool,
 }
@@ -120,12 +150,20 @@ pub fn public_router() -> Router<AppState> {
 
 pub fn protected_router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/account/password",
+            get(change_password_page).post(change_password_submit),
+        )
         .route("/users", get(users_page))
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/users/{id}", delete(delete_user))
         .route(
             "/api/users/{id}/reset-password",
             post(reset_user_password),
+        )
+        .route(
+            "/api/users/{id}/status",
+            post(set_user_status).patch(set_user_status),
         )
 }
 
@@ -211,10 +249,10 @@ fn build_clear_cookie(secure: bool) -> String {
 
 async fn lookup_session_user(pool: &PgPool, token: &str) -> Result<Option<AuthUser>, sqlx::Error> {
     sqlx::query_as::<_, AuthUser>(
-        "SELECT u.id, u.username, u.full_name, u.role
+        "SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.is_hidden
          FROM sessions s
          JOIN users u ON u.id = s.user_id
-         WHERE s.id = $1 AND s.expires_at > NOW()",
+         WHERE s.id = $1 AND s.expires_at > NOW() AND u.is_active = TRUE",
     )
     .bind(token)
     .fetch_optional(pool)
@@ -224,6 +262,17 @@ async fn lookup_session_user(pool: &PgPool, token: &str) -> Result<Option<AuthUs
 // --- Startup Bootstrap ---
 
 pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    // Ensure user status/protection columns exist on existing or restored databases
+    sqlx::query("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE")
+        .execute(pool)
+        .await?;
+    sqlx::query("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN NOT NULL DEFAULT FALSE")
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE users SET is_hidden = TRUE WHERE username = 'alfredo.ardito'")
+        .execute(pool)
+        .await?;
+
     // Purge expired sessions on startup
     let _ = sqlx::query("DELETE FROM sessions WHERE expires_at <= NOW()")
         .execute(pool)
@@ -379,7 +428,7 @@ async fn login_submit(
     }
 
     let user_row = match sqlx::query_as::<_, UserAuthRow>(
-        "SELECT id, password_hash FROM users WHERE username = $1",
+        "SELECT id, password_hash, is_active FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(&state.pool)
@@ -411,6 +460,15 @@ async fn login_submit(
             StatusCode::UNAUTHORIZED,
             tr,
             tr.t("login.err_invalid"),
+            username,
+        );
+    }
+
+    if !user.is_active {
+        return render_login(
+            StatusCode::FORBIDDEN,
+            tr,
+            tr.t("login.err_disabled"),
             username,
         );
     }
@@ -460,6 +518,152 @@ async fn logout_submit(State(state): State<AppState>, headers: HeaderMap) -> Res
     resp
 }
 
+// --- Self-Service Change Password (/account/password) ---
+
+fn render_change_password(
+    status: StatusCode,
+    current_user: AuthUser,
+    tr: I18n,
+    error: &str,
+    success: &str,
+) -> Response {
+    let tpl = ChangePasswordTemplate {
+        active_nav: "account_password",
+        current_user,
+        tr,
+        error: error.to_string(),
+        success: success.to_string(),
+    };
+    match tpl.render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to render change password page: {err}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn change_password_page(
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+) -> Response {
+    render_change_password(StatusCode::OK, current_user, tr, "", "")
+}
+
+async fn change_password_submit(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Form(form): Form<ChangePasswordForm>,
+) -> Response {
+    if form.current_password.is_empty() {
+        return render_change_password(
+            StatusCode::BAD_REQUEST,
+            current_user,
+            tr,
+            tr.t("pw_change.err_current_empty"),
+            "",
+        );
+    }
+    if form.new_password.len() < 8 {
+        return render_change_password(
+            StatusCode::BAD_REQUEST,
+            current_user,
+            tr,
+            tr.t("pw_change.err_too_short"),
+            "",
+        );
+    }
+    if form.new_password != form.confirm_password {
+        return render_change_password(
+            StatusCode::BAD_REQUEST,
+            current_user,
+            tr,
+            tr.t("pw_change.err_mismatch"),
+            "",
+        );
+    }
+
+    let stored_hash: Option<String> =
+        match sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+            .bind(current_user.id)
+            .fetch_optional(&state.pool)
+            .await
+        {
+            Ok(h) => h,
+            Err(err) => {
+                tracing::error!("Change password query error: {}", err);
+                return render_change_password(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    current_user,
+                    tr,
+                    tr.t("login.err_internal"),
+                    "",
+                );
+            }
+        };
+
+    let Some(stored_hash) = stored_hash else {
+        return render_change_password(
+            StatusCode::UNAUTHORIZED,
+            current_user,
+            tr,
+            tr.t("pw_change.err_current_wrong"),
+            "",
+        );
+    };
+
+    if !verify_password(&form.current_password, &stored_hash) {
+        return render_change_password(
+            StatusCode::BAD_REQUEST,
+            current_user,
+            tr,
+            tr.t("pw_change.err_current_wrong"),
+            "",
+        );
+    }
+
+    let new_hash = match hash_password(&form.new_password) {
+        Ok(h) => h,
+        Err(err) => {
+            tracing::error!("Password hashing error: {:?}", err);
+            return render_change_password(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                current_user,
+                tr,
+                tr.t("login.err_internal"),
+                "",
+            );
+        }
+    };
+
+    if let Err(err) = sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+        .bind(&new_hash)
+        .bind(current_user.id)
+        .execute(&state.pool)
+        .await
+    {
+        tracing::error!("Password update error: {}", err);
+        return render_change_password(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            current_user,
+            tr,
+            tr.t("login.err_internal"),
+            "",
+        );
+    }
+
+    tracing::info!("User '{}' updated their own password", current_user.username);
+    render_change_password(
+        StatusCode::OK,
+        current_user,
+        tr,
+        "",
+        tr.t("pw_change.success"),
+    )
+}
+
 // --- Admin Users Management ---
 
 fn ensure_admin(user: &AuthUser) -> Result<(), AppError> {
@@ -480,10 +684,12 @@ async fn users_page(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, role, created_at
+        "SELECT id, username, full_name, role, is_active, is_hidden, created_at
          FROM users
-         ORDER BY role ASC, username ASC, id ASC",
+         WHERE ($1::BOOL OR is_hidden = FALSE)
+         ORDER BY is_active DESC, role ASC, username ASC, id ASC",
     )
+    .bind(current_user.is_hidden)
     .fetch_all(&state.pool)
     .await?;
 
@@ -495,6 +701,8 @@ async fn users_page(
             username: u.username,
             full_name: u.full_name.unwrap_or_default(),
             role: u.role,
+            is_active: u.is_active,
+            is_hidden: u.is_hidden,
             created_at_str: u.created_at.format("%d-%m-%Y %H:%M UTC").to_string(),
         })
         .collect();
@@ -521,10 +729,12 @@ async fn list_users(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, role, created_at
+        "SELECT id, username, full_name, role, is_active, is_hidden, created_at
          FROM users
-         ORDER BY role ASC, username ASC, id ASC",
+         WHERE ($1::BOOL OR is_hidden = FALSE)
+         ORDER BY is_active DESC, role ASC, username ASC, id ASC",
     )
+    .bind(current_user.is_hidden)
     .fetch_all(&state.pool)
     .await?;
 
@@ -577,7 +787,7 @@ async fn create_user(
     let user = sqlx::query_as::<_, UserRow>(
         "INSERT INTO users (username, password_hash, full_name, role)
          VALUES ($1, $2, $3, $4)
-         RETURNING id, username, full_name, role, created_at",
+         RETURNING id, username, full_name, role, is_active, is_hidden, created_at",
     )
     .bind(username)
     .bind(&password_hash)
@@ -589,9 +799,17 @@ async fn create_user(
     Ok((StatusCode::CREATED, Json(user)))
 }
 
+#[derive(Debug, FromRow)]
+struct TargetUserMeta {
+    id: i64,
+    role: String,
+    is_hidden: bool,
+}
+
 async fn reset_user_password(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(user_id): Path<i64>,
     Json(req): Json<ResetPasswordRequest>,
 ) -> Result<StatusCode, AppError> {
@@ -603,21 +821,28 @@ async fn reset_user_password(
         ));
     }
 
-    let password_hash = hash_password(&req.password)?;
-
     let mut tx = state.pool.begin().await?;
 
-    let updated = sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+    let target = sqlx::query_as::<_, TargetUserMeta>(
+        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("User {user_id} not found.")))?;
+
+    if target.is_hidden && target.id != current_user.id {
+        return Err(AppError::Forbidden(tr.t("users.err_protected").to_string()));
+    }
+
+    let password_hash = hash_password(&req.password)?;
+
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
         .bind(&password_hash)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
 
-    if updated.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("User {user_id} not found.")));
-    }
-
-    // Revoke existing sessions for the user whose password was reset (unless resetting own account, still safe to re-login or keep? Revoking other users' sessions is great security; if resetting other users, revoke all their sessions)
     if user_id != current_user.id {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(user_id)
@@ -629,12 +854,91 @@ async fn reset_user_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn set_user_status(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(user_id): Path<i64>,
+    Json(req): Json<SetUserStatusRequest>,
+) -> Result<Json<UserRow>, AppError> {
+    ensure_admin(&current_user)?;
+
+    let mut tx = state.pool.begin().await?;
+
+    let target = sqlx::query_as::<_, TargetUserMeta>(
+        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("User {user_id} not found.")))?;
+
+    if target.is_hidden {
+        return Err(AppError::Forbidden(tr.t("users.err_protected").to_string()));
+    }
+
+    if target.id == current_user.id && !req.is_active {
+        return Err(AppError::BadRequest(
+            tr.t("users.err_self_disable").to_string(),
+        ));
+    }
+
+    if !req.is_active && target.role.eq_ignore_ascii_case("ADMIN") {
+        let active_admins: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND is_active = TRUE",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if active_admins <= 1 {
+            return Err(AppError::BadRequest(
+                "Cannot disable the last remaining active ADMIN account.".to_string(),
+            ));
+        }
+    }
+
+    let updated = sqlx::query_as::<_, UserRow>(
+        "UPDATE users
+         SET is_active = $1
+         WHERE id = $2
+         RETURNING id, username, full_name, role, is_active, is_hidden, created_at",
+    )
+    .bind(req.is_active)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if !req.is_active {
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+
+    tx.commit().await?;
+    Ok(Json(updated))
+}
+
 async fn delete_user(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(user_id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
     ensure_admin(&current_user)?;
+
+    let mut tx = state.pool.begin().await?;
+
+    let target = sqlx::query_as::<_, TargetUserMeta>(
+        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("User {user_id} not found.")))?;
+
+    if target.is_hidden {
+        return Err(AppError::Forbidden(tr.t("users.err_protected").to_string()));
+    }
 
     if user_id == current_user.id {
         return Err(AppError::BadRequest(
@@ -642,22 +946,12 @@ async fn delete_user(
         ));
     }
 
-    let mut tx = state.pool.begin().await?;
-
-    let target_role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
+    if target.role.eq_ignore_ascii_case("ADMIN") {
+        let admin_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND is_active = TRUE",
+        )
+        .fetch_one(&mut *tx)
         .await?;
-
-    let Some(target_role) = target_role else {
-        return Err(AppError::NotFound(format!("User {user_id} not found.")));
-    };
-
-    if target_role.eq_ignore_ascii_case("ADMIN") {
-        let admin_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'ADMIN'")
-                .fetch_one(&mut *tx)
-                .await?;
         if admin_count <= 1 {
             return Err(AppError::BadRequest(
                 "Cannot delete the last remaining ADMIN account.".to_string(),

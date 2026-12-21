@@ -7,6 +7,7 @@ mod routes;
 use std::{
     env,
     path::{Component, PathBuf},
+    str::FromStr,
 };
 
 use axum::{
@@ -17,7 +18,10 @@ use axum::{
     routing::get,
     Router,
 };
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{
+    postgres::{PgConnectOptions, PgPoolOptions},
+    PgPool,
+};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::errors::AppError;
@@ -53,9 +57,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database_url =
         env::var("DATABASE_URL").expect("DATABASE_URL must be set in .env or environment");
 
+    let connect_options = PgConnectOptions::from_str(&database_url)?
+        .statement_cache_capacity(0);
+
     let pool = PgPoolOptions::new()
         .max_connections(10)
-        .connect(&database_url)
+        .test_before_acquire(true)
+        .connect_with(connect_options)
         .await?;
 
     auth::bootstrap_admin_if_empty(&pool).await?;

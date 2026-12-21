@@ -39,7 +39,7 @@
         <li><a href="#delete-range">7. Elimina Intervallo</a></li>
         <li><a href="#change-times">8. Cambia Fascia Oraria</a></li>
         <li><a href="#print">9. Calendario Generale e Poster</a></li>
-        <li><a href="#staffing">10. Copertura Docenti e Riepilogo Ore</a></li>
+        <li><a href="#staffing">10. Copertura Docenti, Ore e Report</a></li>
         <li><a href="#admin">11. Festività, Aule, Allievi e Backup</a></li>
         <li><a href="#credits">12. Crediti e Copyright</a></li>
       </ul>
@@ -56,7 +56,7 @@
       <ul>
         <li><strong>Cambio lingua (IT | EN):</strong> usa il selettore <code>IT | EN</code> in alto a destra nella barra di navigazione. La preferenza resta salvata per il tuo browser; la lingua predefinita dell'ente è configurabile in <a href="/school">Ente</a>.</li>
         <li><strong>Formato date:</strong> tutte le date visibili in schermo, anteprime, stampe e file CSV seguono il formato italiano <strong><code>gg-mm-aaaa</code></strong> (es. <code>11-01-2027</code>). I selettori di calendario nativi inviano le date al server automaticamente senza alcuna conversione manuale.</li>
-        <li><strong>Ruoli utente:</strong> gli utenti <strong>STAFF</strong> gestiscono corsi, calendari, personale, aule, allievi e festività. Gli utenti <strong>ADMIN</strong> hanno inoltre accesso alla sezione <a href="/users">Utenti</a> per creare account e reimpostare password (tutti i campi password su accesso e utenti includono il pulsante occhio <em>Mostra / Nascondi password</em>).</li>
+        <li><strong>Ruoli utente e cambio password:</strong> gli utenti <strong>STAFF</strong> gestiscono corsi, calendari, personale, aule, allievi e festività. Ogni utente autenticato può aggiornare autonomamente la propria password da <strong>Impostazioni &#9662; &rarr; <a href="/account/password">Cambia password</a></strong> (verificando la password attuale). Gli utenti <strong>ADMIN</strong> hanno inoltre accesso a <a href="/users">Utenti</a> (dove possono creare account, reimpostare password e <strong>abilitare/disabilitare</strong> gli utenti senza eliminarli — disabilitando un account le sue sessioni attive terminano immediatamente e l'accesso viene bloccato) e a <a href="/admin/backup-restore">Backup e ripristino</a> (tutti i campi password includono il pulsante occhio <em>Mostra / Nascondi password</em>).</li>
       </ul>
     </section>
 
@@ -128,7 +128,7 @@
         <li>Weekend, giorni non attivi e festività (singole o a intervallo) vengono saltati automaticamente.</li>
         <li>Premi <strong>Anteprima</strong> per verificare il nuovo intervallo, lo spazio libero creato e gli eventuali conflitti, poi conferma con <strong>Applica Spostamento</strong>.</li>
       </ul>
-      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);">Sposta Data di Inizio Corso</h3>
+      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Sposta Data di Inizio Corso</h3>
       <ul>
         <li><strong>Dove trovarlo:</strong> clicca <strong>Strumenti calendario &#9662; &rarr; Sposta Inizio Corso</strong> nella barra strumenti del corso.</li>
         <li><strong>Cosa fa:</strong> aggiorna in un solo passaggio sia la <em>Data Inizio</em> del corso sia tutte le lezioni pianificate (in avanti o indietro), mantenendo invariati ordine delle lezioni, materie, fasce orarie e docenti/tutor assegnati e saltando automaticamente weekend, giorni non attivi e festività.</li>
@@ -160,7 +160,7 @@
         <li>Avvia da <strong>Strumenti calendario &#9662; &rarr; Cambia Orari</strong> nella barra del corso oppure da <strong>Cambia orari da qui</strong> nel menu rapido <code>&#8943;</code> di un giorno.</li>
         <li>Premi <strong>Anteprima</strong> per controllare il numero di lezioni coinvolte, la <strong>variazione ore totali</strong> (es. da <code>20.00h</code> a <code>25.00h</code> se cambia la durata giornaliera) e gli eventuali conflitti con altri corsi o aule.</li>
         <li>Alla conferma le ore pianificate del corso e il <a href="/employees/hours">Riepilogo Ore Personale</a> si aggiornano immediatamente.</li>
-        <li><strong>Sostituisci Docente / Tutor:</strong> dalla barra del corso apri <strong>Strumenti calendario &#9662; &rarr; Sostituisci Docente</strong> per riassegnare in blocco le lezioni di un docente o tutor a un altro dipendente, filtrando opzionalmente per intervallo date, materia e ruolo. Puoi anche avviare <strong>Sostituisci Docente / Tutor</strong> direttamente dal menu contestuale di qualsiasi lezione pianificata (tasto destro sulla scheda lezione, menu rapido <code>&#8943;</code> del giorno o finestra del giorno) per precompilare automaticamente docente, materia e data di inizio (con pulsante rapido <em>Solo questo giorno</em>). Non appena selezioni il nuovo docente, l'anteprima si aggiorna automaticamente verificando ore, lezioni coinvolte ed eventuali conflitti su altri corsi e bloccando la conferma in caso di sovrapposizione.</li>
+        <li id="replace-staff" style="scroll-margin-top:5rem;"><strong>Sostituisci Docente / Tutor:</strong> dalla barra del corso apri <strong>Strumenti calendario &#9662; &rarr; Sostituisci Docente</strong> per riassegnare in blocco le lezioni di un docente o tutor a un altro dipendente, filtrando opzionalmente per intervallo date, materia e ruolo. Puoi anche avviare <strong>Sostituisci Docente / Tutor</strong> direttamente dal menu contestuale di qualsiasi lezione pianificata (tasto destro sulla scheda lezione, menu rapido <code>&#8943;</code> del giorno o finestra del giorno) per precompilare automaticamente docente, materia e data di inizio (con pulsante rapido <em>Solo questo giorno</em>). Non appena selezioni il nuovo docente, l'anteprima si aggiorna automaticamente verificando ore, lezioni coinvolte ed eventuali conflitti su altri corsi e bloccando la conferma in caso di sovrapposizione.</li>
       </ul>
     </section>
 
@@ -178,7 +178,7 @@
 
     <section id="staffing" class="card help-section">
       <h2>
-        <span>10. Copertura Docenti e Riepilogo Ore</span>
+        <span>10. Copertura Docenti, Ore e Report</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
@@ -197,8 +197,8 @@
       </h2>
       <ul>
         <li><strong>Festività (<a href="/holidays">/holidays</a>):</strong> gestisce sia festività ricorrenti ogni anno (es. 25-12 Natale, 10-08 – 21-08 chiusura estiva) sia chiusure specifiche per un anno. Supporta giorni singoli e intervalli <em>Da &rarr; A</em> (anche a cavallo d'anno, es. 20-12 – 06-01), automaticamente saltati dal calcolo fine corso, dalla distribuzione automatica e dallo spostamento blocchi.</li>
-        <li><strong>Personale, Materie, Aule, Allievi, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Utenti</em>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
-        <li><strong>Backup dei dati:</strong> il database PostgreSQL persiste i dati in <code>./persist/pgdata</code> e i backup SQL compressi generati con <code>./backup.sh</code> vengono salvati fuori da Git in <code>./persist/backups/</code>. Inoltre, gli utenti <strong>ADMIN</strong> possono scaricare in qualsiasi momento un backup compresso <code>.sql.gz</code> direttamente dall'interfaccia web tramite <strong>Impostazioni &#9662; &rarr; Backup database</strong> (protetto lato server con ruolo amministratore; per ripristinare: <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>).</li>
+        <li><strong>Personale, Materie, Aule, Allievi, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Cambia password</em> e, per gli admin, <em>Utenti</em> e <em>Backup e ripristino</em>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
+        <li><strong>Backup e ripristino database (solo ADMIN):</strong> il database PostgreSQL persiste i dati in <code>./persist/pgdata</code> e i backup SQL compressi generati con <code>./backup.sh</code> vengono salvati fuori da Git in <code>./persist/backups/</code>. Da <strong>Impostazioni &#9662; &rarr; <a href="/admin/backup-restore">Backup e ripristino</a></strong> gli utenti <strong>ADMIN</strong> possono scaricare un dump compresso <code>.sql.gz</code> (ripristinabile anche da terminale con <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) oppure caricare un file <code>.sql.gz</code> o <code>.sql</code> per ripristinare il database in transazione atomica: il sistema richiede di digitare <code>RESTORE</code>, verifica la validità dell'archivio prima di toccare i dati e salva automaticamente uno snapshot di sicurezza pre-ripristino.</li>
       </ul>
       <div class="help-tip">
         <strong>Suggerimento:</strong> per salvare questo manuale in PDF usa il pulsante <strong>Stampa / Salva PDF</strong> in alto e scegli <em>Salva come PDF</em> nella finestra di stampa del browser.
@@ -242,7 +242,7 @@
         <li><a href="#delete-range">7. Delete Range</a></li>
         <li><a href="#change-times">8. Change Time Range</a></li>
         <li><a href="#print">9. Master Calendar &amp; Wall Poster</a></li>
-        <li><a href="#staffing">10. Staffing &amp; Employee Hours</a></li>
+        <li><a href="#staffing">10. Staffing, Hours &amp; Reports</a></li>
         <li><a href="#admin">11. Holidays, Rooms, Students &amp; Backups</a></li>
         <li><a href="#credits">12. Credits &amp; Copyright</a></li>
       </ul>
@@ -259,7 +259,7 @@
       <ul>
         <li><strong>Language Toggle (IT | EN):</strong> click <code>IT | EN</code> in the top-right corner of the navbar to switch the entire interface immediately. The organization's default language can be configured under <a href="/school">School</a>.</li>
         <li><strong>Date Format:</strong> all user-visible dates across pages, previews, printouts, and CSV exports use Italian <strong><code>dd-mm-yyyy</code></strong> format (e.g. <code>11-01-2027</code>), while date pickers and API queries handle ISO dates automatically under the hood.</li>
-        <li><strong>User Roles:</strong> <strong>STAFF</strong> accounts manage courses, calendars, employees, classrooms, students, and holidays. <strong>ADMIN</strong> accounts additionally manage login accounts and password resets under <a href="/users">Users</a> (all password inputs on Login and Users include an eye icon to toggle <em>Show / Hide password</em>).</li>
+        <li><strong>User Roles &amp; Password Self-Service:</strong> <strong>STAFF</strong> accounts manage courses, calendars, employees, classrooms, students, and holidays. Every logged-in user can change their own password under <strong>Settings &#9662; &rarr; <a href="/account/password">Change Password</a></strong> (verified against their current password). <strong>ADMIN</strong> accounts additionally manage <a href="/users">Users</a> (where they can create accounts, reset passwords, and <strong>Enable / Disable</strong> accounts without deleting them—disabling immediately logs the user out and blocks sign-in) and <a href="/admin/backup-restore">Backup &amp; Restore</a> (all password inputs include an eye icon to toggle <em>Show / Hide password</em>).</li>
       </ul>
     </section>
 
@@ -331,7 +331,7 @@
         <li>Weekends, non-active weekdays, and single-day/range holidays are skipped automatically.</li>
         <li>Click <strong>Preview</strong> to verify the affected count, old &rarr; new date range, created gap, and conflicts, then click <strong>Apply Shift</strong>.</li>
       </ul>
-      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);">Shift Entire Course Start Date</h3>
+      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Shift Entire Course Start Date</h3>
       <ul>
         <li><strong>Where to find it:</strong> open <strong>Schedule Tools &#9662; &rarr; Shift Course Start</strong> in the course toolbar.</li>
         <li><strong>What it does:</strong> updates both the course's <em>Start Date</em> and every scheduled lesson at once (forward or backward), preserving lesson order, subjects, time slots, and assigned teachers/tutors while automatically skipping weekends, non-active weekdays, and holidays.</li>
@@ -363,7 +363,7 @@
         <li>Open <strong>Schedule Tools &#9662; &rarr; Change Times</strong> from the course toolbar or <strong>Change times from here</strong> in any day's <code>&#8943;</code> context menu.</li>
         <li>Click <strong>Preview</strong> to inspect affected lesson count, <strong>Total hours change</strong> (e.g. <code>20.00h &rarr; 25.00h</code> when lesson duration changes), and any teacher, room, or same-course conflicts.</li>
         <li>Applying updates the calendar chips, course progress header, and <a href="/employees/hours">Employee Hours Summary</a> immediately.</li>
-        <li><strong>Replace Teacher / Tutor:</strong> open <strong>Schedule Tools &#9662; &rarr; Replace Staff</strong> in the course toolbar to bulk-reassign lessons from one employee to another, optionally filtered by date range, subject, and role. You can also trigger <strong>Replace Teacher / Tutor</strong> directly from any scheduled lesson's context menu (right-click a lesson chip, use the day's <code>&#8943;</code> quick menu, or the day modal) to automatically pre-fill that lesson's employee, subject, and start date (with a quick <em>This day only</em> shortcut). Selecting the replacement employee automatically runs the dry-run preview—checking all courses for overlapping slots and blocking confirmation if any conflict is detected.</li>
+        <li id="replace-staff" style="scroll-margin-top:5rem;"><strong>Replace Teacher / Tutor:</strong> open <strong>Schedule Tools &#9662; &rarr; Replace Staff</strong> in the course toolbar to bulk-reassign lessons from one employee to another, optionally filtered by date range, subject, and role. You can also trigger <strong>Replace Teacher / Tutor</strong> directly from any scheduled lesson's context menu (right-click a lesson chip, use the day's <code>&#8943;</code> quick menu, or the day modal) to automatically pre-fill that lesson's employee, subject, and start date (with a quick <em>This day only</em> shortcut). Selecting the replacement employee automatically runs the dry-run preview—checking all courses for overlapping slots and blocking confirmation if any conflict is detected.</li>
       </ul>
     </section>
 
@@ -381,7 +381,7 @@
 
     <section id="staffing" class="card help-section">
       <h2>
-        <span>10. Staffing &amp; Employee Hours Summary</span>
+        <span>10. Staffing, Hours &amp; Reports</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
@@ -400,8 +400,8 @@
       </h2>
       <ul>
         <li><strong>Holidays (<a href="/holidays">/holidays</a>):</strong> supports both annual recurring holidays (e.g. 25-12 Christmas, 10-08 – 21-08 summer closure) and specific-year closures, either single days or <em>From &rarr; To</em> ranges (including year-wrap ranges like 20-12 – 06-01). All active-day calculations automatically skip configured holidays.</li>
-        <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Users</em>) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
-        <li><strong>Data Backups:</strong> PostgreSQL data persists locally in <code>./persist/pgdata</code>, and compressed SQL dumps created via <code>./backup.sh</code> are stored safely outside Git in <code>./persist/backups/</code>. In addition, <strong>ADMIN</strong> users can generate and download a compressed <code>.sql.gz</code> PostgreSQL dump right from the browser via <strong>Settings &#9662; &rarr; Backup Database</strong> (strictly restricted to administrators on the backend; restore with <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>).</li>
+        <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Change Password</em>, plus <em>Users</em> and <em>Backup &amp; Restore</em> for admins) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
+        <li><strong>Database Backup &amp; Restore (ADMIN only):</strong> PostgreSQL data persists locally in <code>./persist/pgdata</code>, and compressed SQL dumps created via <code>./backup.sh</code> are stored safely outside Git in <code>./persist/backups/</code>. Under <strong>Settings &#9662; &rarr; <a href="/admin/backup-restore">Backup &amp; Restore</a></strong>, <strong>ADMIN</strong> users can download a compressed <code>.sql.gz</code> dump (also restorable via CLI with <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) or upload a <code>.sql.gz</code> / <code>.sql</code> file to restore atomically: the server requires typing <code>RESTORE</code>, verifies archive integrity before touching the database, and automatically saves a pre-restore safety snapshot.</li>
       </ul>
       <div class="help-tip">
         <strong>Tip:</strong> click <strong>Print / Save as PDF</strong> at the top of this page and choose <em>Save as PDF</em> in your browser's print dialog for a clean, formatted offline copy.

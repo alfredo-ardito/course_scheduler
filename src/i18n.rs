@@ -518,6 +518,8 @@ impl I18n {
             "nav.holidays" => if it { "Festività" } else { "Holidays" },
             "nav.school" => if it { "Ente" } else { "School" },
             "nav.users" => if it { "Utenti" } else { "Users" },
+            "nav.change_password" => if it { "Cambia password" } else { "Change Password" },
+            "nav.backup_restore" => if it { "Backup e ripristino" } else { "Backup & Restore" },
             "nav.backup_db" => if it { "Backup database" } else { "Backup Database" },
             "nav.help" => if it { "Guida" } else { "Help" },
             "nav.logout" => if it { "Esci" } else { "Logout" },
@@ -592,6 +594,7 @@ impl I18n {
             "pw.hide" => if it { "Nascondi password" } else { "Hide password" },
             "login.err_empty" => if it { "Inserisci sia nome utente che password." } else { "Please enter both username and password." },
             "login.err_invalid" => if it { "Nome utente o password non validi." } else { "Invalid username or password." },
+            "login.err_disabled" => if it { "Questo account è stato disabilitato. Contatta un amministratore." } else { "This account has been disabled. Please contact an administrator." },
             "login.err_internal" => if it { "Errore interno durante l'accesso. Riprova." } else { "Internal error during sign-in. Please try again." },
 
             // Dashboard (/)
@@ -897,6 +900,14 @@ impl I18n {
             "users.new_pw" => if it { "Nuova Password (min 8 caratteri)" } else { "New Password (min 8 chars)" },
             "users.update_pw" => if it { "Aggiorna Password" } else { "Update Password" },
             "users.pw_updated" => if it { "Password aggiornata con successo." } else { "Password updated successfully." },
+            "users.status" => if it { "Stato" } else { "Status" },
+            "users.active" => if it { "Attivo" } else { "Active" },
+            "users.disabled" => if it { "Disabilitato" } else { "Disabled" },
+            "users.enable" => if it { "Abilita" } else { "Enable" },
+            "users.disable" => if it { "Disabilita" } else { "Disable" },
+            "users.err_self_disable" => if it { "Non puoi disabilitare il tuo account mentre sei connesso." } else { "You cannot disable your own account while signed in." },
+            "users.err_protected" => if it { "Operazione non consentita su questo account protetto." } else { "Operation not permitted on this protected account." },
+            "users.confirm_disable" => if it { "Disabilitare questo utente? Le sue sessioni attive verranno terminate immediatamente." } else { "Disable this user? Their active sessions will be ended immediately." },
 
             // Swap Lessons
             "swap.btn" => if it { "Scambia" } else { "Swap" },
@@ -1177,11 +1188,44 @@ impl I18n {
             "rep.teacher_courses_title" => if it { "Dettaglio lezioni per corso" } else { "Per-course scheduled breakdown" },
             "rep.no_teacher_lessons" => if it { "Nessuna lezione pianificata per questo dipendente." } else { "No scheduled lessons for this employee yet." },
 
-            // Admin Database Backup
-            "backup.forbidden" => if it { "Accesso negato: solo gli amministratori possono scaricare il backup del database." } else { "Forbidden: administrator role required to download database backups." },
+            // Admin Database Backup & Restore
+            "backup.forbidden" => if it { "Accesso negato: solo gli amministratori possono gestire backup e ripristino del database." } else { "Forbidden: administrator role required to manage database backups and restores." },
             "backup.not_available" => if it { "Impossibile eseguire il backup: pg_dump non è installato o non è disponibile nel sistema." } else { "Backup unavailable: pg_dump is not installed or not found in PATH." },
             "backup.missing_db_url" => if it { "Configurazione database mancante (DATABASE_URL)." } else { "Database configuration missing (DATABASE_URL)." },
             "backup.failed" => if it { "Errore durante la generazione del backup PostgreSQL. Verifica i log del server." } else { "Failed to generate PostgreSQL backup. Check server logs for details." },
+            "backup.page_title" => if it { "Backup e Ripristino Database" } else { "Database Backup & Restore" },
+            "backup.page_subtitle" => if it { "Scarica un backup compresso del database PostgreSQL o ripristina un backup esistente con controlli di sicurezza." } else { "Download a compressed PostgreSQL backup or restore an existing backup with safety guardrails." },
+            "backup.download_title" => if it { "Scarica Backup Database" } else { "Download Database Backup" },
+            "backup.download_desc" => if it { "Genera e scarica immediatamente un dump PostgreSQL completo in formato compresso .sql.gz contenente schema e tutti i dati." } else { "Generate and immediately download a full compressed .sql.gz PostgreSQL dump containing the complete schema and data." },
+            "backup.download_btn" => if it { "Scarica Backup (.sql.gz)" } else { "Download Backup (.sql.gz)" },
+            "backup.restore_title" => if it { "Ripristina Database" } else { "Restore Database" },
+            "backup.restore_warn" => if it { "Attenzione: il ripristino sostituisce integralmente i dati attuali del database con il contenuto del file caricato. Prima del ripristino viene salvato automaticamente uno snapshot di sicurezza." } else { "Warning: restoring replaces all current database data with the contents of the uploaded backup. An automatic pre-restore safety snapshot is saved right before restoring." },
+            "backup.restore_file_label" => if it { "File di backup (.sql.gz o .sql)" } else { "Backup file (.sql.gz or .sql)" },
+            "backup.restore_confirm_label" => if it { "Digita RESTORE per confermare" } else { "Type RESTORE to confirm" },
+            "backup.restore_btn" => if it { "Ripristina Database" } else { "Restore Database" },
+            "backup.restore_err_confirm" => if it { "Conferma non valida: digita esattamente RESTORE in maiuscolo per procedere." } else { "Invalid confirmation: type RESTORE in uppercase to proceed." },
+            "backup.restore_err_no_file" => if it { "Seleziona un file di backup (.sql.gz o .sql) prima di procedere." } else { "Please select a backup file (.sql.gz or .sql) before submitting." },
+            "backup.restore_err_ext" => if it { "Formato file non supportato: carica un file .sql.gz oppure .sql." } else { "Unsupported file type: please upload a .sql.gz or .sql file." },
+            "backup.restore_err_corrupt_gz" => if it { "File .sql.gz non valido o danneggiato: impossibile decomprimere. Il database non è stato modificato." } else { "Invalid or corrupted .sql.gz archive: decompression failed. The database was not modified." },
+            "backup.restore_err_empty_sql" => if it { "Il file SQL caricato è vuoto o non è testo UTF-8 valido. Il database non è stato modificato." } else { "Uploaded SQL file is empty or not valid UTF-8 text. The database was not modified." },
+            "backup.restore_err_snapshot" => if it { "Impossibile creare lo snapshot automatico pre-ripristino; operazione annullata senza modificare il database." } else { "Failed to create automatic pre-restore snapshot; restore aborted with no changes made." },
+            "backup.restore_err_psql_missing" => if it { "Impossibile ripristinare: psql non è installato o non è disponibile nel sistema." } else { "Restore unavailable: psql is not installed or not found in PATH." },
+            "backup.restore_err_failed" => if it { "Ripristino fallito e annullato automaticamente (nessun dato perso). Dettaglio:" } else { "Restore failed and was rolled back automatically (no data lost). Detail:" },
+            "backup.restore_success" => if it { "Database ripristinato con successo dal file caricato. Snapshot pre-ripristino salvato in:" } else { "Database restored successfully from the uploaded backup. Pre-restore snapshot saved to:" },
+
+            // Self-service Change My Password (/account/password)
+            "pw_change.title" => if it { "Cambia Password" } else { "Change Password" },
+            "pw_change.subtitle" => if it { "Aggiorna la password del tuo account mantenendo attiva la sessione corrente." } else { "Update your account password while keeping your current session active." },
+            "pw_change.current" => if it { "Password attuale" } else { "Current Password" },
+            "pw_change.new" => if it { "Nuova password" } else { "New Password" },
+            "pw_change.confirm" => if it { "Conferma nuova password" } else { "Confirm New Password" },
+            "pw_change.hint" => if it { "Minimo 8 caratteri." } else { "Minimum 8 characters." },
+            "pw_change.submit" => if it { "Aggiorna Password" } else { "Update Password" },
+            "pw_change.success" => if it { "Password aggiornata con successo." } else { "Your password has been updated successfully." },
+            "pw_change.err_current_empty" => if it { "Inserisci la password attuale." } else { "Please enter your current password." },
+            "pw_change.err_current_wrong" => if it { "La password attuale non è corretta." } else { "Current password is incorrect." },
+            "pw_change.err_too_short" => if it { "La nuova password deve contenere almeno 8 caratteri." } else { "New password must be at least 8 characters long." },
+            "pw_change.err_mismatch" => if it { "La nuova password e la conferma non coincidono." } else { "New password and confirmation do not match." },
 
             _ => "",
         }

@@ -21,13 +21,14 @@
         <th>{{ tr.t("users.username") }}</th>
         <th>{{ tr.t("users.full_name") }}</th>
         <th>{{ tr.t("users.role") }}</th>
+        <th>{{ tr.t("users.status") }}</th>
         <th>{{ tr.t("users.created") }}</th>
         <th style="text-align:end;">{{ tr.t("common.actions") }}</th>
       </tr>
     </thead>
     <tbody>
       {% for u in users %}
-      <tr>
+      <tr {% if !u.is_active %}style="opacity:0.68;"{% endif %}>
         <td>
           <strong>{{ u.username }}</strong>
           {% if u.is_self %}<span class="badge badge-neutral" style="margin-inline-start:0.35rem;">{{ tr.t("common.you") }}</span>{% endif %}
@@ -35,6 +36,13 @@
         <td>{% if !u.full_name.is_empty() %}{{ u.full_name }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}</td>
         <td>
           <span class="badge {% if u.role == "ADMIN" %}badge-primary{% else %}badge-neutral{% endif %}">{{ u.role }}</span>
+        </td>
+        <td style="white-space:nowrap;">
+          {% if u.is_active %}
+          <span class="badge badge-success">{{ tr.t("users.active") }}</span>
+          {% else %}
+          <span class="badge badge-danger">{{ tr.t("users.disabled") }}</span>
+          {% endif %}
         </td>
         <td style="white-space:nowrap;color:var(--text-muted);font-size:0.85rem;">{{ u.created_at_str }}</td>
         <td style="text-align:end;white-space:nowrap;">
@@ -44,7 +52,14 @@
                   data-username="{{ u.username }}">
             {{ tr.t("users.reset_pw") }}
           </button>
-          {% if !u.is_self %}
+          {% if !u.is_self && !u.is_hidden %}
+          <button type="button"
+                  class="btn {% if u.is_active %}btn-secondary{% else %}btn-primary{% endif %} btn-sm toggle-status-btn"
+                  data-id="{{ u.id }}"
+                  data-username="{{ u.username }}"
+                  data-next-active="{% if u.is_active %}false{% else %}true{% endif %}">
+            {% if u.is_active %}{{ tr.t("users.disable") }}{% else %}{{ tr.t("users.enable") }}{% endif %}
+          </button>
           <button type="button"
                   class="btn btn-danger btn-sm delete-user-btn"
                   data-id="{{ u.id }}"
@@ -159,10 +174,14 @@
     <button type="submit" form="reset-pw-form" class="btn btn-primary">{{ tr.t("users.update_pw") }}</button>
   </div>
 </dialog>
+  <div id="users-i18n" hidden
+       data-pw-updated="{{ tr.t("users.pw_updated") }}"
+       data-confirm-disable="{{ tr.t("users.confirm_disable") }}"></div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+  const USERS_I18N = { ...document.getElementById('users-i18n').dataset };
   const createDialog = document.getElementById('create-user-dialog');
   const createForm = document.getElementById('create-user-form');
   const resetDialog = document.getElementById('reset-pw-dialog');
@@ -216,11 +235,25 @@
     try {
       await apiRequest(`/api/users/${userId}/reset-password`, 'POST', { password });
       resetDialog.close();
-      showAlert('users-alert', '{{ tr.t("users.pw_updated") }}', 'success');
+      showAlert('users-alert', USERS_I18N.pwUpdated || 'Password updated.', 'success');
     } catch (err) {
       showAlert('reset-pw-alert', err.message, 'error');
     }
   });
+
+  for (const btn of document.querySelectorAll('.toggle-status-btn')) {
+    btn.addEventListener('click', async () => {
+      const nextActive = btn.dataset.nextActive === 'true';
+      if (!nextActive && !confirm(USERS_I18N.confirmDisable || 'Disable this user?')) return;
+      showAlert('users-alert', '');
+      try {
+        await apiRequest(`/api/users/${btn.dataset.id}/status`, 'POST', { is_active: nextActive });
+        location.reload();
+      } catch (err) {
+        showAlert('users-alert', err.message, 'error');
+      }
+    });
+  }
 
   for (const btn of document.querySelectorAll('.delete-user-btn')) {
     btn.addEventListener('click', async () => {

@@ -1154,6 +1154,28 @@
       margin: 0;
       font-size: 1.15rem;
     }
+    .modal-help-btn {
+      display: inline-grid;
+      place-items: center;
+      inline-size: 1.45rem;
+      block-size: 1.45rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-muted);
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-decoration: none;
+      flex-shrink: 0;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .modal-help-btn:hover,
+    .modal-help-btn:focus-visible {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+      text-decoration: none;
+    }
     .dialog-body {
       padding: 1.25rem;
       overflow: auto;
@@ -2526,7 +2548,7 @@
           <li class="nav-dropdown">
             <button type="button"
                     id="nav-settings-trigger"
-                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" %}is-active{% endif %}"
+                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" %}is-active{% endif %}"
                     popovertarget="nav-settings-menu"
                     aria-expanded="false"
                     aria-controls="nav-settings-menu">
@@ -2536,17 +2558,11 @@
             <ul id="nav-settings-menu" class="nav-dropdown-menu" popover="auto" data-nav-dropdown="1">
               <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>{{ tr.t("nav.holidays") }}</a></li>
               <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>{{ tr.t("nav.school") }}</a></li>
+              <li><a href="/account/password" {% if active_nav == "account_password" %}aria-current="page"{% endif %}>{{ tr.t("nav.change_password") }}</a></li>
               {% if current_user.is_admin() %}
-              <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
               <li class="nav-dropdown-sep-item" role="separator" aria-hidden="true"></li>
-              <li>
-                <form method="POST" action="/admin/backup" style="margin:0;">
-                  <button type="submit" id="nav-backup-db-btn" class="nav-dropdown-action">
-                    <span>{{ tr.t("nav.backup_db") }}</span>
-                    <span aria-hidden="true">&#8681;</span>
-                  </button>
-                </form>
-              </li>
+              <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
+              <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
               {% endif %}
             </ul>
           </li>
@@ -2606,16 +2622,10 @@
         <ul class="mobile-nav-list">
           <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>{{ tr.t("nav.holidays") }}</a></li>
           <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>{{ tr.t("nav.school") }}</a></li>
+          <li><a href="/account/password" {% if active_nav == "account_password" %}aria-current="page"{% endif %}>{{ tr.t("nav.change_password") }}</a></li>
           {% if current_user.is_admin() %}
           <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
-          <li>
-            <form method="POST" action="/admin/backup" style="margin:0;">
-              <button type="submit" id="mobile-backup-db-btn" class="mobile-nav-action">
-                <span>{{ tr.t("nav.backup_db") }}</span>
-                <span aria-hidden="true">&#8681;</span>
-              </button>
-            </form>
-          </li>
+          <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
           {% endif %}
         </ul>
       </div>

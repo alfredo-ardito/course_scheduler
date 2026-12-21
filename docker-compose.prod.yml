@@ -12,13 +12,20 @@ services:
     volumes:
       - ./persist/pgdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    networks:
-      - internal
+    #networks:
+    #  - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-scheduler_user} -d ${POSTGRES_DB:-course_scheduler}"]
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      thisnetwork:
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   scheduler_app:
     build:
@@ -36,36 +43,40 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       RUST_LOG: ${RUST_LOG:-course_scheduler=info}
-    ports:
-      # Bound to loopback only; reverse proxy via Nginx Proxy Manager (or attach NPM's Docker network below)
-      - "127.0.0.1:3000:3000"
-    networks:
-      - internal
+    #ports:
+    #  # Bound to loopback only; reverse proxy via Nginx Proxy Manager (or attach NPM's Docker network below)
+    #  - "127.0.0.1:3000:3000"
+    #networks:
+    #  - internal
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health || exit 1"]
       interval: 30s
       timeout: 5s
-      retries: 3
-
-networks:
-  internal:
-    driver: bridge
-  # Optional: uncomment to connect scheduler_app directly to an existing Nginx Proxy Manager network
-  # npm_network:
-  #   external: true
-
-
-
+      retries: 3  
+    ports:
+      - 172.55.0.1:3000:3000
     networks:
-      - thisnetwork
+      thisnetwork:
+        ipv4_address: 172.55.0.4
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+#networks:
+#  internal:
+#    driver: bridge
+#  # Optional: uncomment to connect scheduler_app directly to an existing Nginx Proxy Manager network
+#  # npm_network:
+#  #   external: true
+
 
 networks:
   thisnetwork:
     driver: bridge
-    name: ${NETWORK_NAME}_network
+    name: course_scheduler_network
     ipam:
       config:
-        - subnet: ${NETWORK_PREFIX}.0/16
-          gateway: ${NETWORK_PREFIX}.1
-
-
+        - subnet: 172.55.0.0/16
+          gateway: 172.55.0.1
