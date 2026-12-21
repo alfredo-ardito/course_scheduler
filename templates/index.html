@@ -72,6 +72,11 @@
                 &#9888; {{ c.missing_teachers_count }} {{ tr.t("common.missing") }}
               </a>
               {% endif %}
+              {% if c.is_over_scheduled %}
+              <a href="/courses/{{ c.id }}#course-overscheduled-alert" class="badge badge-danger badge-link" style="font-variant-numeric:tabular-nums;">
+                &#9888; {{ tr.t("oversched.badge") }} (+{{ c.over_hours_display }}h)
+              </a>
+              {% endif %}
             </div>
             <h3 class="course-card-title"><a href="/courses/{{ c.id }}">{{ c.name }}</a></h3>
             {% if !c.description.is_empty() %}
@@ -157,6 +162,11 @@
               {% if c.missing_teachers_count > 0 %}
               <a href="/staffing#course-{{ c.id }}" class="badge badge-warning badge-link">
                 &#9888; {{ c.missing_teachers_count }} {{ tr.t("common.missing") }}
+              </a>
+              {% endif %}
+              {% if c.is_over_scheduled %}
+              <a href="/courses/{{ c.id }}#course-overscheduled-alert" class="badge badge-danger badge-link" style="font-variant-numeric:tabular-nums;">
+                &#9888; {{ tr.t("oversched.badge") }} (+{{ c.over_hours_display }}h)
               </a>
               {% endif %}
             </div>

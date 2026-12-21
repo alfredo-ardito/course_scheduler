@@ -16,11 +16,14 @@ use crate::{
     i18n::{format_date_it, I18n},
     models::{
         AutoDistributeResponse, BulkScheduleRequest, BulkScheduleResponse, ClearScheduleResponse,
-        Course, CourseDetail, CourseHostCompany, CourseHostCompanyView, CourseSubject,
-        CourseSubjectProgress, CourseWithProgress, CreateCourse, DeleteRangeRequest,
-        DeleteRangeResponse, DeleteRangeSubjectSummary, EnrollStudentRequest, Enrollment, Holiday,
-        LinkCourseSubjectRequest, LinkHostCompanyRequest, ProjectedEndDate, ScheduleEntryView,
-        ShiftBlockRequest, ShiftBlockResponse, Student, UpdateCourse, UpdateCourseSubjectRequest,
+        Course, CourseDetail, CourseHostCompany, CourseHostCompanyView,
+        CourseScheduledEmployeeOption, CourseSubject, CourseSubjectProgress, CourseWithProgress,
+        CreateCourse, DeleteRangeRequest, DeleteRangeResponse, DeleteRangeSubjectSummary,
+        EnrollStudentRequest, Enrollment, Holiday, LinkCourseSubjectRequest,
+        LinkHostCompanyRequest, ProjectedEndDate, ReplaceEmployeeRequest, ReplaceEmployeeResponse,
+        ScheduleEntryView, ShiftBlockRequest, ShiftBlockResponse, ShiftCourseStartRequest,
+        ShiftCourseStartResponse, Student, UpdateCourse,
+        UpdateCourseSubjectRequest, UpdateTimesRequest, UpdateTimesResponse,
     },
     AppState,
 };
@@ -82,8 +85,24 @@ pub fn router() -> Router<AppState> {
             post(shift_block_course),
         )
         .route(
+            "/api/courses/{id}/schedule/shift-start",
+            post(shift_course_start),
+        )
+        .route(
             "/api/courses/{id}/schedule/delete-range",
             post(delete_range_course),
+        )
+        .route(
+            "/api/courses/{id}/schedule/update-times",
+            post(update_times_course),
+        )
+        .route(
+            "/api/courses/{id}/scheduled-employees",
+            get(list_course_scheduled_employees),
+        )
+        .route(
+            "/api/courses/{id}/schedule/replace-employee",
+            post(replace_employee_course),
         )
         .route("/api/courses/{id}/export/csv", get(export_course_csv))
 }
@@ -828,10 +847,19 @@ async fn auto_distribute_course(
                 start_date, session_type, daily_start_time, daily_hours,
                 classroom_id, active_weekdays, parent_course_id, color_code
          FROM courses
-         WHERE id = $1",
+         WHERE id = $1
+         FOR UPDATE",
     )
     .bind(course_id)
     .fetch_one(&mut *tx)
+    .await?;
+
+    // Serialize concurrent auto-distribute / scheduling writes on this course
+    let _locked_entries: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
     .await?;
 
     validate_active_weekdays(&course.active_weekdays)?;
@@ -918,7 +946,8 @@ async fn auto_distribute_course(
     let mut trackers: Vec<SubjectTracker> = subject_rows
         .into_iter()
         .filter_map(|row| {
-            let remaining = (row.required_hours - row.scheduled_hours).max(Decimal::ZERO);
+            // Strict per-subject cap: never schedule any subject already at or above required_hours
+            let remaining = row.required_hours - row.scheduled_hours;
             if remaining > Decimal::ZERO {
                 let is_stage = row.category.eq_ignore_ascii_case("STAGE");
                 let mut eligible_employees = eligible_map
@@ -1054,8 +1083,23 @@ async fn auto_distribute_course(
                 let mut classroom_blocked = false;
 
                 for idx in candidate_indices {
-                    let duration = course.daily_hours.min(trackers[idx].remaining_hours);
-                    let slot_end = add_hours_to_time(course.daily_start_time, duration)?;
+                    if trackers[idx].remaining_hours <= Decimal::ZERO {
+                        continue;
+                    }
+                    let capped_hours = course.daily_hours.min(trackers[idx].remaining_hours);
+                    if capped_hours <= Decimal::ZERO {
+                        continue;
+                    }
+                    let slot_end = add_hours_to_time(course.daily_start_time, capped_hours)?;
+                    let actual_secs = (slot_end - course.daily_start_time).num_seconds();
+                    if actual_secs <= 0 {
+                        continue;
+                    }
+                    let duration = (Decimal::from(actual_secs) / Decimal::from(3600)).round_dp(2);
+                    // Guard against rounding ever pushing scheduled_hours above required_hours
+                    if duration <= Decimal::ZERO || duration > trackers[idx].remaining_hours {
+                        continue;
+                    }
 
                     let room_busy: bool = sqlx::query_scalar(
                         "SELECT EXISTS(
@@ -2270,5 +2314,984 @@ async fn delete_range_course(
         first_date,
         last_date,
         subjects_summary,
+    }))
+}
+
+// --- Change Time Range ---
+
+async fn update_times_course(
+    State(state): State<AppState>,
+    Path(course_id): Path<i32>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<UpdateTimesRequest>,
+) -> Result<Json<UpdateTimesResponse>, AppError> {
+    if payload.new_end_time <= payload.new_start_time {
+        return Err(AppError::BadRequest(tr.update_times_order_err()));
+    }
+
+    if let Some(to_d) = payload.to_date {
+        if payload.from_date > to_d {
+            return Err(AppError::BadRequest(tr.delete_range_dates_order_err()));
+        }
+    }
+
+    let subject_filter: Option<i32> = match payload.subject_id {
+        Some(sid) => Some(
+            i32::try_from(sid)
+                .map_err(|_| AppError::BadRequest("Invalid subject_id.".to_string()))?,
+        ),
+        None => None,
+    };
+
+    let employee_filter: Option<i32> = match payload.employee_id {
+        Some(eid) => Some(
+            i32::try_from(eid)
+                .map_err(|_| AppError::BadRequest("Invalid employee_id.".to_string()))?,
+        ),
+        None => None,
+    };
+
+    let mut tx = state.pool.begin().await?;
+
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM courses WHERE id = $1")
+        .bind(course_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Course {course_id} not found.")));
+    }
+
+    // Lock all course entries in deterministic ID order to avoid deadlocks
+    let _locked: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let matched = sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND se.lesson_date >= $2
+           AND ($3::DATE IS NULL OR se.lesson_date <= $3)
+           AND ($4::INT IS NULL OR se.subject_id = $4)
+           AND (NOT $5::BOOL OR UPPER(s.category) = 'STAGE')
+           AND ($6::INT IS NULL OR se.employee_id = $6)
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(course_id)
+    .bind(payload.from_date)
+    .bind(payload.to_date)
+    .bind(subject_filter)
+    .bind(payload.only_stage)
+    .bind(employee_filter)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let matched_count = matched.len();
+    let old_total_hours: Decimal = matched
+        .iter()
+        .fold(Decimal::ZERO, |acc, r| acc + r.hours_count);
+    let secs = (payload.new_end_time - payload.new_start_time).num_seconds();
+    let new_hours_per_entry = (Decimal::from(secs) / Decimal::from(3600)).round_dp(2);
+    let new_total_hours = new_hours_per_entry * Decimal::from(matched_count as i64);
+    let first_date = matched.first().map(|r| r.lesson_date);
+    let last_date = matched.last().map(|r| r.lesson_date);
+
+    let exclude_ids: Vec<i32> = matched.iter().map(|e| e.id).collect();
+    let mut conflicts: Vec<String> = Vec::new();
+    let mut seen_dates: HashSet<NaiveDate> = HashSet::new();
+
+    for entry in &matched {
+        let date_str = format_date_it(entry.lesson_date);
+
+        // 0. Internal collision if two selected entries share the exact same date
+        if !seen_dates.insert(entry.lesson_date) {
+            let msg = tr.update_times_same_day_conflict_err(&date_str);
+            if !conflicts.contains(&msg) {
+                conflicts.push(msg);
+            }
+        }
+
+        // 1. External employee overlap
+        let emp_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+            "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                    se.start_time, se.end_time
+             FROM schedule_entries se
+             JOIN courses c ON c.id = se.course_id
+             JOIN subjects s ON s.id = se.subject_id
+             JOIN classrooms cl ON cl.id = se.classroom_id
+             WHERE se.employee_id = $1
+               AND NOT (se.id = ANY($2))
+               AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+             ORDER BY se.start_time, se.id",
+        )
+        .bind(entry.employee_id)
+        .bind(&exclude_ids)
+        .bind(entry.lesson_date)
+        .bind(payload.new_start_time)
+        .bind(payload.new_end_time)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        for c in emp_conflicts {
+            let win = format!(
+                "{}–{}",
+                c.start_time.format("%H:%M"),
+                c.end_time.format("%H:%M")
+            );
+            let msg = tr.swap_employee_conflict_err(
+                &entry.employee_name,
+                &date_str,
+                &c.course_name,
+                &c.classroom_name,
+                &win,
+            );
+            if !conflicts.contains(&msg) {
+                conflicts.push(msg);
+            }
+        }
+
+        // 2. External classroom overlap
+        let room_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+            "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                    se.start_time, se.end_time
+             FROM schedule_entries se
+             JOIN courses c ON c.id = se.course_id
+             JOIN subjects s ON s.id = se.subject_id
+             JOIN classrooms cl ON cl.id = se.classroom_id
+             WHERE se.classroom_id = $1
+               AND NOT (se.id = ANY($2))
+               AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+             ORDER BY se.start_time, se.id",
+        )
+        .bind(entry.classroom_id)
+        .bind(&exclude_ids)
+        .bind(entry.lesson_date)
+        .bind(payload.new_start_time)
+        .bind(payload.new_end_time)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        for c in room_conflicts {
+            let win = format!(
+                "{}–{}",
+                c.start_time.format("%H:%M"),
+                c.end_time.format("%H:%M")
+            );
+            let msg = tr.swap_classroom_conflict_err(
+                &entry.classroom_name,
+                &date_str,
+                &c.course_name,
+                &win,
+            );
+            if !conflicts.contains(&msg) {
+                conflicts.push(msg);
+            }
+        }
+
+        // 3. Overlapping unselected lessons in the same course on the same day
+        let course_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+            "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                    se.start_time, se.end_time
+             FROM schedule_entries se
+             JOIN courses c ON c.id = se.course_id
+             JOIN subjects s ON s.id = se.subject_id
+             JOIN classrooms cl ON cl.id = se.classroom_id
+             WHERE se.course_id = $1
+               AND NOT (se.id = ANY($2))
+               AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+             ORDER BY se.start_time, se.id",
+        )
+        .bind(entry.course_id)
+        .bind(&exclude_ids)
+        .bind(entry.lesson_date)
+        .bind(payload.new_start_time)
+        .bind(payload.new_end_time)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        for c in course_conflicts {
+            let win = format!(
+                "{}–{}",
+                c.start_time.format("%H:%M"),
+                c.end_time.format("%H:%M")
+            );
+            let msg = tr.swap_course_conflict_err(
+                &entry.course_name,
+                &date_str,
+                &c.subject_name,
+                &win,
+            );
+            if !conflicts.contains(&msg) {
+                conflicts.push(msg);
+            }
+        }
+    }
+
+    if payload.dry_run {
+        tx.rollback().await?;
+        return Ok(Json(UpdateTimesResponse {
+            ok: conflicts.is_empty(),
+            dry_run: true,
+            matched_count,
+            updated_count: 0,
+            first_date,
+            last_date,
+            old_total_hours,
+            new_total_hours,
+            conflicts,
+        }));
+    }
+
+    if matched.is_empty() {
+        return Err(AppError::BadRequest(tr.delete_range_no_entries_err()));
+    }
+
+    if !conflicts.is_empty() {
+        return Err(AppError::Conflict(conflicts.join(" | ")));
+    }
+
+    let result = sqlx::query(
+        "UPDATE schedule_entries
+         SET start_time  = $1,
+             end_time    = $2,
+             hours_count = $3
+         WHERE id = ANY($4)",
+    )
+    .bind(payload.new_start_time)
+    .bind(payload.new_end_time)
+    .bind(new_hours_per_entry)
+    .bind(&exclude_ids)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    let updated_count = result.rows_affected() as usize;
+
+    Ok(Json(UpdateTimesResponse {
+        ok: true,
+        dry_run: false,
+        matched_count,
+        updated_count,
+        first_date,
+        last_date,
+        old_total_hours,
+        new_total_hours,
+        conflicts: Vec::new(),
+    }))
+}
+
+// --- Bulk Replace Teacher / Tutor ---
+
+#[derive(Debug, FromRow)]
+struct CourseScheduledEmpRow {
+    employee_id: i32,
+    full_name: String,
+    role_function: String,
+    lesson_count: i64,
+    total_hours: Decimal,
+    subject_ids: Vec<i32>,
+}
+
+async fn list_course_scheduled_employees(
+    State(state): State<AppState>,
+    Path(course_id): Path<i32>,
+) -> Result<Json<Vec<CourseScheduledEmployeeOption>>, AppError> {
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM courses WHERE id = $1")
+        .bind(course_id)
+        .fetch_optional(&state.pool)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Course {course_id} not found.")));
+    }
+
+    let rows = sqlx::query_as::<_, CourseScheduledEmpRow>(
+        "SELECT
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS full_name,
+             e.role_function,
+             COUNT(*) AS lesson_count,
+             COALESCE(SUM(se.hours_count), 0) AS total_hours,
+             ARRAY_AGG(DISTINCT se.subject_id ORDER BY se.subject_id) AS subject_ids
+         FROM schedule_entries se
+         JOIN employees e ON e.id = se.employee_id
+         WHERE se.course_id = $1
+         GROUP BY se.employee_id, e.first_name, e.last_name, e.role_function
+         ORDER BY e.last_name ASC, e.first_name ASC, se.employee_id ASC",
+    )
+    .bind(course_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| CourseScheduledEmployeeOption {
+            employee_id: r.employee_id,
+            full_name: r.full_name,
+            role_function: r.role_function,
+            lesson_count: r.lesson_count,
+            total_hours: r.total_hours,
+            subject_ids: r.subject_ids,
+        })
+        .collect();
+
+    Ok(Json(items))
+}
+
+#[derive(Debug, FromRow)]
+struct ReplaceMatchRow {
+    id: i32,
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+    hours_count: Decimal,
+    subject_category: String,
+    employee_role: String,
+}
+
+async fn replace_employee_course(
+    State(state): State<AppState>,
+    Path(course_id): Path<i32>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<ReplaceEmployeeRequest>,
+) -> Result<Json<ReplaceEmployeeResponse>, AppError> {
+    if payload.from_employee_id == payload.to_employee_id {
+        return Err(AppError::BadRequest(tr.replace_same_employee_err()));
+    }
+
+    if let (Some(from_d), Some(to_d)) = (payload.from_date, payload.to_date) {
+        if from_d > to_d {
+            return Err(AppError::BadRequest(tr.delete_range_dates_order_err()));
+        }
+    }
+
+    let from_emp_id = i32::try_from(payload.from_employee_id)
+        .map_err(|_| AppError::BadRequest("Invalid from_employee_id.".to_string()))?;
+    let to_emp_id = i32::try_from(payload.to_employee_id)
+        .map_err(|_| AppError::BadRequest("Invalid to_employee_id.".to_string()))?;
+    let subject_filter: Option<i32> = match payload.subject_id {
+        Some(sid) => Some(
+            i32::try_from(sid)
+                .map_err(|_| AppError::BadRequest("Invalid subject_id.".to_string()))?,
+        ),
+        None => None,
+    };
+
+    let role_filter = match payload
+        .role
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("teacher") => "teacher",
+        Some("tutor") => "tutor",
+        _ => "all",
+    };
+
+    let mut tx = state.pool.begin().await?;
+
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM courses WHERE id = $1")
+        .bind(course_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Course {course_id} not found.")));
+    }
+
+    let to_emp_name: String = sqlx::query_scalar(
+        "SELECT first_name || ' ' || last_name FROM employees WHERE id = $1",
+    )
+    .bind(to_emp_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::BadRequest("Replacement employee not found.".to_string()))?;
+
+    // Lock all entries of this course in deterministic ID order
+    let _locked: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let raw_matched = sqlx::query_as::<_, ReplaceMatchRow>(
+        "SELECT
+             se.id,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             s.category AS subject_category,
+             e.role_function AS employee_role
+         FROM schedule_entries se
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         WHERE se.course_id = $1
+           AND se.employee_id = $2
+           AND ($3::DATE IS NULL OR se.lesson_date >= $3)
+           AND ($4::DATE IS NULL OR se.lesson_date <= $4)
+           AND ($5::INT IS NULL OR se.subject_id = $5)
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(course_id)
+    .bind(from_emp_id)
+    .bind(payload.from_date)
+    .bind(payload.to_date)
+    .bind(subject_filter)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let matched: Vec<ReplaceMatchRow> = raw_matched
+        .into_iter()
+        .filter(|r| match role_filter {
+            "tutor" => {
+                r.employee_role.to_lowercase().contains("tutor")
+                    || r.subject_category.eq_ignore_ascii_case("STAGE")
+            }
+            "teacher" => {
+                !r.subject_category.eq_ignore_ascii_case("STAGE")
+                    && (r.employee_role.to_lowercase().contains("docente")
+                        || r.employee_role.to_lowercase().contains("teacher"))
+            }
+            _ => true,
+        })
+        .collect();
+
+    let matched_count = matched.len();
+    let total_hours: Decimal = matched
+        .iter()
+        .fold(Decimal::ZERO, |acc, r| acc + r.hours_count);
+    let first_date = matched.first().map(|r| r.lesson_date);
+    let last_date = matched.last().map(|r| r.lesson_date);
+    let matched_ids: Vec<i32> = matched.iter().map(|r| r.id).collect();
+
+    let mut conflicts: Vec<String> = Vec::new();
+    for entry in &matched {
+        let date_str = format_date_it(entry.lesson_date);
+
+        // Check if replacement employee already has any overlapping lesson across ALL courses
+        let emp_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+            "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                    se.start_time, se.end_time
+             FROM schedule_entries se
+             JOIN courses c ON c.id = se.course_id
+             JOIN subjects s ON s.id = se.subject_id
+             JOIN classrooms cl ON cl.id = se.classroom_id
+             WHERE se.employee_id = $1
+               AND NOT (se.id = ANY($2))
+               AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+             ORDER BY se.start_time, se.id",
+        )
+        .bind(to_emp_id)
+        .bind(&matched_ids)
+        .bind(entry.lesson_date)
+        .bind(entry.start_time)
+        .bind(entry.end_time)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        for c in emp_conflicts {
+            let win = format!(
+                "{}–{}",
+                c.start_time.format("%H:%M"),
+                c.end_time.format("%H:%M")
+            );
+            let msg = tr.swap_employee_conflict_err(
+                &to_emp_name,
+                &date_str,
+                &c.course_name,
+                &c.classroom_name,
+                &win,
+            );
+            if !conflicts.contains(&msg) {
+                conflicts.push(msg);
+            }
+        }
+    }
+
+    if payload.dry_run {
+        tx.rollback().await?;
+        return Ok(Json(ReplaceEmployeeResponse {
+            ok: conflicts.is_empty(),
+            dry_run: true,
+            matched_count,
+            updated_count: 0,
+            total_hours,
+            first_date,
+            last_date,
+            conflicts,
+        }));
+    }
+
+    if matched.is_empty() {
+        return Err(AppError::BadRequest(tr.delete_range_no_entries_err()));
+    }
+
+    if !conflicts.is_empty() {
+        return Err(AppError::Conflict(conflicts.join(" | ")));
+    }
+
+    let result = sqlx::query(
+        "UPDATE schedule_entries
+         SET employee_id = $1
+         WHERE id = ANY($2)",
+    )
+    .bind(to_emp_id)
+    .bind(&matched_ids)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    let updated_count = result.rows_affected() as usize;
+
+    Ok(Json(ReplaceEmployeeResponse {
+        ok: true,
+        dry_run: false,
+        matched_count,
+        updated_count,
+        total_hours,
+        first_date,
+        last_date,
+        conflicts: Vec::new(),
+    }))
+}
+
+// --- Shift Entire Course Start Date ---
+
+fn next_or_same_active_day(
+    start: NaiveDate,
+    active_set: &HashSet<i32>,
+    holidays: &[Holiday],
+) -> NaiveDate {
+    let mut cur = start;
+    for _ in 0..10_000 {
+        if is_active_teaching_day(cur, active_set, holidays) {
+            return cur;
+        }
+        cur += Duration::days(1);
+    }
+    start
+}
+
+fn count_active_days_signed(
+    from: NaiveDate,
+    to: NaiveDate,
+    active_set: &HashSet<i32>,
+    holidays: &[Holiday],
+) -> i32 {
+    if to == from {
+        return 0;
+    }
+    let step: i64 = if to > from { 1 } else { -1 };
+    let mut cur = from;
+    let mut count = 0_i32;
+    let mut guard = 0_i32;
+    while cur != to && guard < 10_000 {
+        cur += Duration::days(step);
+        if is_active_teaching_day(cur, active_set, holidays) {
+            count += step as i32;
+        }
+        guard += 1;
+    }
+    count
+}
+
+fn compute_projection_with_holidays(
+    start_date: NaiveDate,
+    total_hours: Decimal,
+    daily_hours: Decimal,
+    active_set: &HashSet<i32>,
+    holidays: &[Holiday],
+) -> (NaiveDate, i32) {
+    let mut current_date = start_date;
+    let mut accumulated = Decimal::ZERO;
+    let mut holidays_skipped = 0_i32;
+    for _ in 0..10_000 {
+        let iso_wd = current_date.weekday().number_from_monday() as i32;
+        if active_set.contains(&iso_wd) {
+            if holidays.iter().any(|h| h.matches_date(current_date)) {
+                holidays_skipped += 1;
+            } else {
+                accumulated += daily_hours;
+                if accumulated >= total_hours {
+                    return (current_date, holidays_skipped);
+                }
+            }
+        }
+        current_date += Duration::days(1);
+    }
+    (start_date, holidays_skipped)
+}
+
+fn count_holidays_in_span(
+    from: NaiveDate,
+    to: NaiveDate,
+    active_set: &HashSet<i32>,
+    holidays: &[Holiday],
+) -> i32 {
+    if to < from {
+        return 0;
+    }
+    let mut cur = from;
+    let mut count = 0_i32;
+    let mut guard = 0_i32;
+    while cur <= to && guard < 10_000 {
+        let iso_wd = cur.weekday().number_from_monday() as i32;
+        if active_set.contains(&iso_wd) && holidays.iter().any(|h| h.matches_date(cur)) {
+            count += 1;
+        }
+        cur += Duration::days(1);
+        guard += 1;
+    }
+    count
+}
+
+async fn shift_course_start(
+    State(state): State<AppState>,
+    Path(course_id): Path<i32>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<ShiftCourseStartRequest>,
+) -> Result<Json<ShiftCourseStartResponse>, AppError> {
+    let mut tx = state.pool.begin().await?;
+
+    let course = sqlx::query_as::<_, Course>(
+        "SELECT id, name, description, total_hours, classroom_hours, stage_hours,
+                start_date, session_type, daily_start_time, daily_hours,
+                classroom_id, active_weekdays, parent_course_id, color_code
+         FROM courses
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(course_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Course {course_id} not found.")))?;
+
+    validate_active_weekdays(&course.active_weekdays)?;
+    let active_set: HashSet<i32> = course.active_weekdays.iter().copied().collect();
+
+    // Lock all schedule entries of this course in deterministic ID order
+    let _locked: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let holidays = sqlx::query_as::<_, Holiday>(
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+         FROM holidays",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let effective_new_start_date =
+        next_or_same_active_day(payload.new_start_date, &active_set, &holidays);
+
+    let start_date_note = if effective_new_start_date != payload.new_start_date {
+        let chosen_str = format_date_it(payload.new_start_date);
+        let eff_str = format_date_it(effective_new_start_date);
+        if let Some(hol) = holidays
+            .iter()
+            .find(|h| h.matches_date(payload.new_start_date))
+        {
+            Some(tr.shift_start_holiday_note(&chosen_str, &hol.name, &eff_str))
+        } else {
+            Some(tr.shift_start_inactive_note(&chosen_str, &eff_str))
+        }
+    } else {
+        None
+    };
+
+    let entries = sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let (new_projected_end_date, proj_holidays_skipped) = compute_projection_with_holidays(
+        payload.new_start_date,
+        course.total_hours,
+        course.daily_hours,
+        &active_set,
+        &holidays,
+    );
+
+    let anchor_old = entries
+        .first()
+        .map(|e| e.lesson_date)
+        .unwrap_or_else(|| next_or_same_active_day(course.start_date, &active_set, &holidays));
+
+    let active_days_offset = count_active_days_signed(
+        anchor_old,
+        effective_new_start_date,
+        &active_set,
+        &holidays,
+    );
+
+    let mut date_map: HashMap<NaiveDate, NaiveDate> = HashMap::new();
+    let mut used_target_dates: HashSet<NaiveDate> = HashSet::new();
+    if active_days_offset != 0 {
+        for entry in &entries {
+            if !date_map.contains_key(&entry.lesson_date) {
+                let mut target = step_active_days(
+                    entry.lesson_date,
+                    active_days_offset,
+                    &active_set,
+                    &holidays,
+                );
+                while used_target_dates.contains(&target) {
+                    target = step_active_days(target, 1, &active_set, &holidays);
+                }
+                used_target_dates.insert(target);
+                date_map.insert(entry.lesson_date, target);
+            }
+        }
+    }
+
+    let planned: Vec<(&ScheduleEntryView, NaiveDate)> = entries
+        .iter()
+        .map(|e| {
+            let new_date = date_map
+                .get(&e.lesson_date)
+                .copied()
+                .unwrap_or(e.lesson_date);
+            (e, new_date)
+        })
+        .collect();
+
+    let exclude_ids: Vec<i32> = entries.iter().map(|e| e.id).collect();
+    let mut conflicts: Vec<String> = Vec::new();
+
+    if active_days_offset != 0 {
+        for &(entry, new_date) in &planned {
+            let target_date_str = format_date_it(new_date);
+
+            // 1. External employee overlap across all other courses
+            let emp_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+                "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                        se.start_time, se.end_time
+                 FROM schedule_entries se
+                 JOIN courses c ON c.id = se.course_id
+                 JOIN subjects s ON s.id = se.subject_id
+                 JOIN classrooms cl ON cl.id = se.classroom_id
+                 WHERE se.employee_id = $1
+                   AND NOT (se.id = ANY($2))
+                   AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+                 ORDER BY se.start_time, se.id",
+            )
+            .bind(entry.employee_id)
+            .bind(&exclude_ids)
+            .bind(new_date)
+            .bind(entry.start_time)
+            .bind(entry.end_time)
+            .fetch_all(&mut *tx)
+            .await?;
+
+            for c in emp_conflicts {
+                let win = format!(
+                    "{}–{}",
+                    c.start_time.format("%H:%M"),
+                    c.end_time.format("%H:%M")
+                );
+                let msg = tr.swap_employee_conflict_err(
+                    &entry.employee_name,
+                    &target_date_str,
+                    &c.course_name,
+                    &c.classroom_name,
+                    &win,
+                );
+                if !conflicts.contains(&msg) {
+                    conflicts.push(msg);
+                }
+            }
+
+            // 2. External classroom overlap across all other courses
+            let room_conflicts = sqlx::query_as::<_, ShiftBlockConflictDetail>(
+                "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                        se.start_time, se.end_time
+                 FROM schedule_entries se
+                 JOIN courses c ON c.id = se.course_id
+                 JOIN subjects s ON s.id = se.subject_id
+                 JOIN classrooms cl ON cl.id = se.classroom_id
+                 WHERE se.classroom_id = $1
+                   AND NOT (se.id = ANY($2))
+                   AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+                 ORDER BY se.start_time, se.id",
+            )
+            .bind(entry.classroom_id)
+            .bind(&exclude_ids)
+            .bind(new_date)
+            .bind(entry.start_time)
+            .bind(entry.end_time)
+            .fetch_all(&mut *tx)
+            .await?;
+
+            for c in room_conflicts {
+                let win = format!(
+                    "{}–{}",
+                    c.start_time.format("%H:%M"),
+                    c.end_time.format("%H:%M")
+                );
+                let msg = tr.swap_classroom_conflict_err(
+                    &entry.classroom_name,
+                    &target_date_str,
+                    &c.course_name,
+                    &win,
+                );
+                if !conflicts.contains(&msg) {
+                    conflicts.push(msg);
+                }
+            }
+        }
+    }
+
+    let old_first_lesson = entries.first().map(|e| e.lesson_date);
+    let old_last_lesson = entries.last().map(|e| e.lesson_date);
+    let new_first_lesson = planned.first().map(|(_, d)| *d);
+    let new_last_lesson = planned.last().map(|(_, d)| *d);
+    let total_hours: Decimal = entries
+        .iter()
+        .fold(Decimal::ZERO, |acc, e| acc + e.hours_count);
+    let affected_count = if active_days_offset != 0 {
+        planned.len()
+    } else {
+        0
+    };
+
+    let holidays_skipped = match new_last_lesson {
+        Some(last_d) => count_holidays_in_span(
+            payload.new_start_date,
+            last_d.max(new_projected_end_date),
+            &active_set,
+            &holidays,
+        ),
+        None => proj_holidays_skipped,
+    };
+
+    if payload.dry_run {
+        tx.rollback().await?;
+        return Ok(Json(ShiftCourseStartResponse {
+            ok: conflicts.is_empty(),
+            dry_run: true,
+            current_start_date: course.start_date,
+            new_start_date: payload.new_start_date,
+            effective_new_start_date,
+            start_date_note,
+            affected_count,
+            moved_count: 0,
+            total_hours,
+            active_days_offset,
+            holidays_skipped,
+            old_first_lesson,
+            new_first_lesson,
+            old_last_lesson,
+            new_last_lesson,
+            new_projected_end_date,
+            conflicts,
+        }));
+    }
+
+    if !conflicts.is_empty() {
+        return Err(AppError::Conflict(conflicts.join(" | ")));
+    }
+
+    sqlx::query("UPDATE courses SET start_date = $1 WHERE id = $2")
+        .bind(payload.new_start_date)
+        .bind(course_id)
+        .execute(&mut *tx)
+        .await?;
+
+    if active_days_offset != 0 && !planned.is_empty() {
+        // 2-pass GiST-safe atomic update inside transaction:
+        // Pass 1: Move all course entries to unique sentinel dates outside real schedules
+        for entry in &entries {
+            sqlx::query(
+                "UPDATE schedule_entries
+                 SET lesson_date = DATE '1800-01-01' + ($1::INT % 50000)
+                 WHERE id = $1",
+            )
+            .bind(entry.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        // Pass 2: Assign each entry its new mapped active lesson_date
+        for &(entry, new_date) in &planned {
+            sqlx::query("UPDATE schedule_entries SET lesson_date = $1 WHERE id = $2")
+                .bind(new_date)
+                .bind(entry.id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+
+    tx.commit().await?;
+
+    Ok(Json(ShiftCourseStartResponse {
+        ok: true,
+        dry_run: false,
+        current_start_date: course.start_date,
+        new_start_date: payload.new_start_date,
+        effective_new_start_date,
+        start_date_note,
+        affected_count,
+        moved_count: affected_count,
+        total_hours,
+        active_days_offset,
+        holidays_skipped,
+        old_first_lesson,
+        new_first_lesson,
+        old_last_lesson,
+        new_last_lesson,
+        new_projected_end_date,
+        conflicts: Vec::new(),
     }))
 }

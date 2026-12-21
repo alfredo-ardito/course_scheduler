@@ -73,13 +73,23 @@
          data-day-cell="1"
          data-date="{{ day.iso_date }}"
          data-holiday="{{ day.holiday_name }}"
-         data-active="{{ day.is_active_weekday }}">
+         data-active="{{ day.is_active_weekday }}"
+         data-entry-count="{{ day.entries.len() }}">
       <div class="day-top">
-        <button type="button"
-                class="day-num-btn"
-                aria-label="{{ tr.format_date_str(day.iso_date) }}">
-          {{ day.day_number }}
-        </button>
+        <div class="day-top-row">
+          <button type="button"
+                  class="day-num-btn"
+                  aria-label="{{ tr.format_date_str(day.iso_date) }}">
+            {{ day.day_number }}
+          </button>
+          <button type="button"
+                  class="day-menu-trigger"
+                  data-day-menu-trigger="1"
+                  aria-label="{{ tr.t("day_menu.more_actions") }} — {{ tr.format_date_str(day.iso_date) }}"
+                  title="{{ tr.t("day_menu.more_actions") }}">
+            &#8943;
+          </button>
+        </div>
         {% if day.is_start_date %}
         <span class="badge badge-primary start-badge">{{ tr.t("cal.start_badge") }}</span>
         {% endif %}
@@ -94,16 +104,19 @@
            draggable="true"
            data-entry-chip="1"
            data-entry-id="{{ e.id }}"
+           data-subject-id="{{ e.subject_id }}"
            data-subject="{{ e.subject_name }}"
+           data-employee-id="{{ e.employee_id }}"
            data-employee="{{ e.employee_name }}"
            data-classroom="{{ e.classroom_name }}"
            data-date="{{ e.lesson_date }}"
            data-time="{{ e.time_window }}"
            data-color="{{ e.employee_color }}"
            style="--chip-color: {{ e.employee_color }};"
-           title="{{ e.subject_name }} · {{ e.employee_name }} · {{ e.classroom_name }} ({{ e.time_window }})">
+           title="{{ e.time_window }} · {{ e.subject_name }} · {{ e.employee_name }}">
+        <div class="lesson-chip-time">{{ e.time_window }}</div>
         <div class="lesson-chip-subject">{{ e.subject_name }}</div>
-        <div class="lesson-chip-meta">{{ e.employee_name }} · {{ e.time_window }}</div>
+        <div class="lesson-chip-teacher">{{ e.employee_name }}</div>
       </div>
       {% endfor %}
     </div>

@@ -86,7 +86,27 @@
       </div>
       <div class="field">
         <label for="cu-password">{{ tr.t("users.initial_pw") }} <span aria-hidden="true">*</span></label>
-        <input id="cu-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+        <div class="password-field">
+          <input id="cu-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <button type="button"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="{{ tr.t("pw.show") }}"
+                  title="{{ tr.t("pw.show") }}"
+                  data-show-label="{{ tr.t("pw.show") }}"
+                  data-hide-label="{{ tr.t("pw.hide") }}">
+            <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+              <line x1="2" y1="2" x2="22" y2="22"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </form>
   </div>
@@ -110,7 +130,27 @@
       <input type="hidden" id="rp-user-id" name="user_id">
       <div class="field">
         <label for="rp-password">{{ tr.t("users.new_pw") }} <span aria-hidden="true">*</span></label>
-        <input id="rp-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+        <div class="password-field">
+          <input id="rp-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <button type="button"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="{{ tr.t("pw.show") }}"
+                  title="{{ tr.t("pw.show") }}"
+                  data-show-label="{{ tr.t("pw.show") }}"
+                  data-hide-label="{{ tr.t("pw.hide") }}">
+            <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+              <line x1="2" y1="2" x2="22" y2="22"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </form>
   </div>
@@ -131,6 +171,7 @@
   document.getElementById('open-create-user').addEventListener('click', () => {
     showAlert('create-user-alert', '');
     createForm.reset();
+    resetPasswordVisibility(createDialog);
     createDialog.showModal();
   });
   document.getElementById('cancel-create-user').addEventListener('click', () => createDialog.close());
@@ -160,6 +201,7 @@
       showAlert('reset-pw-alert', '');
       document.getElementById('rp-user-id').value = btn.dataset.id;
       document.getElementById('rp-password').value = '';
+      resetPasswordVisibility(resetDialog);
       document.getElementById('reset-pw-subtitle').textContent =
         `Set a new password for "${btn.dataset.username}". Any active sessions for this user will be revoked.`;
       resetDialog.showModal();

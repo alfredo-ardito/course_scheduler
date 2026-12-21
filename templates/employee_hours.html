@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("eh.title") }}{% endblock %}
+
+{% block content %}
+<div class="eh-print-header">
+  <div style="font-size:1.15rem;font-weight:700;">{{ school_name }}</div>
+  <div style="font-size:0.9rem;color:var(--text-muted);">{{ tr.t("eh.title") }} · {{ generated_at }}</div>
+</div>
+
+<div class="page-header no-print">
+  <div>
+    <h1>{{ tr.t("eh.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("eh.subtitle") }}</p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <a href="/employees" class="btn btn-secondary btn-sm">&larr; {{ tr.t("nav.employees") }}</a>
+    <a href="/staffing" class="btn btn-secondary btn-sm">{{ tr.t("nav.staffing") }}</a>
+    <a href="{{ csv_export_url }}" class="btn btn-secondary btn-sm">{{ tr.t("eh.export_csv") }}</a>
+    <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">{{ tr.t("eh.print_btn") }}</button>
+  </div>
+</div>
+
+<section class="eh-kpi-grid" aria-label="{{ tr.t("eh.title") }}">
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("eh.kpi_employees") }}</div>
+    <div class="eh-kpi-value">{{ kpi_employees }}</div>
+  </div>
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("eh.kpi_assigned") }}</div>
+    <div class="eh-kpi-value">{{ kpi_assigned_hours }}h</div>
+  </div>
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("eh.kpi_used") }}</div>
+    <div class="eh-kpi-value" style="color:var(--primary);">{{ kpi_used_hours }}h</div>
+  </div>
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("eh.kpi_remaining") }}</div>
+    <div class="eh-kpi-value" style="color:{% if kpi_remaining_status == "negative" %}var(--danger){% else if kpi_remaining_status == "zero" %}var(--success){% else if kpi_remaining_status == "positive" %}var(--warning){% else %}var(--text){% endif %};">
+      {{ kpi_remaining_hours }}h
+    </div>
+  </div>
+</section>
+
+{% if any_shared_subjects %}
+<div class="alert alert-warning" role="note" style="font-size:0.84rem;margin-block-end:1rem;">
+  {{ tr.t("eh.shared_note") }}
+</div>
+{% endif %}
+
+<section class="card no-print" style="margin-block-end:1.15rem;" aria-label="{{ tr.t("eh.title") }}">
+  <form id="eh-filter-form" method="GET" action="/employees/hours" class="filter-bar">
+    <div class="field">
+      <label for="eh-employee">{{ tr.t("eh.col_employee") }}</label>
+      <select id="eh-employee" name="employee_id" onchange="this.form.submit()">
+        <option value="">{{ tr.t("staffing.all_employees") }}</option>
+        {% for emp in employees_options %}
+        <option value="{{ emp.id }}" {% if selected_employee_id == emp.id %}selected{% endif %}>{{ emp.full_name }} ({{ emp.role_function }})</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="eh-course">{{ tr.t("master.course") }}</label>
+      <select id="eh-course" name="course_id" onchange="this.form.submit()">
+        <option value="">{{ tr.t("staffing.all_courses") }}</option>
+        {% for c in courses_options %}
+        <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="eh-role">{{ tr.t("eh.role_filter") }}</label>
+      <select id="eh-role" name="role" onchange="this.form.submit()">
+        <option value="all" {% if selected_role == "all" %}selected{% endif %}>{{ tr.t("eh.role_all") }}</option>
+        <option value="teacher" {% if selected_role == "teacher" %}selected{% endif %}>{{ tr.t("eh.role_teacher") }}</option>
+        <option value="tutor" {% if selected_role == "tutor" %}selected{% endif %}>{{ tr.t("eh.role_tutor") }}</option>
+        <option value="cooperator" {% if selected_role == "cooperator" %}selected{% endif %}>{{ tr.t("eh.role_cooperator") }}</option>
+      </select>
+    </div>
+
+    {% if has_active_filters %}
+    <div style="display:flex;align-items:center;">
+      <a href="/employees/hours" id="eh-clear-filters" class="btn btn-secondary" style="inline-size:100%;">{{ tr.t("staffing.clear_filters") }}</a>
+    </div>
+    {% endif %}
+  </form>
+</section>
+
+{% if rows.is_empty() %}
+<section class="card empty-state">
+  <h2 style="margin-top:0;">{{ tr.t("eh.empty_title") }}</h2>
+  <p>{{ tr.t("eh.empty_desc") }}</p>
+  {% if has_active_filters %}
+  <a href="/employees/hours" class="btn btn-secondary">{{ tr.t("staffing.clear_filters") }}</a>
+  {% endif %}
+</section>
+{% else %}
+<div class="table-wrap">
+  <table id="employee-hours-table">
+    <thead>
+      <tr>
+        <th scope="col">{{ tr.t("eh.col_employee") }}</th>
+        <th scope="col">{{ tr.t("eh.col_role") }}</th>
+        <th scope="col">{{ tr.t("eh.col_assigned") }}</th>
+        <th scope="col">{{ tr.t("eh.col_used") }}</th>
+        <th scope="col">{{ tr.t("eh.col_remaining") }}</th>
+        <th scope="col" style="min-inline-size:165px;">{{ tr.t("eh.col_utilization") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="eh-summary-row" data-eh-toggle="eh-detail-{{ row.id }}" tabindex="0" aria-expanded="false">
+        <td>
+          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <span class="eh-chevron no-print" aria-hidden="true">&#9656;</span>
+            <span class="color-swatch" style="background:{{ row.color_code }};" aria-hidden="true"></span>
+            <strong>{{ row.full_name }}</strong>
+            {% if row.has_shared_subjects %}
+            <span class="badge badge-neutral" style="font-size:0.7rem;">{{ tr.t("eh.shared_badge") }}</span>
+            {% endif %}
+          </div>
+        </td>
+        <td>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.35rem;">
+            <span>{{ row.role_function }}</span>
+            <span class="badge badge-neutral" style="font-size:0.7rem;">{{ row.employment_type }}</span>
+          </div>
+        </td>
+        <td style="white-space:nowrap;font-weight:600;">{{ row.assigned_hours }}h</td>
+        <td style="white-space:nowrap;font-weight:600;color:var(--primary);">{{ row.used_hours }}h</td>
+        <td style="white-space:nowrap;">
+          {% if row.remaining_status == "negative" %}
+          <span class="badge badge-danger">{{ row.remaining_hours }}h · {{ tr.t("eh.over_allocated") }}</span>
+          {% else if row.remaining_status == "zero" %}
+          <span class="badge badge-success">{{ row.remaining_hours }}h</span>
+          {% else if row.remaining_status == "positive" %}
+          <span class="badge badge-warning">{{ row.remaining_hours }}h</span>
+          {% else %}
+          <span class="badge badge-neutral">{{ row.remaining_hours }}h</span>
+          {% endif %}
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:0.55rem;">
+            <div class="progress-track" style="flex:1 1 auto;">
+              <div class="progress-fill {% if row.is_over_allocated %}over{% else if row.utilization_pct >= 100 %}complete{% endif %}"
+                   style="inline-size:{{ row.utilization_bar_pct }}%;"></div>
+            </div>
+            <span style="font-size:0.82rem;font-weight:700;min-inline-size:3rem;text-align:end;color:{% if row.is_over_allocated %}var(--danger){% else %}var(--text){% endif %};">
+              {{ row.utilization_label }}
+            </span>
+          </div>
+        </td>
+      </tr>
+      <tr id="eh-detail-{{ row.id }}" class="eh-detail-row" hidden>
+        <td colspan="6" style="padding:0.75rem 1rem 0.95rem 2.2rem;background:var(--surface-muted);">
+          <div style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-block-end:0.5rem;">
+            {{ tr.t("eh.breakdown_title") }} — {{ row.full_name }}
+          </div>
+          {% if row.breakdown.is_empty() %}
+          <p style="margin:0;font-size:0.85rem;color:var(--text-muted);">{{ tr.t("eh.no_breakdown") }}</p>
+          {% else %}
+          <div class="table-wrap" style="box-shadow:none;">
+            <table style="font-size:0.84rem;">
+              <thead>
+                <tr>
+                  <th scope="col">{{ tr.t("master.course") }}</th>
+                  <th scope="col">{{ tr.t("print.col_subject") }}</th>
+                  <th scope="col">{{ tr.t("eh.col_assigned") }}</th>
+                  <th scope="col">{{ tr.t("eh.col_used") }}</th>
+                  <th scope="col">{{ tr.t("eh.col_remaining") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for b in row.breakdown %}
+                <tr>
+                  <td>
+                    <a href="/courses/{{ b.course_id }}" style="font-weight:600;">{{ b.course_name }}</a>
+                  </td>
+                  <td>
+                    <span>{{ b.subject_name }}</span>
+                    <span class="badge badge-neutral" style="font-size:0.68rem;margin-inline-start:0.25rem;">{{ b.subject_category }}</span>
+                    {% if b.shared_count > 1 %}
+                    <span class="badge badge-warning" style="font-size:0.68rem;margin-inline-start:0.25rem;">{{ tr.t("eh.shared_badge") }} ({{ b.shared_count }})</span>
+                    {% endif %}
+                  </td>
+                  <td style="white-space:nowrap;">{{ b.assigned_hours }}h</td>
+                  <td style="white-space:nowrap;color:var(--primary);font-weight:600;">{{ b.used_hours }}h</td>
+                  <td style="white-space:nowrap;">
+                    {% if b.remaining_status == "negative" %}
+                    <span class="badge badge-danger">{{ b.remaining_hours }}h</span>
+                    {% else if b.remaining_status == "zero" %}
+                    <span class="badge badge-success">{{ b.remaining_hours }}h</span>
+                    {% else if b.remaining_status == "positive" %}
+                    <span class="badge badge-warning">{{ b.remaining_hours }}h</span>
+                    {% else %}
+                    <span class="badge badge-neutral">{{ b.remaining_hours }}h</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function toggleEmployeeBreakdown(row) {
+    const targetId = row.dataset.ehToggle;
+    if (!targetId) return;
+    const detailRow = document.getElementById(targetId);
+    if (!detailRow) return;
+    const isExpanded = row.getAttribute('aria-expanded') === 'true';
+    row.setAttribute('aria-expanded', String(!isExpanded));
+    detailRow.hidden = isExpanded;
+    const chevron = row.querySelector('.eh-chevron');
+    if (chevron) chevron.innerHTML = isExpanded ? '&#9656;' : '&#9662;';
+  }
+
+  for (const row of document.querySelectorAll('[data-eh-toggle]')) {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('a, button')) return;
+      toggleEmployeeBreakdown(row);
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleEmployeeBreakdown(row);
+      }
+    });
+  }
+</script>
+{% endblock %}

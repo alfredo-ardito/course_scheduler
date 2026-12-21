@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use askama::Template;
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::get,
     Extension, Router,
@@ -46,6 +46,7 @@ impl<T: Template> IntoResponse for HtmlTemplate<T> {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(dashboard_page))
+        .route("/courses", get(dashboard_page))
         .route("/courses/{id}", get(course_calendar_page))
         .route("/courses/{id}/print", get(course_print_page))
         .route("/courses/{id}/partials/header", get(course_header_partial))
@@ -71,10 +72,13 @@ pub fn router() -> Router<AppState> {
         .route("/calendar/partials/grid", get(master_calendar_grid_partial))
         .route("/staffing", get(staffing_page))
         .route("/employees", get(employees_page))
+        .route("/employees/hours", get(employee_hours_page))
+        .route("/employees/hours/export.csv", get(employee_hours_export_csv))
         .route("/subjects", get(subjects_page))
         .route("/classrooms", get(classrooms_page))
         .route("/students", get(students_page))
         .route("/holidays", get(holidays_page))
+        .route("/help", get(help_page))
 }
 
 // --- View Models ---
@@ -104,6 +108,8 @@ pub struct CourseCardView {
     pub color_code: String,
     pub track_tag: &'static str,
     pub missing_teachers_count: usize,
+    pub is_over_scheduled: bool,
+    pub over_hours_display: String,
 }
 
 pub struct CourseProjectGroup {
@@ -136,6 +142,7 @@ pub struct CourseHeaderView {
     pub scheduled_hours: Decimal,
     pub remaining_hours: Decimal,
     pub remaining_is_zero: bool,
+    pub remaining_is_negative: bool,
     pub progress_pct: i32,
     pub projected_end_date: String,
     pub total_lesson_days: i32,
@@ -149,13 +156,18 @@ pub struct CourseHeaderView {
     pub color_code: String,
     pub course_warnings: Vec<String>,
     pub missing_teachers_count: usize,
+    pub missing_teachers_unplaced_hours: Decimal,
+    pub is_over_scheduled: bool,
+    pub oversched_items: Vec<String>,
     pub default_shift_from_date: String,
     pub has_stage_entries: bool,
 }
 
 pub struct CalendarEntryChip {
     pub id: i32,
+    pub subject_id: i32,
     pub subject_name: String,
+    pub employee_id: i32,
     pub employee_name: String,
     pub employee_color: String,
     pub classroom_name: String,
@@ -492,6 +504,12 @@ pub struct StaffingCourseCard {
     pub total_subjects: usize,
     pub staffed_subjects: usize,
     pub missing_count: usize,
+    pub total_required_hours: String,
+    pub total_scheduled_hours: String,
+    pub hours_complete: bool,
+    pub classroom_required_hours: String,
+    pub stage_required_hours: String,
+    pub has_stage_breakdown: bool,
     pub subjects: Vec<StaffingSubjectRow>,
 }
 
@@ -765,18 +783,44 @@ async fn build_course_header(
 
     let mut course_warnings: Vec<String> = Vec::new();
     let mut missing_teachers_count: usize = 0;
+    let mut missing_teachers_unplaced_hours = Decimal::ZERO;
+    let mut total_subjects_remaining = Decimal::ZERO;
+    let mut oversched_items: Vec<String> = Vec::new();
+
+    if course.scheduled_hours > course.total_hours {
+        let course_over = course.scheduled_hours - course.total_hours;
+        oversched_items.push(tr.oversched_course_total_line(
+            course.scheduled_hours,
+            course.total_hours,
+            course_over,
+        ));
+    }
+
     for row in warning_rows {
+        if row.scheduled_hours > row.required_hours {
+            let subj_over = row.scheduled_hours - row.required_hours;
+            oversched_items.push(tr.oversched_subject_line(
+                &row.subject_name,
+                row.scheduled_hours,
+                row.required_hours,
+                subj_over,
+            ));
+        }
         let remaining = (row.required_hours - row.scheduled_hours).max(Decimal::ZERO);
+        total_subjects_remaining += remaining;
         if !row.subject_category.eq_ignore_ascii_case("STAGE") && row.qualified_count == 0 {
             missing_teachers_count += 1;
             if remaining > Decimal::ZERO {
+                missing_teachers_unplaced_hours += remaining;
                 course_warnings.push(tr.missing_teacher_warning(&row.subject_name, remaining));
             }
         }
     }
 
+    let is_over_scheduled = !oversched_items.is_empty();
+
     let subjects_hours_match = subjects_required_hours == course.total_hours;
-    let has_remaining = course.remaining_hours > Decimal::ZERO;
+    let has_remaining = total_subjects_remaining > Decimal::ZERO;
     let has_classroom = course.classroom_id.is_some();
     let can_auto_distribute = subjects_hours_match && has_remaining && has_classroom;
     let auto_distribute_disabled_reason = tr.auto_distribute_reason(
@@ -863,7 +907,8 @@ async fn build_course_header(
         stage_hours: course.stage_hours,
         scheduled_hours: course.scheduled_hours,
         remaining_hours: course.remaining_hours,
-        remaining_is_zero: course.remaining_hours <= Decimal::ZERO,
+        remaining_is_zero: course.remaining_hours == Decimal::ZERO,
+        remaining_is_negative: course.remaining_hours < Decimal::ZERO,
         progress_pct,
         projected_end_date: projection.projected_end_date.format("%Y-%m-%d").to_string(),
         total_lesson_days: projection.total_lesson_days,
@@ -880,6 +925,9 @@ async fn build_course_header(
         color_code: resolve_course_color(course.color_code.as_deref(), course.session_type),
         course_warnings,
         missing_teachers_count,
+        missing_teachers_unplaced_hours,
+        is_over_scheduled,
+        oversched_items,
         default_shift_from_date,
         has_stage_entries,
     })
@@ -987,7 +1035,9 @@ async fn build_calendar_month(
             .or_default()
             .push(CalendarEntryChip {
                 id: e.id,
+                subject_id: e.subject_id,
                 subject_name: e.subject_name,
+                employee_id: e.employee_id,
                 employee_name: e.employee_name,
                 employee_color: e.employee_color,
                 classroom_name: e.classroom_name,
@@ -1247,6 +1297,26 @@ async fn dashboard_page(
         .map(|(cid, cnt)| (cid as i32, cnt as usize))
         .collect();
 
+    let subject_over_rows: Vec<(i32, Decimal)> = sqlx::query_as(
+        "SELECT
+             cs.course_id::INT AS course_id,
+             COALESCE(
+                 SUM(GREATEST(COALESCE(se_agg.scheduled_hours, 0) - cs.required_hours, 0)),
+                 0
+             ) AS subject_over_hours
+         FROM course_subjects cs
+         LEFT JOIN (
+             SELECT course_id, subject_id, SUM(hours_count) AS scheduled_hours
+             FROM schedule_entries
+             GROUP BY course_id, subject_id
+         ) se_agg ON se_agg.course_id = cs.course_id AND se_agg.subject_id = cs.subject_id
+         GROUP BY cs.course_id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let subject_over_by_course: HashMap<i32, Decimal> = subject_over_rows.into_iter().collect();
+
     let total_courses_count = courses.len();
     let mut morning_courses_count = 0_usize;
     let mut afternoon_courses_count = 0_usize;
@@ -1288,6 +1358,14 @@ async fn dashboard_page(
         let track_tag = tr.track_tag(&c.name, c.parent_course_id, c.session_type);
         let color_code = resolve_course_color(c.color_code.as_deref(), c.session_type);
 
+        let course_over = (c.scheduled_hours - c.total_hours).max(Decimal::ZERO);
+        let subject_over = subject_over_by_course
+            .get(&c.id)
+            .copied()
+            .unwrap_or(Decimal::ZERO);
+        let is_over_scheduled = course_over > Decimal::ZERO || subject_over > Decimal::ZERO;
+        let over_hours_display = format_hours_2dp(course_over.max(subject_over));
+
         let card = CourseCardView {
             id: c.id,
             name: c.name,
@@ -1316,6 +1394,8 @@ async fn dashboard_page(
             color_code,
             track_tag,
             missing_teachers_count: missing_by_course.get(&c.id).copied().unwrap_or(0),
+            is_over_scheduled,
+            over_hours_display,
         };
 
         if let Some(pid) = c.parent_course_id {
@@ -2752,6 +2832,22 @@ async fn staffing_page(
         let missing_count = subjects.iter().filter(|s| s.missing_teacher).count();
         let staffed_subjects = total_subjects.saturating_sub(missing_count);
 
+        let mut total_req = Decimal::ZERO;
+        let mut total_sched = Decimal::ZERO;
+        let mut classroom_req = Decimal::ZERO;
+        let mut stage_req = Decimal::ZERO;
+        for s in &subjects {
+            total_req += s.required_hours;
+            total_sched += s.scheduled_hours;
+            if s.is_stage {
+                stage_req += s.required_hours;
+            } else {
+                classroom_req += s.required_hours;
+            }
+        }
+        let hours_complete = total_req > Decimal::ZERO && total_sched >= total_req;
+        let has_stage_breakdown = classroom_req > Decimal::ZERO && stage_req > Decimal::ZERO;
+
         let card = StaffingCourseCard {
             id: c.id,
             name: c.name.clone(),
@@ -2761,6 +2857,12 @@ async fn staffing_page(
             total_subjects,
             staffed_subjects,
             missing_count,
+            total_required_hours: format_hours_2dp(total_req),
+            total_scheduled_hours: format_hours_2dp(total_sched),
+            hours_complete,
+            classroom_required_hours: format_hours_2dp(classroom_req),
+            stage_required_hours: format_hours_2dp(stage_req),
+            has_stage_breakdown,
             subjects,
         };
 
@@ -2823,5 +2925,573 @@ async fn staffing_page(
         has_active_filters,
         project_groups,
         standalone_courses,
+    }))
+}
+
+// --- Employee Hours Summary (/employees/hours & CSV) ---
+
+#[derive(Debug, Deserialize)]
+struct EmployeeHoursQuery {
+    employee_id: Option<String>,
+    course_id: Option<String>,
+    role: Option<String>,
+}
+
+pub struct EmployeeHoursBreakdownRow {
+    pub course_id: i32,
+    pub course_name: String,
+    pub subject_name: String,
+    pub subject_category: String,
+    pub assigned_hours: String,
+    pub used_hours: String,
+    pub remaining_hours: String,
+    pub remaining_status: &'static str,
+    pub shared_count: usize,
+}
+
+pub struct EmployeeHoursRowView {
+    pub id: i32,
+    pub full_name: String,
+    pub role_function: String,
+    pub employment_type: String,
+    pub color_code: String,
+    pub assigned_hours: String,
+    pub used_hours: String,
+    pub remaining_hours: String,
+    pub remaining_status: &'static str,
+    pub utilization_label: String,
+    pub utilization_pct: i32,
+    pub utilization_bar_pct: i32,
+    pub is_over_allocated: bool,
+    pub has_shared_subjects: bool,
+    pub breakdown: Vec<EmployeeHoursBreakdownRow>,
+}
+
+#[derive(Debug, FromRow)]
+struct EhCourseSubjectRow {
+    course_id: i32,
+    course_name: String,
+    subject_id: i32,
+    subject_name: String,
+    subject_category: String,
+    required_hours: Decimal,
+}
+
+#[derive(Debug, FromRow)]
+struct EhScheduledRow {
+    employee_id: i32,
+    course_id: i32,
+    course_name: String,
+    subject_id: i32,
+    subject_name: String,
+    subject_category: String,
+    used_hours: Decimal,
+}
+
+pub struct EmployeeFilterOption {
+    pub id: i32,
+    pub full_name: String,
+    pub role_function: String,
+}
+
+#[derive(Template)]
+#[template(path = "employee_hours.html")]
+struct EmployeeHoursPageTemplate {
+    active_nav: &'static str,
+    current_user: AuthUser,
+    tr: I18n,
+    school_name: String,
+    generated_at: String,
+    kpi_employees: usize,
+    kpi_assigned_hours: String,
+    kpi_used_hours: String,
+    kpi_remaining_hours: String,
+    kpi_remaining_status: &'static str,
+    any_shared_subjects: bool,
+    rows: Vec<EmployeeHoursRowView>,
+    courses_options: Vec<CourseOption>,
+    employees_options: Vec<EmployeeFilterOption>,
+    selected_employee_id: i32,
+    selected_course_id: i32,
+    selected_role: String,
+    has_active_filters: bool,
+    csv_export_url: String,
+}
+
+fn normalize_role_filter(raw: &Option<String>) -> &'static str {
+    match raw.as_deref().map(str::trim).map(str::to_lowercase).as_deref() {
+        Some("teacher") => "teacher",
+        Some("tutor") => "tutor",
+        Some("cooperator") => "cooperator",
+        _ => "all",
+    }
+}
+
+fn matches_role_filter(role_function: &str, filter: &str) -> bool {
+    let rf = role_function.to_lowercase();
+    let is_teacher = rf.contains("docente") || rf.contains("teacher");
+    let is_tutor = rf.contains("tutor");
+    match filter {
+        "teacher" => is_teacher,
+        "tutor" => is_tutor,
+        "cooperator" => !is_teacher && !is_tutor,
+        _ => true,
+    }
+}
+
+fn format_hours_2dp(val: Decimal) -> String {
+    format!("{:.2}", val.round_dp(2))
+}
+
+fn remaining_status_code(assigned: Decimal, used: Decimal, remaining: Decimal) -> &'static str {
+    if remaining < Decimal::ZERO {
+        "negative"
+    } else if remaining == Decimal::ZERO {
+        if assigned > Decimal::ZERO || used > Decimal::ZERO {
+            "zero"
+        } else {
+            "none"
+        }
+    } else {
+        "positive"
+    }
+}
+
+fn csv_escape_field(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        let escaped = field.replace('"', "\"\"");
+        format!("\"{escaped}\"")
+    } else {
+        field.to_string()
+    }
+}
+
+struct EmployeeHoursComputed {
+    rows: Vec<EmployeeHoursRowView>,
+    kpi_employees: usize,
+    kpi_assigned: Decimal,
+    kpi_used: Decimal,
+    kpi_remaining: Decimal,
+    any_shared_subjects: bool,
+    courses_options: Vec<CourseOption>,
+    employees_options: Vec<EmployeeFilterOption>,
+    selected_employee_id: i32,
+    selected_course_id: i32,
+    selected_role: &'static str,
+    has_active_filters: bool,
+}
+
+async fn compute_employee_hours(
+    pool: &PgPool,
+    query: &EmployeeHoursQuery,
+) -> Result<EmployeeHoursComputed, AppError> {
+    let selected_employee_id = parse_opt_i32(&query.employee_id).unwrap_or(0);
+    let selected_course_id = parse_opt_i32(&query.course_id).unwrap_or(0);
+    let selected_role = normalize_role_filter(&query.role);
+    let has_active_filters =
+        selected_employee_id > 0 || selected_course_id > 0 || selected_role != "all";
+
+    let all_employees = sqlx::query_as::<_, Employee>(
+        "SELECT id, first_name, last_name, email, phone, color_code,
+                employment_type, role_function, contract_role,
+                holds_corporate_office, profile_description, assigned_units
+         FROM employees
+         ORDER BY last_name ASC, first_name ASC, id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let employees_options: Vec<EmployeeFilterOption> = all_employees
+        .iter()
+        .map(|e| EmployeeFilterOption {
+            id: e.id,
+            full_name: format!("{} {}", e.first_name, e.last_name),
+            role_function: e.role_function.clone(),
+        })
+        .collect();
+
+    let courses_options = sqlx::query_as::<_, CourseOption>(
+        "SELECT id, name FROM courses ORDER BY COALESCE(parent_course_id, id) ASC, parent_course_id NULLS FIRST, id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let course_filter = if selected_course_id > 0 {
+        Some(selected_course_id)
+    } else {
+        None
+    };
+
+    // Fetch all course_subjects (optionally filtered to one course)
+    let cs_rows = sqlx::query_as::<_, EhCourseSubjectRow>(
+        "SELECT
+             cs.course_id::INT AS course_id,
+             c.name AS course_name,
+             cs.subject_id::INT AS subject_id,
+             s.name AS subject_name,
+             s.category AS subject_category,
+             cs.required_hours
+         FROM course_subjects cs
+         JOIN courses c ON c.id = cs.course_id
+         JOIN subjects s ON s.id = cs.subject_id
+         WHERE ($1::INT IS NULL OR cs.course_id = $1)
+         ORDER BY c.name ASC, s.name ASC",
+    )
+    .bind(course_filter)
+    .fetch_all(pool)
+    .await?;
+
+    // Fetch all employee_subjects links
+    let es_links: Vec<(i64, i64)> =
+        sqlx::query_as("SELECT employee_id, subject_id FROM employee_subjects")
+            .fetch_all(pool)
+            .await?;
+
+    let mut emp_subjects: HashMap<i32, HashSet<i32>> = HashMap::new();
+    let mut subject_emp_counts: HashMap<i32, usize> = HashMap::new();
+    for (eid, sid) in es_links {
+        let eid_i32 = eid as i32;
+        let sid_i32 = sid as i32;
+        if emp_subjects.entry(eid_i32).or_default().insert(sid_i32) {
+            *subject_emp_counts.entry(sid_i32).or_insert(0) += 1;
+        }
+    }
+
+    // Fetch scheduled (used) hours grouped by (employee_id, course_id, subject_id)
+    let sched_rows = sqlx::query_as::<_, EhScheduledRow>(
+        "SELECT
+             se.employee_id,
+             se.course_id,
+             c.name AS course_name,
+             se.subject_id,
+             s.name AS subject_name,
+             s.category AS subject_category,
+             COALESCE(SUM(se.hours_count), 0) AS used_hours
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         WHERE ($1::INT IS NULL OR se.course_id = $1)
+         GROUP BY se.employee_id, se.course_id, c.name, se.subject_id, s.name, s.category",
+    )
+    .bind(course_filter)
+    .fetch_all(pool)
+    .await?;
+
+    let mut used_by_emp: HashMap<i32, HashMap<(i32, i32), EhScheduledRow>> = HashMap::new();
+    for r in sched_rows {
+        used_by_emp
+            .entry(r.employee_id)
+            .or_default()
+            .insert((r.course_id, r.subject_id), r);
+    }
+
+    let mut rows_with_sort: Vec<(Decimal, Decimal, String, EmployeeHoursRowView)> = Vec::new();
+    let mut dedup_assigned_pairs: HashMap<(i32, i32), Decimal> = HashMap::new();
+    let mut kpi_used = Decimal::ZERO;
+    let mut any_shared_subjects = false;
+
+    for emp in all_employees {
+        if selected_employee_id > 0 && emp.id != selected_employee_id {
+            continue;
+        }
+        if !matches_role_filter(&emp.role_function, selected_role) {
+            continue;
+        }
+
+        let linked_subjs = emp_subjects.get(&emp.id);
+        let mut emp_used_map = used_by_emp.remove(&emp.id).unwrap_or_default();
+
+        let mut assigned_total = Decimal::ZERO;
+        let mut used_total = Decimal::ZERO;
+        let mut has_shared = false;
+        let mut breakdown: Vec<EmployeeHoursBreakdownRow> = Vec::new();
+
+        // 1. Linked course_subjects for this employee
+        if let Some(subjs) = linked_subjs {
+            for cs in &cs_rows {
+                if !subjs.contains(&cs.subject_id) {
+                    continue;
+                }
+                let shared_count = *subject_emp_counts.get(&cs.subject_id).unwrap_or(&1);
+                if shared_count > 1 {
+                    has_shared = true;
+                    any_shared_subjects = true;
+                }
+                let used = emp_used_map
+                    .remove(&(cs.course_id, cs.subject_id))
+                    .map(|r| r.used_hours)
+                    .unwrap_or(Decimal::ZERO);
+                let rem = cs.required_hours - used;
+
+                assigned_total += cs.required_hours;
+                used_total += used;
+                dedup_assigned_pairs
+                    .entry((cs.course_id, cs.subject_id))
+                    .or_insert(cs.required_hours);
+
+                breakdown.push(EmployeeHoursBreakdownRow {
+                    course_id: cs.course_id,
+                    course_name: cs.course_name.clone(),
+                    subject_name: cs.subject_name.clone(),
+                    subject_category: cs.subject_category.clone(),
+                    assigned_hours: format_hours_2dp(cs.required_hours),
+                    used_hours: format_hours_2dp(used),
+                    remaining_hours: format_hours_2dp(rem),
+                    remaining_status: remaining_status_code(cs.required_hours, used, rem),
+                    shared_count,
+                });
+            }
+        }
+
+        // 2. Any scheduled lessons for subjects NOT explicitly linked in employee_subjects (e.g., Stage tutor fallback)
+        let mut extra_used: Vec<EhScheduledRow> = emp_used_map.into_values().collect();
+        extra_used.sort_by(|a, b| {
+            a.course_name
+                .cmp(&b.course_name)
+                .then(a.subject_name.cmp(&b.subject_name))
+        });
+        for extra in extra_used {
+            used_total += extra.used_hours;
+            let rem = Decimal::ZERO - extra.used_hours;
+            breakdown.push(EmployeeHoursBreakdownRow {
+                course_id: extra.course_id,
+                course_name: extra.course_name,
+                subject_name: extra.subject_name,
+                subject_category: extra.subject_category,
+                assigned_hours: format_hours_2dp(Decimal::ZERO),
+                used_hours: format_hours_2dp(extra.used_hours),
+                remaining_hours: format_hours_2dp(rem),
+                remaining_status: remaining_status_code(Decimal::ZERO, extra.used_hours, rem),
+                shared_count: 1,
+            });
+        }
+
+        // When filtering to a specific course, omit employees who have no link and no scheduled hours in that course
+        if selected_course_id > 0
+            && selected_employee_id == 0
+            && assigned_total == Decimal::ZERO
+            && used_total == Decimal::ZERO
+        {
+            continue;
+        }
+
+        let remaining_total = assigned_total - used_total;
+        kpi_used += used_total;
+
+        let (utilization_pct, utilization_bar_pct, utilization_label) =
+            if assigned_total > Decimal::ZERO {
+                let raw_pct = ((used_total * Decimal::from(100)) / assigned_total)
+                    .round()
+                    .to_i32()
+                    .unwrap_or(0);
+                (raw_pct, raw_pct.clamp(0, 100), format!("{raw_pct}%"))
+            } else if used_total > Decimal::ZERO {
+                (100, 100, "—".to_string())
+            } else {
+                (0, 0, "—".to_string())
+            };
+
+        let full_name = format!("{} {}", emp.first_name, emp.last_name);
+        let sort_name = format!("{} {}", emp.last_name, emp.first_name);
+
+        let view = EmployeeHoursRowView {
+            id: emp.id,
+            full_name,
+            role_function: emp.role_function,
+            employment_type: emp.employment_type,
+            color_code: emp.color_code,
+            assigned_hours: format_hours_2dp(assigned_total),
+            used_hours: format_hours_2dp(used_total),
+            remaining_hours: format_hours_2dp(remaining_total),
+            remaining_status: remaining_status_code(assigned_total, used_total, remaining_total),
+            utilization_label,
+            utilization_pct,
+            utilization_bar_pct,
+            is_over_allocated: remaining_total < Decimal::ZERO,
+            has_shared_subjects: has_shared,
+            breakdown,
+        };
+
+        rows_with_sort.push((used_total, assigned_total, sort_name, view));
+    }
+
+    // Sort by used_hours DESC, assigned_hours DESC, then surname ASC
+    rows_with_sort.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(b.1.cmp(&a.1))
+            .then(a.2.cmp(&b.2))
+    });
+
+    let rows: Vec<EmployeeHoursRowView> = rows_with_sort.into_iter().map(|(_, _, _, v)| v).collect();
+    let kpi_employees = rows.len();
+    let kpi_assigned: Decimal = dedup_assigned_pairs.values().copied().sum();
+    let kpi_remaining = kpi_assigned - kpi_used;
+
+    Ok(EmployeeHoursComputed {
+        rows,
+        kpi_employees,
+        kpi_assigned,
+        kpi_used,
+        kpi_remaining,
+        any_shared_subjects,
+        courses_options,
+        employees_options,
+        selected_employee_id,
+        selected_course_id,
+        selected_role,
+        has_active_filters,
+    })
+}
+
+async fn employee_hours_page(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Query(query): Query<EmployeeHoursQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let data = compute_employee_hours(&state.pool, &query).await?;
+
+    let school_name: String = sqlx::query_scalar(
+        "SELECT name FROM school_settings ORDER BY id ASC LIMIT 1",
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or_else(|| tr.t("poster.org_fallback").to_string());
+
+    let mut params: Vec<String> = Vec::new();
+    if data.selected_employee_id > 0 {
+        params.push(format!("employee_id={}", data.selected_employee_id));
+    }
+    if data.selected_course_id > 0 {
+        params.push(format!("course_id={}", data.selected_course_id));
+    }
+    if data.selected_role != "all" {
+        params.push(format!("role={}", data.selected_role));
+    }
+    let csv_export_url = if params.is_empty() {
+        "/employees/hours/export.csv".to_string()
+    } else {
+        format!("/employees/hours/export.csv?{}", params.join("&"))
+    };
+
+    let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
+
+    Ok(HtmlTemplate(EmployeeHoursPageTemplate {
+        active_nav: "employees",
+        current_user,
+        tr,
+        school_name,
+        generated_at,
+        kpi_employees: data.kpi_employees,
+        kpi_assigned_hours: format_hours_2dp(data.kpi_assigned),
+        kpi_used_hours: format_hours_2dp(data.kpi_used),
+        kpi_remaining_hours: format_hours_2dp(data.kpi_remaining),
+        kpi_remaining_status: remaining_status_code(
+            data.kpi_assigned,
+            data.kpi_used,
+            data.kpi_remaining,
+        ),
+        any_shared_subjects: data.any_shared_subjects,
+        rows: data.rows,
+        courses_options: data.courses_options,
+        employees_options: data.employees_options,
+        selected_employee_id: data.selected_employee_id,
+        selected_course_id: data.selected_course_id,
+        selected_role: data.selected_role.to_string(),
+        has_active_filters: data.has_active_filters,
+        csv_export_url,
+    }))
+}
+
+async fn employee_hours_export_csv(
+    State(state): State<AppState>,
+    Query(query): Query<EmployeeHoursQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let data = compute_employee_hours(&state.pool, &query).await?;
+    let today_it = Local::now().format("%d-%m-%Y").to_string();
+
+    let mut csv = String::with_capacity(512 + data.rows.len() * 140);
+    // UTF-8 BOM for Excel / LibreOffice Calc accented characters
+    csv.push('\u{FEFF}');
+    csv.push_str(&format!(
+        "Report Date,{today_it}\r\nEmployee,Role,Employment Type,Assigned Hours,Used Hours,Remaining Hours,Utilization,Shared Subjects,Breakdown\r\n"
+    ));
+
+    for row in &data.rows {
+        let breakdown_text = row
+            .breakdown
+            .iter()
+            .map(|b| {
+                format!(
+                    "{} - {} (Assigned {}h / Used {}h / Remaining {}h)",
+                    b.course_name, b.subject_name, b.assigned_hours, b.used_hours, b.remaining_hours
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" | ");
+
+        let fields = [
+            csv_escape_field(&row.full_name),
+            csv_escape_field(&row.role_function),
+            csv_escape_field(&row.employment_type),
+            row.assigned_hours.clone(),
+            row.used_hours.clone(),
+            row.remaining_hours.clone(),
+            csv_escape_field(&row.utilization_label),
+            if row.has_shared_subjects {
+                "Yes".to_string()
+            } else {
+                "No".to_string()
+            },
+            csv_escape_field(&breakdown_text),
+        ];
+        csv.push_str(&fields.join(","));
+        csv.push_str("\r\n");
+    }
+
+    let content_disposition =
+        format!("attachment; filename=\"employee_hours_{today_it}.csv\"");
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, content_disposition),
+        ],
+        csv,
+    ))
+}
+
+// --- Built-in Bilingual User Manual (/help) ---
+
+#[derive(Template)]
+#[template(path = "help.html")]
+struct HelpPageTemplate {
+    active_nav: &'static str,
+    current_user: AuthUser,
+    tr: I18n,
+    school_name: String,
+    generated_at: String,
+}
+
+async fn help_page(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+) -> Result<impl IntoResponse, AppError> {
+    let school_name: String =
+        sqlx::query_scalar("SELECT name FROM school_settings ORDER BY id ASC LIMIT 1")
+            .fetch_optional(&state.pool)
+            .await?
+            .unwrap_or_else(|| tr.t("poster.org_fallback").to_string());
+
+    let generated_at = Local::now().format("%d-%m-%Y").to_string();
+
+    Ok(HtmlTemplate(HelpPageTemplate {
+        active_nav: "help",
+        current_user,
+        tr,
+        school_name,
+        generated_at,
     }))
 }

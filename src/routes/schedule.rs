@@ -3,10 +3,11 @@ use std::collections::{HashMap, HashSet};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
     Extension, Json, Router,
 };
-use chrono::NaiveTime;
+use chrono::{NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
 use sqlx::FromRow;
 
@@ -15,10 +16,13 @@ use crate::{
     i18n::{format_date_it, I18n},
     models::{
         AvailabilityQuery, AvailabilityResponse, Classroom, ClassroomAvailability,
-        CreateScheduleEntry, Employee, EmployeeAvailability, Holiday, ScheduleEntry,
-        ScheduleEntryView, ScheduleQuery, ShiftChangeItem, ShiftScheduleRequest,
-        ShiftScheduleResponse, SwapScheduleRequest, SwapScheduleResponse,
+        CollisionOverwritePreview, CollisionShiftItem, CollisionShiftPreview, Course,
+        CreateScheduleEntry, CreateScheduleOutcome, Employee, EmployeeAvailability, Holiday,
+        OccupyingLessonInfo, ScheduleEntry, ScheduleEntryView, ScheduleQuery, ShiftChangeItem,
+        ShiftScheduleRequest, ShiftScheduleResponse, SlotCollisionResponse, SwapScheduleRequest,
+        SwapScheduleResponse,
     },
+    routes::courses::step_active_days,
     AppState,
 };
 
@@ -71,14 +75,156 @@ async fn list_schedule(
     Ok(Json(entries))
 }
 
+async fn collect_slot_external_conflicts(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tr: I18n,
+    employee_id: i32,
+    employee_name: &str,
+    classroom_id: i32,
+    classroom_name: &str,
+    course_id: i32,
+    course_name: &str,
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+    exclude_ids: &[i32],
+    conflicts: &mut Vec<String>,
+) -> Result<(), sqlx::Error> {
+    let date_str = format_date_it(lesson_date);
+
+    // 1. External employee overlap
+    let emp_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.employee_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(employee_id)
+    .bind(exclude_ids)
+    .bind(lesson_date)
+    .bind(start_time)
+    .bind(end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in emp_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg = tr.swap_employee_conflict_err(
+            employee_name,
+            &date_str,
+            &c.course_name,
+            &c.classroom_name,
+            &win,
+        );
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    // 2. External classroom overlap
+    let room_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.classroom_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(classroom_id)
+    .bind(exclude_ids)
+    .bind(lesson_date)
+    .bind(start_time)
+    .bind(end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in room_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg =
+            tr.swap_classroom_conflict_err(classroom_name, &date_str, &c.course_name, &win);
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    // 3. Same-course overlap outside excluded entries
+    let course_conflicts = sqlx::query_as::<_, SwapConflictDetail>(
+        "SELECT c.name AS course_name, s.name AS subject_name, cl.name AS classroom_name,
+                se.start_time, se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND NOT (se.id = ANY($2))
+           AND se.lesson_range && tsrange($3::date + $4::time, $3::date + $5::time, '[)')
+         ORDER BY se.start_time, se.id",
+    )
+    .bind(course_id)
+    .bind(exclude_ids)
+    .bind(lesson_date)
+    .bind(start_time)
+    .bind(end_time)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for c in course_conflicts {
+        let win = format!(
+            "{}–{}",
+            c.start_time.format("%H:%M"),
+            c.end_time.format("%H:%M")
+        );
+        let msg = tr.swap_course_conflict_err(course_name, &date_str, &c.subject_name, &win);
+        if !conflicts.contains(&msg) {
+            conflicts.push(msg);
+        }
+    }
+
+    Ok(())
+}
+
 async fn create_schedule_entry(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Json(payload): Json<CreateScheduleEntry>,
-) -> Result<(StatusCode, Json<ScheduleEntry>), AppError> {
+) -> Result<Response, AppError> {
     if payload.end_time <= payload.start_time {
         return Err(AppError::BadRequest(
             "end_time must be after start_time.".to_string(),
         ));
+    }
+
+    let mode = payload
+        .collision_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+
+    if let Some(ref m) = mode {
+        if m != "check" && m != "overwrite" && m != "shift" {
+            return Err(AppError::BadRequest(
+                "collision_mode must be 'check', 'overwrite', or 'shift'.".to_string(),
+            ));
+        }
     }
 
     let hours_count = match payload.hours_count {
@@ -89,28 +235,404 @@ async fn create_schedule_entry(
         }
     };
 
-    let entry = sqlx::query_as::<_, ScheduleEntry>(
-        "INSERT INTO schedule_entries (
-             course_id, employee_id, subject_id, classroom_id,
-             lesson_date, start_time, end_time, hours_count, notes
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, course_id, employee_id, subject_id, classroom_id,
-                   lesson_date, start_time, end_time, hours_count, notes",
+    let mut tx = state.pool.begin().await?;
+
+    let course = sqlx::query_as::<_, Course>(
+        "SELECT id, name, description, total_hours, classroom_hours, stage_hours,
+                start_date, session_type, daily_start_time, daily_hours,
+                classroom_id, active_weekdays, parent_course_id, color_code
+         FROM courses
+         WHERE id = $1",
     )
     .bind(payload.course_id)
-    .bind(payload.employee_id)
-    .bind(payload.subject_id)
-    .bind(payload.classroom_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Course {} not found.", payload.course_id)))?;
+
+    // Lock all schedule entries of this course in deterministic ID order
+    let _locked: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM schedule_entries WHERE course_id = $1 ORDER BY id ASC FOR UPDATE",
+    )
+    .bind(payload.course_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    // Check for same-course overlapping entries on the target date/time window
+    let overlapping = sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND se.lesson_range && tsrange($2::date + $3::time, $2::date + $4::time, '[)')
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(payload.course_id)
     .bind(payload.lesson_date)
     .bind(payload.start_time)
     .bind(payload.end_time)
-    .bind(hours_count)
-    .bind(&payload.notes)
-    .fetch_one(&state.pool)
+    .fetch_all(&mut *tx)
     .await?;
 
-    Ok((StatusCode::CREATED, Json(entry)))
+    // Fast path: no same-course collision -> insert directly (unless explicit 'check' only)
+    if overlapping.is_empty() && mode.as_deref() != Some("check") {
+        let entry = sqlx::query_as::<_, ScheduleEntry>(
+            "INSERT INTO schedule_entries (
+                 course_id, employee_id, subject_id, classroom_id,
+                 lesson_date, start_time, end_time, hours_count, notes
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, course_id, employee_id, subject_id, classroom_id,
+                       lesson_date, start_time, end_time, hours_count, notes",
+        )
+        .bind(payload.course_id)
+        .bind(payload.employee_id)
+        .bind(payload.subject_id)
+        .bind(payload.classroom_id)
+        .bind(payload.lesson_date)
+        .bind(payload.start_time)
+        .bind(payload.end_time)
+        .bind(hours_count)
+        .bind(&payload.notes)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(CreateScheduleOutcome {
+                entry,
+                replaced_count: 0,
+                shifted_count: 0,
+            }),
+        )
+            .into_response());
+    }
+
+    // Fetch new employee & classroom display names for clear localized conflict messages
+    let new_emp_name: String = sqlx::query_scalar(
+        "SELECT first_name || ' ' || last_name FROM employees WHERE id = $1",
+    )
+    .bind(payload.employee_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::BadRequest("Selected employee not found.".to_string()))?;
+
+    let new_room_name: String =
+        sqlx::query_scalar("SELECT name FROM classrooms WHERE id = $1")
+            .bind(payload.classroom_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::BadRequest("Selected classroom not found.".to_string()))?;
+
+    let overlap_ids: Vec<i32> = overlapping.iter().map(|e| e.id).collect();
+
+    // --- Compute Overwrite conflict check ---
+    let mut overwrite_conflicts: Vec<String> = Vec::new();
+    collect_slot_external_conflicts(
+        &mut tx,
+        tr,
+        payload.employee_id,
+        &new_emp_name,
+        payload.classroom_id,
+        &new_room_name,
+        payload.course_id,
+        &course.name,
+        payload.lesson_date,
+        payload.start_time,
+        payload.end_time,
+        &overlap_ids,
+        &mut overwrite_conflicts,
+    )
+    .await?;
+
+    // If caller explicitly chose OVERWRITE, execute atomically inside transaction
+    if mode.as_deref() == Some("overwrite") {
+        if !overwrite_conflicts.is_empty() {
+            return Err(AppError::Conflict(overwrite_conflicts.join(" | ")));
+        }
+
+        let replaced_count = if !overlap_ids.is_empty() {
+            sqlx::query("DELETE FROM schedule_entries WHERE id = ANY($1)")
+                .bind(&overlap_ids)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected() as usize
+        } else {
+            0
+        };
+
+        let entry = sqlx::query_as::<_, ScheduleEntry>(
+            "INSERT INTO schedule_entries (
+                 course_id, employee_id, subject_id, classroom_id,
+                 lesson_date, start_time, end_time, hours_count, notes
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, course_id, employee_id, subject_id, classroom_id,
+                       lesson_date, start_time, end_time, hours_count, notes",
+        )
+        .bind(payload.course_id)
+        .bind(payload.employee_id)
+        .bind(payload.subject_id)
+        .bind(payload.classroom_id)
+        .bind(payload.lesson_date)
+        .bind(payload.start_time)
+        .bind(payload.end_time)
+        .bind(hours_count)
+        .bind(&payload.notes)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(CreateScheduleOutcome {
+                entry,
+                replaced_count,
+                shifted_count: 0,
+            }),
+        )
+            .into_response());
+    }
+
+    // --- Compute Shift Right (+1 active teaching day) plan & conflict check ---
+    let active_set: HashSet<i32> = course.active_weekdays.iter().copied().collect();
+    let holidays = sqlx::query_as::<_, Holiday>(
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+         FROM holidays",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    // Shift the overlapping entry(ies) on payload.lesson_date AND all chronologically subsequent entries in this course
+    let shift_entries = sqlx::query_as::<_, ScheduleEntryView>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             se.employee_id,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             e.color_code AS employee_color,
+             se.subject_id,
+             s.name AS subject_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             se.notes
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND (
+               se.id = ANY($2)
+               OR se.lesson_date > $3
+               OR (se.lesson_date = $3 AND se.start_time >= $4)
+           )
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(payload.course_id)
+    .bind(&overlap_ids)
+    .bind(payload.lesson_date)
+    .bind(payload.start_time)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let shift_exclude_ids: Vec<i32> = shift_entries.iter().map(|e| e.id).collect();
+    let shift_plan: Vec<(&ScheduleEntryView, NaiveDate)> = shift_entries
+        .iter()
+        .map(|e| {
+            let next_d = step_active_days(e.lesson_date, 1, &active_set, &holidays);
+            (e, next_d)
+        })
+        .collect();
+
+    let mut shift_conflicts: Vec<String> = Vec::new();
+
+    // Check conflicts for the newly inserted lesson at (payload.lesson_date, start_time..end_time)
+    collect_slot_external_conflicts(
+        &mut tx,
+        tr,
+        payload.employee_id,
+        &new_emp_name,
+        payload.classroom_id,
+        &new_room_name,
+        payload.course_id,
+        &course.name,
+        payload.lesson_date,
+        payload.start_time,
+        payload.end_time,
+        &shift_exclude_ids,
+        &mut shift_conflicts,
+    )
+    .await?;
+
+    // Check conflicts for EVERY shifted lesson at its new active date
+    for &(entry, new_date) in &shift_plan {
+        collect_slot_external_conflicts(
+            &mut tx,
+            tr,
+            entry.employee_id,
+            &entry.employee_name,
+            entry.classroom_id,
+            &entry.classroom_name,
+            entry.course_id,
+            &entry.course_name,
+            new_date,
+            entry.start_time,
+            entry.end_time,
+            &shift_exclude_ids,
+            &mut shift_conflicts,
+        )
+        .await?;
+    }
+
+    // If caller explicitly chose SHIFT, execute atomically inside transaction
+    if mode.as_deref() == Some("shift") {
+        if !shift_conflicts.is_empty() {
+            return Err(AppError::Conflict(shift_conflicts.join(" | ")));
+        }
+
+        // 2-pass GiST-safe update for all shifted entries
+        for entry in &shift_entries {
+            sqlx::query(
+                "UPDATE schedule_entries
+                 SET lesson_date = DATE '1800-01-01' + ($1::INT % 50000)
+                 WHERE id = $1",
+            )
+            .bind(entry.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for &(entry, new_date) in &shift_plan {
+            sqlx::query("UPDATE schedule_entries SET lesson_date = $1 WHERE id = $2")
+                .bind(new_date)
+                .bind(entry.id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        // Insert the new lesson into the freed slot
+        let entry = sqlx::query_as::<_, ScheduleEntry>(
+            "INSERT INTO schedule_entries (
+                 course_id, employee_id, subject_id, classroom_id,
+                 lesson_date, start_time, end_time, hours_count, notes
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, course_id, employee_id, subject_id, classroom_id,
+                       lesson_date, start_time, end_time, hours_count, notes",
+        )
+        .bind(payload.course_id)
+        .bind(payload.employee_id)
+        .bind(payload.subject_id)
+        .bind(payload.classroom_id)
+        .bind(payload.lesson_date)
+        .bind(payload.start_time)
+        .bind(payload.end_time)
+        .bind(hours_count)
+        .bind(&payload.notes)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(CreateScheduleOutcome {
+                entry,
+                replaced_count: 0,
+                shifted_count: shift_entries.len(),
+            }),
+        )
+            .into_response());
+    }
+
+    // Otherwise (mode is None or "check"): roll back and return rich 409 collision preview payload
+    tx.rollback().await?;
+
+    let time_window = format!(
+        "{}–{}",
+        payload.start_time.format("%H:%M"),
+        payload.end_time.format("%H:%M")
+    );
+    let occupying_entries: Vec<OccupyingLessonInfo> = overlapping
+        .iter()
+        .map(|e| OccupyingLessonInfo {
+            id: e.id,
+            time_window: format!(
+                "{}–{}",
+                e.start_time.format("%H:%M"),
+                e.end_time.format("%H:%M")
+            ),
+            subject_name: e.subject_name.clone(),
+            employee_name: e.employee_name.clone(),
+            employee_color: e.employee_color.clone(),
+            classroom_name: e.classroom_name.clone(),
+        })
+        .collect();
+
+    let preview_items: Vec<CollisionShiftItem> = shift_plan
+        .iter()
+        .take(25)
+        .map(|&(e, new_date)| CollisionShiftItem {
+            entry_id: e.id,
+            subject_name: e.subject_name.clone(),
+            employee_name: e.employee_name.clone(),
+            employee_color: e.employee_color.clone(),
+            before_date: e.lesson_date,
+            after_date: new_date,
+            time_window: format!(
+                "{}–{}",
+                e.start_time.format("%H:%M"),
+                e.end_time.format("%H:%M")
+            ),
+        })
+        .collect();
+
+    let resp = SlotCollisionResponse {
+        collision: true,
+        error: tr.slot_collision_err(&format_date_it(payload.lesson_date), &time_window),
+        lesson_date: payload.lesson_date,
+        time_window,
+        occupying_entries,
+        overwrite: CollisionOverwritePreview {
+            can_proceed: overwrite_conflicts.is_empty(),
+            replaced_count: overlap_ids.len(),
+            conflicts: overwrite_conflicts,
+        },
+        shift: CollisionShiftPreview {
+            can_proceed: shift_conflicts.is_empty(),
+            shifted_count: shift_entries.len(),
+            old_start: shift_entries.first().map(|e| e.lesson_date),
+            old_end: shift_entries.last().map(|e| e.lesson_date),
+            new_start: shift_plan.first().map(|(_, d)| *d),
+            new_end: shift_plan.last().map(|(_, d)| *d),
+            preview_items,
+            conflicts: shift_conflicts,
+        },
+    };
+
+    Ok((StatusCode::CONFLICT, Json(resp)).into_response())
 }
 
 async fn delete_schedule_entry(
@@ -131,6 +653,7 @@ async fn delete_schedule_entry(
 
 #[derive(Debug, FromRow)]
 struct ConflictRow {
+    course_id: i32,
     employee_id: i32,
     classroom_id: i32,
     course_name: String,
@@ -152,6 +675,7 @@ async fn check_availability(
 
     let conflicts = sqlx::query_as::<_, ConflictRow>(
         "SELECT
+             se.course_id,
              se.employee_id,
              se.classroom_id,
              c.name AS course_name,
@@ -174,8 +698,15 @@ async fn check_availability(
 
     let mut employee_conflicts: HashMap<i32, Vec<String>> = HashMap::new();
     let mut classroom_conflicts: HashMap<i32, Vec<String>> = HashMap::new();
+    let mut same_course_employees: HashSet<i32> = HashSet::new();
+    let mut same_course_classrooms: HashSet<i32> = HashSet::new();
 
     for c in conflicts {
+        if query.course_id == Some(c.course_id) {
+            same_course_employees.insert(c.employee_id);
+            same_course_classrooms.insert(c.classroom_id);
+            continue;
+        }
         let time_window = format!(
             "{}-{}",
             c.start_time.format("%H:%M"),
@@ -237,10 +768,12 @@ async fn check_availability(
             let available = conflict_info.is_none();
             let teaches_subject = query.subject_id.is_some()
                 && qualified_employee_ids.contains(&i64::from(employee.id));
+            let same_course_occupied = same_course_employees.contains(&employee.id);
             EmployeeAvailability {
                 employee,
                 available,
                 conflict_info,
+                same_course_occupied,
                 teaches_subject,
             }
         })
@@ -257,10 +790,12 @@ async fn check_availability(
                 .remove(&classroom.id)
                 .map(|list| list.join("; "));
             let available = conflict_info.is_none();
+            let same_course_occupied = same_course_classrooms.contains(&classroom.id);
             ClassroomAvailability {
                 classroom,
                 available,
                 conflict_info,
+                same_course_occupied,
             }
         })
         .collect();

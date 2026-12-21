@@ -599,6 +599,67 @@ pub struct CreateScheduleEntry {
     pub end_time: NaiveTime,
     pub hours_count: Option<Decimal>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub collision_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateScheduleOutcome {
+    #[serde(flatten)]
+    pub entry: ScheduleEntry,
+    pub replaced_count: usize,
+    pub shifted_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OccupyingLessonInfo {
+    pub id: i32,
+    pub time_window: String,
+    pub subject_name: String,
+    pub employee_name: String,
+    pub employee_color: String,
+    pub classroom_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CollisionOverwritePreview {
+    pub can_proceed: bool,
+    pub replaced_count: usize,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CollisionShiftItem {
+    pub entry_id: i32,
+    pub subject_name: String,
+    pub employee_name: String,
+    pub employee_color: String,
+    pub before_date: NaiveDate,
+    pub after_date: NaiveDate,
+    pub time_window: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CollisionShiftPreview {
+    pub can_proceed: bool,
+    pub shifted_count: usize,
+    pub old_start: Option<NaiveDate>,
+    pub old_end: Option<NaiveDate>,
+    pub new_start: Option<NaiveDate>,
+    pub new_end: Option<NaiveDate>,
+    pub preview_items: Vec<CollisionShiftItem>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SlotCollisionResponse {
+    pub collision: bool,
+    pub error: String,
+    pub lesson_date: NaiveDate,
+    pub time_window: String,
+    pub occupying_entries: Vec<OccupyingLessonInfo>,
+    pub overwrite: CollisionOverwritePreview,
+    pub shift: CollisionShiftPreview,
 }
 
 #[derive(Debug, Deserialize)]
@@ -616,6 +677,7 @@ pub struct AvailabilityQuery {
     #[serde(deserialize_with = "deserialize_flexible_time")]
     pub end_time: NaiveTime,
     pub subject_id: Option<i32>,
+    pub course_id: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -624,6 +686,7 @@ pub struct EmployeeAvailability {
     pub employee: Employee,
     pub available: bool,
     pub conflict_info: Option<String>,
+    pub same_course_occupied: bool,
     pub teaches_subject: bool,
 }
 
@@ -633,6 +696,7 @@ pub struct ClassroomAvailability {
     pub classroom: Classroom,
     pub available: bool,
     pub conflict_info: Option<String>,
+    pub same_course_occupied: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -746,4 +810,96 @@ pub struct DeleteRangeResponse {
     pub first_date: Option<NaiveDate>,
     pub last_date: Option<NaiveDate>,
     pub subjects_summary: Vec<DeleteRangeSubjectSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateTimesRequest {
+    pub from_date: NaiveDate,
+    pub to_date: Option<NaiveDate>,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub new_start_time: NaiveTime,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub new_end_time: NaiveTime,
+    pub subject_id: Option<i64>,
+    #[serde(default)]
+    pub only_stage: bool,
+    pub employee_id: Option<i64>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateTimesResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub matched_count: usize,
+    pub updated_count: usize,
+    pub first_date: Option<NaiveDate>,
+    pub last_date: Option<NaiveDate>,
+    pub old_total_hours: Decimal,
+    pub new_total_hours: Decimal,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CourseScheduledEmployeeOption {
+    pub employee_id: i32,
+    pub full_name: String,
+    pub role_function: String,
+    pub lesson_count: i64,
+    pub total_hours: Decimal,
+    pub subject_ids: Vec<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReplaceEmployeeRequest {
+    pub from_employee_id: i64,
+    pub to_employee_id: i64,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub subject_id: Option<i64>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReplaceEmployeeResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub matched_count: usize,
+    pub updated_count: usize,
+    pub total_hours: Decimal,
+    pub first_date: Option<NaiveDate>,
+    pub last_date: Option<NaiveDate>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShiftCourseStartRequest {
+    pub new_start_date: NaiveDate,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftCourseStartResponse {
+    pub ok: bool,
+    pub dry_run: bool,
+    pub current_start_date: NaiveDate,
+    pub new_start_date: NaiveDate,
+    pub effective_new_start_date: NaiveDate,
+    pub start_date_note: Option<String>,
+    pub affected_count: usize,
+    pub moved_count: usize,
+    pub total_hours: Decimal,
+    pub active_days_offset: i32,
+    pub holidays_skipped: i32,
+    pub old_first_lesson: Option<NaiveDate>,
+    pub new_first_lesson: Option<NaiveDate>,
+    pub old_last_lesson: Option<NaiveDate>,
+    pub new_last_lesson: Option<NaiveDate>,
+    pub new_projected_end_date: NaiveDate,
+    pub conflicts: Vec<String>,
 }

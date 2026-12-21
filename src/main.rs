@@ -4,9 +4,19 @@ mod i18n;
 mod models;
 mod routes;
 
-use std::env;
+use std::{
+    env,
+    path::{Component, PathBuf},
+};
 
-use axum::{extract::State, http::StatusCode, middleware, routing::get, Router};
+use axum::{
+    extract::{Path, State},
+    http::{header, StatusCode},
+    middleware,
+    response::IntoResponse,
+    routing::get,
+    Router,
+};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -60,6 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let protected = Router::new()
         .merge(routes::pages::router())
+        .merge(routes::reports::router())
+        .merge(routes::backup::router())
         .merge(routes::api_router())
         .merge(auth::protected_router())
         .layer(middleware::from_fn_with_state(
@@ -78,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route("/health", get(health_check))
+        .route("/static/{*path}", get(serve_static_file))
         .merge(app_routes)
         .with_state(state);
 
@@ -97,6 +110,47 @@ async fn health_check(State(state): State<AppState>) -> Result<(StatusCode, &'st
         .fetch_one(&state.pool)
         .await?;
     Ok((StatusCode::OK, "OK"))
+}
+
+async fn serve_static_file(Path(rel_path): Path<String>) -> impl IntoResponse {
+    let mut safe_path = PathBuf::from("static");
+    for comp in std::path::Path::new(&rel_path).components() {
+        match comp {
+            Component::Normal(part) => safe_path.push(part),
+            _ => return (StatusCode::BAD_REQUEST, "Invalid static asset path").into_response(),
+        }
+    }
+
+    let Ok(bytes) = tokio::fs::read(&safe_path).await else {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    };
+
+    let content_type = match safe_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("gif") => "image/gif",
+        Some("ico") => "image/x-icon",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "application/javascript; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn shutdown_signal() {

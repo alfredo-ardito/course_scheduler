@@ -1,0 +1,432 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("help.title") }}{% endblock %}
+
+{% block content %}
+<div id="top"></div>
+
+<div class="eh-print-header">
+  <div style="font-size:1.2rem;font-weight:700;">{{ school_name }}</div>
+  <div style="font-size:0.9rem;color:var(--text-muted);">{{ tr.t("help.title") }} · {{ generated_at }}</div>
+</div>
+
+<div class="page-header no-print">
+  <div>
+    <h1>{{ tr.t("help.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("help.subtitle") }}</p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <a href="/" class="btn btn-secondary btn-sm">&larr; {{ tr.t("nav.courses") }}</a>
+    <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">{{ tr.t("help.print_btn") }}</button>
+  </div>
+</div>
+
+{% if tr.is_it() %}
+<div class="help-layout">
+  <aside class="help-sidebar no-print" aria-label="{{ tr.t("help.toc") }}">
+    <details class="help-toc-card" open>
+      <summary>
+        <span>{{ tr.t("help.toc") }}</span>
+        <span aria-hidden="true">&#9662;</span>
+      </summary>
+      <ul class="help-toc-list">
+        <li><a href="#intro">1. Primi Passi e Lingua</a></li>
+        <li><a href="#courses">2. Dashboard e Corsi</a></li>
+        <li><a href="#calendar">3. Calendario del Corso</a></li>
+        <li><a href="#swap">4. Scambia Lezioni (Swap)</a></li>
+        <li><a href="#shift">5. Slitta Lezioni (Shift)</a></li>
+        <li><a href="#shift-block">6. Sposta Blocco / Inizio Corso</a></li>
+        <li><a href="#delete-range">7. Elimina Intervallo</a></li>
+        <li><a href="#change-times">8. Cambia Fascia Oraria</a></li>
+        <li><a href="#print">9. Calendario Generale e Poster</a></li>
+        <li><a href="#staffing">10. Copertura Docenti e Riepilogo Ore</a></li>
+        <li><a href="#admin">11. Festività, Aule, Allievi e Backup</a></li>
+        <li><a href="#credits">12. Crediti e Copyright</a></li>
+      </ul>
+    </details>
+  </aside>
+
+  <div class="help-content">
+    <section id="intro" class="card help-section">
+      <h2>
+        <span>1. Primi Passi e Lingua</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Il gestionale consente di pianificare i corsi, verificare in tempo reale la disponibilità di docenti e aule senza sovrapposizioni, monitorare il monte ore e stampare calendari ufficiali.</p>
+      <ul>
+        <li><strong>Cambio lingua (IT | EN):</strong> usa il selettore <code>IT | EN</code> in alto a destra nella barra di navigazione. La preferenza resta salvata per il tuo browser; la lingua predefinita dell'ente è configurabile in <a href="/school">Ente</a>.</li>
+        <li><strong>Formato date:</strong> tutte le date visibili in schermo, anteprime, stampe e file CSV seguono il formato italiano <strong><code>gg-mm-aaaa</code></strong> (es. <code>11-01-2027</code>). I selettori di calendario nativi inviano le date al server automaticamente senza alcuna conversione manuale.</li>
+        <li><strong>Ruoli utente:</strong> gli utenti <strong>STAFF</strong> gestiscono corsi, calendari, personale, aule, allievi e festività. Gli utenti <strong>ADMIN</strong> hanno inoltre accesso alla sezione <a href="/users">Utenti</a> per creare account e reimpostare password (tutti i campi password su accesso e utenti includono il pulsante occhio <em>Mostra / Nascondi password</em>).</li>
+      </ul>
+    </section>
+
+    <section id="courses" class="card help-section">
+      <h2>
+        <span>2. Dashboard e Corsi</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>La pagina principale (<a href="/">Corsi</a>) raggruppa i percorsi per progetto formativo con barra colorata laterale e filtri rapidi per fascia (<strong>Tutti</strong> | <strong>Mattina</strong> | <strong>Pomeriggio</strong>).</p>
+      <ul>
+        <li><strong>Corsi Principali e Percorsi Pomeridiani:</strong> ogni progetto mostra il corso di qualifica principale (es. <em>Addetto amministrativo</em>, <em>Tecnico Office Automation</em>, <em>Addetto contabile di magazzino</em>) affiancato dai percorsi pomeridiani collegati (<em>Sportello Orientamento</em> e <em>Laboratorio Start-Up Aziendale</em>).</li>
+        <li><strong>Scheda corso:</strong> mostra fascia oraria, aula predefinita, giorni attivi, data inizio, data fine prevista, barra di avanzamento (<em>ore pianificate / totali</em>) e i pulsanti <strong>Modifica</strong> e <strong>Apri Calendario</strong>.</li>
+        <li><strong>Avvisi docenti mancanti:</strong> se una materia d'aula non ha ancora docenti qualificati collegati, sulla scheda e nell'intestazione del corso appare un badge giallo (es. <code>&#9888; 2 mancanti</code>) che rimanda direttamente a <a href="/staffing">Copertura Docenti</a> o <a href="/employees">Personale</a>.</li>
+        <li><strong>Avviso automatico ore in eccesso (sovra-pianificazione):</strong> se il totale del corso o una singola materia supera le ore previste (ore residue negative), sul calendario del corso appare un banner rosso persistente e non chiudibile con il dettaglio delle materie in eccesso e un pulsante <strong>Verifica Materie del Corso &darr;</strong>, oltre a un badge rosso <code>&#9888; Sovra-pianificato (+XX.XXh)</code> nella panoramica corsi. L'avviso scompare automaticamente non appena le ore in eccesso vengono ridotte o rimosse.</li>
+      </ul>
+    </section>
+
+    <section id="calendar" class="card help-section">
+      <h2>
+        <span>3. Calendario del Corso</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Aprendo un corso si accede alla griglia mensile interattiva con barra ore (<em>Totale | Aula | Stage | Pianificate | Residue</em>) e strumenti di pianificazione rapida.</p>
+      <ul>
+        <li><strong>Salto rapido Mese / Anno:</strong> usa <code>&larr; Prec</code> / <code>Succ &rarr;</code> oppure clicca direttamente sul titolo del mese (es. <strong>Gennaio 2027 &#9662;</strong>) per scegliere mese e anno dal menu a discesa e premere <strong>Vai</strong>.</li>
+        <li><strong>Lettura delle schede lezione:</strong> ogni lezione nella cella mostra 3 righe ordinate dall'alto verso il basso: <strong>1) Orario</strong> (es. <code>08:30–13:30</code>), <strong>2) Materia</strong>, <strong>3) Docente</strong>. Passando col mouse si visualizza il testo completo.</li>
+        <li><strong>Menu rapido del giorno e delle lezioni (<code>&#8943;</code> o tasto destro):</strong> clicca il pulsante <code>&#8943;</code> in alto a destra nella cella (o fai clic destro sul giorno o su una lezione) per aprire le scorciatoie precompilate con quella data: <em>Aggiungi lezione</em>, <em>Visualizza / Gestisci giorno</em>, <em>Sostituisci Docente / Tutor</em> (precompila docente, materia e data di inizio della lezione), <em>Compila intervallo da qui</em>, <em>Sposta blocco / spazio da qui</em>, <em>Cambia orari da qui</em> ed <em>Elimina intervallo da qui</em>.</li>
+        <li><strong>Inserimento su fascia già occupata (Sovrascrivi o Sposta a destra):</strong> se provi a inserire una nuova lezione su un giorno e orario già occupati nello stesso corso, si apre una finestra di conferma con l'anteprima di ciò che occupa la fascia e due opzioni: <strong>Sovrascrivi</strong> (sostituisce solo quella lezione lasciando ferme le altre date) oppure <strong>Sposta a destra e inserisci</strong> (sposta avanti di 1 giorno didattico attivo — saltando weekend e festività — la lezione occupata e tutte quelle successive, inserendo la nuova nello spazio liberato). Prima di salvare il sistema controlla automaticamente eventuali conflitti di docente o aula su tutte le date coinvolte e blocca l'azione se rileva una sovrapposizione.</li>
+        <li><strong>Distribuzione automatica e Compila intervallo:</strong> usa il pulsante principale <strong>Distribuzione Automatica</strong> quando il totale delle materie corrisponde alle ore del corso (posiziona prima le ore d'aula bilanciate e poi lo Stage, limitando rigorosamente ogni materia alle proprie ore previste e saltando in sicurezza le materie già completate), oppure <strong>Strumenti calendario &#9662; &rarr; Compila Intervallo</strong> per inserire blocchi ripetitivi su giorni scelti.</li>
+      </ul>
+    </section>
+
+    <section id="swap" class="card help-section">
+      <h2>
+        <span>4. Scambia Lezioni (Swap)</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Consente di scambiare data, orario e aula tra due lezioni (anche in mesi diversi) mantenendo materia e docente di ciascuna lezione.</p>
+      <ol>
+        <li>Apri una lezione dal giorno sul calendario e premi <strong>&#8644; Scambia</strong> (su desktop puoi anche trascinare una scheda lezione sopra un'altra nello stesso mese).</li>
+        <li>In basso compare il banner di stato (che resta attivo anche cambiando mese con <code>Prec</code> / <code>Succ</code> o il selettore mese/anno).</li>
+        <li>Clicca la seconda lezione desiderata: si apre la finestra <strong>Conferma Scambio Lezioni</strong> con il confronto <em>Prima &rarr; Dopo</em>.</li>
+        <li>Premi <strong>Conferma Scambio</strong>. Il sistema verifica automaticamente assenza di festività e conflitti di docente, aula o corso; in caso di conflitto blocca l'operazione con un messaggio dettagliato senza modificare nulla.</li>
+      </ol>
+    </section>
+
+    <section id="shift" class="card help-section">
+      <h2>
+        <span>5. Slitta Lezioni (Shift)</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Permette uno <strong>spostamento a cascata</strong> di una lezione verso una data precedente o successiva all'interno dello stesso corso (anche tra mesi diversi), facendo scorrere tutte le lezioni intermedie di uno slot.</p>
+      <ul>
+        <li><strong>Anticipo (es. 21-01 &rarr; 12-01):</strong> la lezione del 21-01 si sposta al 12-01 e tutte le lezioni tra il 12-01 e il 20-01 slittano in avanti di uno slot.</li>
+        <li><strong>Posticipo (es. 12-01 &rarr; 27-01):</strong> la lezione del 12-01 si sposta al 27-01 e tutte le lezioni intermedie slittano indietro di uno slot.</li>
+        <li><strong>Anteprima e sicurezza:</strong> prima di salvare viene mostrata una tabella scorrevole <em>Prima &rarr; Dopo</em> di tutte le lezioni coinvolte con controllo conflitti esterni (docenti/aule impegnati in altri corsi). In caso di conflitto la conferma è disabilitata e nessuna modifica viene applicata.</li>
+      </ul>
+    </section>
+
+    <section id="shift-block" class="card help-section">
+      <h2>
+        <span>6. Sposta Blocco / Inserisci Spazio</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Utile quando devi inserire una nuova materia o recuperare lezioni senza rifare il calendario: sposta in blocco tutte le lezioni (oppure <strong>Solo STAGE</strong> o una singola materia) da una data in poi di <strong>N giorni didattici attivi</strong>.</p>
+      <ul>
+        <li>Apri <strong>Strumenti calendario &#9662; &rarr; Sposta Blocco / Spazio</strong> nella barra del corso (o dal menu rapido <code>&#8943;</code> del giorno). Se il corso ha uno Stage pianificato, la data di partenza e l'ambito <em>Solo STAGE</em> vengono precompilati automaticamente.</li>
+        <li>Inserisci un numero <strong>positivo</strong> (es. <code>10</code>) per spostare avanti e aprire uno spazio vuoto, oppure <strong>negativo</strong> (es. <code>-5</code>) per anticipare.</li>
+        <li>Weekend, giorni non attivi e festività (singole o a intervallo) vengono saltati automaticamente.</li>
+        <li>Premi <strong>Anteprima</strong> per verificare il nuovo intervallo, lo spazio libero creato e gli eventuali conflitti, poi conferma con <strong>Applica Spostamento</strong>.</li>
+      </ul>
+      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);">Sposta Data di Inizio Corso</h3>
+      <ul>
+        <li><strong>Dove trovarlo:</strong> clicca <strong>Strumenti calendario &#9662; &rarr; Sposta Inizio Corso</strong> nella barra strumenti del corso.</li>
+        <li><strong>Cosa fa:</strong> aggiorna in un solo passaggio sia la <em>Data Inizio</em> del corso sia tutte le lezioni pianificate (in avanti o indietro), mantenendo invariati ordine delle lezioni, materie, fasce orarie e docenti/tutor assegnati e saltando automaticamente weekend, giorni non attivi e festività.</li>
+        <li><strong>Sicurezza e Anteprima:</strong> segnala se la data scelta cade in un weekend, giorno non attivo o festività e mostra un'anteprima con la nuova data di prima lezione, la nuova <strong>Fine Prevista</strong>, il numero totale di lezioni spostate, i giorni didattici attivi di spostamento (con le festività saltate) e il controllo automatico dei <strong>conflitti di docenti e aule</strong> su tutti gli altri corsi, bloccando la conferma se viene rilevata una sovrapposizione sulle date di destinazione.</li>
+        <li><strong>Formato date coerente:</strong> sia la <em>Data inizio attuale</em> sia la <em>Nuova data inizio</em> (oltre a tutte le date in anteprima e negli avvisi) sono sempre visualizzate e accettate in formato italiano <code>gg-mm-aaaa</code> indipendentemente dalla lingua del browser, con l'icona calendario cliccabile per scegliere la data visivamente.</li>
+      </ul>
+    </section>
+
+    <section id="delete-range" class="card help-section">
+      <h2>
+        <span>7. Elimina Intervallo</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Permette di eliminare in modo mirato una porzione di calendario (da <strong>Elimina &#9662; &rarr; Elimina Intervallo</strong> sulla destra della barra del corso) senza usare <em>Elimina &#9662; &rarr; Svuota Calendario</em> sull'intero corso.</p>
+      <ul>
+        <li>Puoi filtrare per <strong>Ambito / Materia</strong> (<em>Tutte le materie</em>, <em>Solo STAGE</em> o una materia specifica), <strong>Dalla data</strong>, <strong>Alla data</strong> e/o <strong>Docente</strong> (è richiesto almeno un filtro per prevenire cancellazioni accidentali).</li>
+        <li>Premi <strong>Anteprima</strong>: viene mostrato il conteggio esatto delle lezioni, le ore totali, l'intervallo date (<code>gg-mm-aaaa</code>) e il riepilogo per materia.</li>
+        <li>Il pulsante <strong>Elimina Selezionate</strong> si abilita solo dopo l'anteprima; chiudendo o annullando nessun dato viene toccato.</li>
+      </ul>
+    </section>
+
+    <section id="change-times" class="card help-section">
+      <h2>
+        <span>8. Cambia Fascia Oraria</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Aggiorna in blocco <strong>Nuova ora inizio</strong> e <strong>Nuova ora fine</strong> per tutte le lezioni (o per una materia / Stage / docente) in un intervallo di date.</p>
+      <ul>
+        <li>Avvia da <strong>Strumenti calendario &#9662; &rarr; Cambia Orari</strong> nella barra del corso oppure da <strong>Cambia orari da qui</strong> nel menu rapido <code>&#8943;</code> di un giorno.</li>
+        <li>Premi <strong>Anteprima</strong> per controllare il numero di lezioni coinvolte, la <strong>variazione ore totali</strong> (es. da <code>20.00h</code> a <code>25.00h</code> se cambia la durata giornaliera) e gli eventuali conflitti con altri corsi o aule.</li>
+        <li>Alla conferma le ore pianificate del corso e il <a href="/employees/hours">Riepilogo Ore Personale</a> si aggiornano immediatamente.</li>
+        <li><strong>Sostituisci Docente / Tutor:</strong> dalla barra del corso apri <strong>Strumenti calendario &#9662; &rarr; Sostituisci Docente</strong> per riassegnare in blocco le lezioni di un docente o tutor a un altro dipendente, filtrando opzionalmente per intervallo date, materia e ruolo. Puoi anche avviare <strong>Sostituisci Docente / Tutor</strong> direttamente dal menu contestuale di qualsiasi lezione pianificata (tasto destro sulla scheda lezione, menu rapido <code>&#8943;</code> del giorno o finestra del giorno) per precompilare automaticamente docente, materia e data di inizio (con pulsante rapido <em>Solo questo giorno</em>). Non appena selezioni il nuovo docente, l'anteprima si aggiorna automaticamente verificando ore, lezioni coinvolte ed eventuali conflitti su altri corsi e bloccando la conferma in caso di sovrapposizione.</li>
+      </ul>
+    </section>
+
+    <section id="print" class="card help-section">
+      <h2>
+        <span>9. Calendario Generale e Poster da Parete</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Calendario Generale (<a href="/calendar">/calendar</a>):</strong> vista unificata di tutti i corsi, aule e docenti con filtri per corso, aula, docente e fascia (Mattina/Pomeriggio) e salto rapido mese/anno. Cliccando una lezione si apre direttamente il calendario del relativo corso.</li>
+        <li><strong>Poster da Parete (<a href="/calendar/print">/calendar/print</a>):</strong> dal pulsante <strong>Stampa Poster / PDF</strong> scegli formato carta (<strong>A4, A3, A2, A1</strong>), orientamento (<strong>Orizzontale / Verticale</strong>) e ambito (tutti i corsi o un singolo corso) per ottenere una stampa su foglio unico pronta per l'affissione in bacheca. Cliccando sul selettore <strong>Mese / Anno &#9662;</strong> nella barra in alto puoi saltare direttamente a qualsiasi mese e anno prima di stampare, mantenendo tutti i filtri e il formato foglio selezionati.</li>
+        <li><strong>Stampa e CSV del singolo corso:</strong> dalla barra del corso apri <strong>Esporta &#9662;</strong> e scegli <strong>Stampa / PDF</strong> per il calendario didattico ufficiale con intestazione dell'ente e righe firme, oppure <strong>Esporta CSV</strong> (con BOM UTF-8 compatibile con Excel e LibreOffice).</li>
+      </ul>
+    </section>
+
+    <section id="staffing" class="card help-section">
+      <h2>
+        <span>10. Copertura Docenti e Riepilogo Ore</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Copertura Docenti (<a href="/staffing">/staffing</a>):</strong> mostra tutte le materie di ogni corso con i docenti qualificati, lo stato di copertura e i <strong>totali Previste / Pianificate</strong> sia nel badge di testata sia nella riga <strong>Totale</strong> a fondo tabella (con ripartizione Aula / Stage). Supporta filtri combinati per <em>Corso</em>, <em>Docente</em> e <em>Solo Docenti Mancanti</em>.</li>
+        <li><strong>Riepilogo Ore Personale (<a href="/employees/hours">/employees/hours</a>):</strong> elenca per ogni dipendente le ore <strong>Assegnate</strong>, <strong>Usate (Pianificate)</strong>, <strong>Residue</strong> (badge verde <code>0.00h</code>, ambra se residue, rosso se sovra-allocato) e barra di utilizzo. Clicca una riga per espandere il dettaglio per corso e materia.</li>
+        <li><strong>Badge <code>Condivisa</code> e totali KPI:</strong> quando più docenti qualificati condividono la stessa materia, la riga di ciascun docente mostra le ore previste della materia con etichetta <code>Condivisa</code>, mentre i KPI in alto deduplicano automaticamente le materie condivise per evitare doppi conteggi.</li>
+        <li><strong>Esportazione e stampa:</strong> usa <strong>Esporta CSV</strong> (file datato <code>gg-mm-aaaa</code>) o <strong>Stampa / PDF</strong> mantenendo i filtri attivi.</li>
+        <li><strong>Report e Panoramica (<a href="/reports">/reports</a>):</strong> dalla voce <strong>Report</strong> nella barra di navigazione accedi a una dashboard di sintesi in tempo reale con schede KPI (corsi totali per stato, ore pianificate vs. previste, conteggio avvisi cliccabile e materie senza docenti), pannello <strong>Avvisi e Controlli di Stato</strong> con link diretti ai corsi interessati (sovra-pianificazioni, corsi incompleti o senza lezioni, aule o docenti mancanti), tabella <strong>Avanzamento Corsi</strong> filtrabile (<em>Tutti</em>, <em>Con Avvisi</em>, <em>Incompleti</em>, <em>Pronti</em>), schede <strong>Per Docente</strong> (con dettaglio espandibile per corso) e <strong>Per Materia</strong>, oltre a <strong>Esporta Corsi CSV</strong>, <strong>Esporta Docenti CSV</strong> e <strong>Stampa / PDF</strong>.</li>
+      </ul>
+    </section>
+
+    <section id="admin" class="card help-section">
+      <h2>
+        <span>11. Festività, Aule, Allievi e Backup</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Festività (<a href="/holidays">/holidays</a>):</strong> gestisce sia festività ricorrenti ogni anno (es. 25-12 Natale, 10-08 – 21-08 chiusura estiva) sia chiusure specifiche per un anno. Supporta giorni singoli e intervalli <em>Da &rarr; A</em> (anche a cavallo d'anno, es. 20-12 – 06-01), automaticamente saltati dal calcolo fine corso, dalla distribuzione automatica e dallo spostamento blocchi.</li>
+        <li><strong>Personale, Materie, Aule, Allievi, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Utenti</em>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
+        <li><strong>Backup dei dati:</strong> il database PostgreSQL persiste i dati in <code>./persist/pgdata</code> e i backup SQL compressi generati con <code>./backup.sh</code> vengono salvati fuori da Git in <code>./persist/backups/</code>. Inoltre, gli utenti <strong>ADMIN</strong> possono scaricare in qualsiasi momento un backup compresso <code>.sql.gz</code> direttamente dall'interfaccia web tramite <strong>Impostazioni &#9662; &rarr; Backup database</strong> (protetto lato server con ruolo amministratore; per ripristinare: <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>).</li>
+      </ul>
+      <div class="help-tip">
+        <strong>Suggerimento:</strong> per salvare questo manuale in PDF usa il pulsante <strong>Stampa / Salva PDF</strong> in alto e scegli <em>Salva come PDF</em> nella finestra di stampa del browser.
+      </div>
+    </section>
+
+    <section id="credits" class="card help-section">
+      <h2>
+        <span>12. Crediti e Copyright</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <div class="help-credits-logo-wrap">
+        <img src="/static/images/mediavobis_new_logo_header_2027.png"
+             alt="Mediavobis di Ardito Alfredo"
+             class="help-credits-logo">
+      </div>
+      <p>
+        <strong>{{ tr.t("brand.developed_by") }}:</strong>
+        <a href="https://mediavobis.it" target="_blank" rel="noopener"><strong>Mediavobis di Ardito Alfredo</strong></a><br>
+        Viale Luigi Cadorna 24/B, 70033 Corato (BA), Italy
+      </p>
+      <p style="font-size:0.85rem;color:var(--text-muted);">{{ tr.t("brand.copyright_full") }}</p>
+    </section>
+  </div>
+</div>
+{% else %}
+<div class="help-layout">
+  <aside class="help-sidebar no-print" aria-label="{{ tr.t("help.toc") }}">
+    <details class="help-toc-card" open>
+      <summary>
+        <span>{{ tr.t("help.toc") }}</span>
+        <span aria-hidden="true">&#9662;</span>
+      </summary>
+      <ul class="help-toc-list">
+        <li><a href="#intro">1. Getting Started &amp; Language</a></li>
+        <li><a href="#courses">2. Dashboard &amp; Courses</a></li>
+        <li><a href="#calendar">3. Course Calendar</a></li>
+        <li><a href="#swap">4. Swap Lessons</a></li>
+        <li><a href="#shift">5. Shift Lessons (Ripple Move)</a></li>
+        <li><a href="#shift-block">6. Shift Block / Course Start</a></li>
+        <li><a href="#delete-range">7. Delete Range</a></li>
+        <li><a href="#change-times">8. Change Time Range</a></li>
+        <li><a href="#print">9. Master Calendar &amp; Wall Poster</a></li>
+        <li><a href="#staffing">10. Staffing &amp; Employee Hours</a></li>
+        <li><a href="#admin">11. Holidays, Rooms, Students &amp; Backups</a></li>
+        <li><a href="#credits">12. Credits &amp; Copyright</a></li>
+      </ul>
+    </details>
+  </aside>
+
+  <div class="help-content">
+    <section id="intro" class="card help-section">
+      <h2>
+        <span>1. Getting Started &amp; Language</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Course Scheduler helps staff plan courses, prevent instructor and classroom double-bookings in real time, monitor required vs. scheduled hours, and produce official printouts.</p>
+      <ul>
+        <li><strong>Language Toggle (IT | EN):</strong> click <code>IT | EN</code> in the top-right corner of the navbar to switch the entire interface immediately. The organization's default language can be configured under <a href="/school">School</a>.</li>
+        <li><strong>Date Format:</strong> all user-visible dates across pages, previews, printouts, and CSV exports use Italian <strong><code>dd-mm-yyyy</code></strong> format (e.g. <code>11-01-2027</code>), while date pickers and API queries handle ISO dates automatically under the hood.</li>
+        <li><strong>User Roles:</strong> <strong>STAFF</strong> accounts manage courses, calendars, employees, classrooms, students, and holidays. <strong>ADMIN</strong> accounts additionally manage login accounts and password resets under <a href="/users">Users</a> (all password inputs on Login and Users include an eye icon to toggle <em>Show / Hide password</em>).</li>
+      </ul>
+    </section>
+
+    <section id="courses" class="card help-section">
+      <h2>
+        <span>2. Dashboard &amp; Courses</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>The Dashboard (<a href="/">Courses</a>) groups courses by project with color-coded left borders and instant session filters (<strong>All</strong> | <strong>Morning</strong> | <strong>Afternoon</strong>).</p>
+      <ul>
+        <li><strong>Main Courses &amp; Afternoon Tracks:</strong> each project group displays the main qualification course alongside its linked afternoon tracks (<em>Sportello Orientamento</em> and <em>Laboratorio Start-Up Aziendale</em>).</li>
+        <li><strong>Reading Course Cards:</strong> each card shows session, default classroom, active weekdays, start date, projected end date, progress bar (<em>scheduled / total hours</em>), plus <strong>Edit</strong> and <strong>Open Calendar</strong> buttons.</li>
+        <li><strong>Missing-Teacher Warnings:</strong> if any classroom subject has no qualified employee linked, a warning badge (e.g. <code>&#9888; 2 missing</code>) appears on the card and course header with a direct link to <a href="/staffing">Staffing</a> or <a href="/employees">Employees</a>.</li>
+        <li><strong>Automatic Over-Scheduling Alert:</strong> whenever a course total or any individual subject exceeds its required hours (negative remaining hours), a prominent, non-dismissible red banner appears above the course calendar listing each over-scheduled item with a <strong>Review Course Subjects &darr;</strong> jump button, alongside a red <code>&#9888; Over-scheduled (+XX.XXh)</code> badge on the Courses overview. The alert disappears automatically as soon as the extra hours are resolved.</li>
+      </ul>
+    </section>
+
+    <section id="calendar" class="card help-section">
+      <h2>
+        <span>3. Course Calendar</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Opening a course loads its interactive monthly grid, live hour stats (<em>Total | Classroom | Stage | Scheduled | Remaining</em>), and scheduling toolbar.</p>
+      <ul>
+        <li><strong>Month &amp; Year Jump:</strong> use <code>&larr; Prev</code> / <code>Next &rarr;</code> or click directly on the month heading (e.g. <strong>January 2027 &#9662;</strong>) to pick any month and year and click <strong>Go</strong>.</li>
+        <li><strong>Lesson Chips:</strong> each chip displays three stacked lines from top to bottom: <strong>1) Time range</strong> (e.g. <code>08:30–13:30</code>), <strong>2) Subject name</strong>, <strong>3) Teacher name</strong>. Hover on desktop for the full untruncated tooltip.</li>
+        <li><strong>Day &amp; Lesson Quick-Action Menu (<code>&#8943;</code> or right-click):</strong> click the <code>&#8943;</code> button in any day cell (or right-click the cell or a scheduled lesson chip) to open shortcuts pre-filled with that date: <em>Add Lesson</em>, <em>View / Manage Day</em>, <em>Replace Teacher / Tutor</em> (pre-fills the lesson's employee, subject, and start date), <em>Fill Date Range from here</em>, <em>Shift Block / Gap from here</em>, <em>Change times from here</em>, and <em>Delete Range from here</em>.</li>
+        <li><strong>Inserting onto an Occupied Slot (Overwrite vs. Shift Right):</strong> when scheduling a new lesson on a date and time already occupied in the same course, a confirmation modal lists the current lesson and offers two choices: <strong>Overwrite</strong> (replaces only that slot while leaving all other dates unchanged) or <strong>Shift Right &amp; Insert</strong> (pushes the occupied lesson and all subsequent lessons in the course forward by 1 active teaching day—skipping weekends and holidays—and inserts the new lesson into the freed slot). Teacher and classroom overlaps are checked automatically across every affected date before saving, disabling any conflicted option.</li>
+        <li><strong>Auto-Distribute &amp; Fill Date Range:</strong> use the primary <strong>Auto-Distribute</strong> button when linked subject hours match total course hours (places balanced classroom lessons first, followed by Stage; strictly caps each subject at its required hours and safely skips subjects that are already fully scheduled), or open <strong>Schedule Tools &#9662; &rarr; Fill Date Range</strong> to schedule repeating blocks on chosen weekdays.</li>
+      </ul>
+    </section>
+
+    <section id="swap" class="card help-section">
+      <h2>
+        <span>4. Swap Lessons</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Exchanges date, time window, and classroom between two lessons—including across different months—while each lesson keeps its own subject and teacher.</p>
+      <ol>
+        <li>Open a lesson from the calendar day modal and click <strong>&#8644; Swap</strong> (on desktop you can also drag and drop one lesson chip onto another in the same month).</li>
+        <li>A sticky floating banner appears at the bottom and persists across month navigation (<code>Prev</code> / <code>Next</code> / month picker).</li>
+        <li>Tap the second lesson to open the <strong>Confirm Lesson Swap</strong> modal showing <em>Before &rarr; After</em> for both lessons.</li>
+        <li>Click <strong>Confirm Swap</strong>. Holiday checks and employee, classroom, and course conflict checks run atomically before committing.</li>
+      </ol>
+    </section>
+
+    <section id="shift" class="card help-section">
+      <h2>
+        <span>5. Shift Lessons (Ripple Move)</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Moves one lesson earlier or later within the same course (including across months) and ripples every lesson in between by one slot.</p>
+      <ul>
+        <li><strong>Shift Earlier (e.g. 21-01 &rarr; 12-01):</strong> the 21-01 lesson lands on 12-01 and lessons between 12-01 and 20-01 shift right by one slot.</li>
+        <li><strong>Shift Later (e.g. 12-01 &rarr; 27-01):</strong> the 12-01 lesson lands on 27-01 and intermediate lessons shift left by one slot.</li>
+        <li><strong>Preview &amp; Conflict Check:</strong> tapping a target lesson opens a scrollable <em>Before &rarr; After</em> preview table of every affected lesson. Any external teacher or classroom conflict disables confirmation and rolls back safely.</li>
+      </ul>
+    </section>
+
+    <section id="shift-block" class="card help-section">
+      <h2>
+        <span>6. Shift Block / Insert Gap</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Pushes all lessons—or <strong>Only STAGE</strong>, or a specific subject—from a chosen date forward (or earlier) by <strong>N active teaching days</strong>, opening an empty gap without recreating the timetable.</p>
+      <ul>
+        <li>Open <strong>Schedule Tools &#9662; &rarr; Shift Block / Gap</strong> from the course toolbar (or from a day's <code>&#8943;</code> quick menu). When Stage is scheduled, the modal automatically pre-fills the first Stage date and selects <em>Only STAGE</em>.</li>
+        <li>Enter a <strong>positive</strong> number (e.g. <code>10</code>) to push forward and open a gap, or a <strong>negative</strong> number (e.g. <code>-5</code>) to pull lessons earlier.</li>
+        <li>Weekends, non-active weekdays, and single-day/range holidays are skipped automatically.</li>
+        <li>Click <strong>Preview</strong> to verify the affected count, old &rarr; new date range, created gap, and conflicts, then click <strong>Apply Shift</strong>.</li>
+      </ul>
+      <h3 id="shift-course-start" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);">Shift Entire Course Start Date</h3>
+      <ul>
+        <li><strong>Where to find it:</strong> open <strong>Schedule Tools &#9662; &rarr; Shift Course Start</strong> in the course toolbar.</li>
+        <li><strong>What it does:</strong> updates both the course's <em>Start Date</em> and every scheduled lesson at once (forward or backward), preserving lesson order, subjects, time slots, and assigned teachers/tutors while automatically skipping weekends, non-active weekdays, and holidays.</li>
+        <li><strong>Safety &amp; Preview:</strong> warns if the chosen date falls on a weekend, non-active weekday, or holiday and displays a dry-run preview with the new first lesson date, new <strong>Projected End</strong> date, total shifted lessons and active teaching days offset (plus holidays skipped), and automatic <strong>teacher and classroom overlap checks</strong> across all other courses—blocking confirmation if any conflict is detected on the destination dates.</li>
+        <li><strong>Consistent Date Format:</strong> both <em>Current Start Date</em> and <em>New Start Date</em> (along with all preview and conflict dates) are always displayed and accepted in <code>dd-mm-yyyy</code> format regardless of browser locale, while keeping the calendar icon clickable for visual date picking.</li>
+      </ul>
+    </section>
+
+    <section id="delete-range" class="card help-section">
+      <h2>
+        <span>7. Delete Range</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Surgically removes lessons for a specific date range, subject, <code>STAGE</code> block, or employee (via <strong>Clear / Delete &#9662; &rarr; Delete Range</strong> on the right of the course toolbar) without wiping the entire course calendar with <em>Clear / Delete &#9662; &rarr; Clear Calendar</em>.</p>
+      <ul>
+        <li>Combine any filters: <strong>Scope / Subject</strong> (<em>All subjects</em>, <em>Only STAGE</em>, or one subject), <strong>From date</strong>, <strong>To date</strong>, and <strong>Employee</strong> (at least one filter is required).</li>
+        <li>Click <strong>Preview</strong> to see exact matched count, total hours, <code>dd-mm-yyyy</code> date range, and per-subject breakdown.</li>
+        <li><strong>Delete Selected</strong> unlocks only after previewing; closing or cancelling leaves all entries untouched.</li>
+      </ul>
+    </section>
+
+    <section id="change-times" class="card help-section">
+      <h2>
+        <span>8. Change Time Range</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>Bulk-updates <strong>New start time</strong> and <strong>New end time</strong> across a date range for all lessons or a specific subject, Stage, or employee.</p>
+      <ul>
+        <li>Open <strong>Schedule Tools &#9662; &rarr; Change Times</strong> from the course toolbar or <strong>Change times from here</strong> in any day's <code>&#8943;</code> context menu.</li>
+        <li>Click <strong>Preview</strong> to inspect affected lesson count, <strong>Total hours change</strong> (e.g. <code>20.00h &rarr; 25.00h</code> when lesson duration changes), and any teacher, room, or same-course conflicts.</li>
+        <li>Applying updates the calendar chips, course progress header, and <a href="/employees/hours">Employee Hours Summary</a> immediately.</li>
+        <li><strong>Replace Teacher / Tutor:</strong> open <strong>Schedule Tools &#9662; &rarr; Replace Staff</strong> in the course toolbar to bulk-reassign lessons from one employee to another, optionally filtered by date range, subject, and role. You can also trigger <strong>Replace Teacher / Tutor</strong> directly from any scheduled lesson's context menu (right-click a lesson chip, use the day's <code>&#8943;</code> quick menu, or the day modal) to automatically pre-fill that lesson's employee, subject, and start date (with a quick <em>This day only</em> shortcut). Selecting the replacement employee automatically runs the dry-run preview—checking all courses for overlapping slots and blocking confirmation if any conflict is detected.</li>
+      </ul>
+    </section>
+
+    <section id="print" class="card help-section">
+      <h2>
+        <span>9. Master Calendar &amp; Wall Print Poster</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Master School Calendar (<a href="/calendar">/calendar</a>):</strong> unified school-wide view across all courses, rooms, and instructors with instant filters and month/year jump. Click any lesson chip to jump straight to its course calendar.</li>
+        <li><strong>Wall Print Poster (<a href="/calendar/print">/calendar/print</a>):</strong> click <strong>Print Poster / PDF</strong> to format a full single-sheet timetable sized for <strong>A4, A3, A2, or A1</strong> (<strong>Landscape</strong> or <strong>Portrait</strong>), scoped to all courses or a single course. Click the <strong>Month / Year &#9662;</strong> control in the top toolbar to jump directly to any month and year before printing while preserving your active filters and paper settings.</li>
+        <li><strong>Course Print &amp; CSV:</strong> from each course toolbar, open <strong>Export &#9662;</strong> and choose <strong>Print / PDF</strong> for an official course schedule with organization header and signature lines, or <strong>Export CSV</strong> (UTF-8 BOM ready for Excel / LibreOffice).</li>
+      </ul>
+    </section>
+
+    <section id="staffing" class="card help-section">
+      <h2>
+        <span>10. Staffing &amp; Employee Hours Summary</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Course Staffing (<a href="/staffing">/staffing</a>):</strong> shows every course's subjects, qualified teachers, missing-teacher alerts, and <strong>Required / Scheduled</strong> hour totals both in the card header pill and the bottom <strong>Total</strong> footer row (with Classroom / Stage breakdown). Filter by <em>Course</em>, <em>Employee</em>, or <em>Missing Teachers Only</em>.</li>
+        <li><strong>Employee Hours Summary (<a href="/employees/hours">/employees/hours</a>):</strong> shows each employee's <strong>Assigned</strong>, <strong>Used (Scheduled)</strong>, and <strong>Remaining</strong> hours (green <code>0.00h</code>, amber remaining, red over-allocated) plus utilization bars. Click any row to expand the per-course &amp; subject breakdown.</li>
+        <li><strong><code>Shared</code> Badge &amp; Deduplicated KPIs:</strong> when multiple qualified employees share the same subject, each linked employee's row displays the subject's required hours tagged <code>Shared</code>, while the top KPI total deduplicates shared subjects so totals are never double-counted.</li>
+        <li><strong>Export &amp; Print:</strong> use <strong>Export CSV</strong> (<code>dd-mm-yyyy</code> dated filename) or <strong>Print / PDF</strong> preserving all active filters.</li>
+        <li><strong>Reports &amp; Overview Dashboard (<a href="/reports">/reports</a>):</strong> click <strong>Reports</strong> in the top navbar for a live executive dashboard featuring top KPI cards (total courses by status, scheduled vs. required hours with overall %, clickable active warnings counter, and subjects missing instructors), a <strong>Warnings &amp; Health Checks</strong> panel linking directly to affected courses (over-scheduled items, incomplete/empty courses, missing classrooms or instructors), a filterable <strong>Course Progress</strong> table (<em>All</em>, <em>Has Warnings</em>, <em>Incomplete</em>, <em>Ready</em>), tabbed <strong>By Teacher</strong> (with expandable per-course breakdown) and <strong>By Subject</strong> tables, plus <strong>Export Courses CSV</strong>, <strong>Export Teachers CSV</strong>, and <strong>Print / PDF</strong>.</li>
+      </ul>
+    </section>
+
+    <section id="admin" class="card help-section">
+      <h2>
+        <span>11. Holidays, Classrooms, Students &amp; Backups</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <ul>
+        <li><strong>Holidays (<a href="/holidays">/holidays</a>):</strong> supports both annual recurring holidays (e.g. 25-12 Christmas, 10-08 – 21-08 summer closure) and specific-year closures, either single days or <em>From &rarr; To</em> ranges (including year-wrap ranges like 20-12 – 06-01). All active-day calculations automatically skip configured holidays.</li>
+        <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Users</em>) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
+        <li><strong>Data Backups:</strong> PostgreSQL data persists locally in <code>./persist/pgdata</code>, and compressed SQL dumps created via <code>./backup.sh</code> are stored safely outside Git in <code>./persist/backups/</code>. In addition, <strong>ADMIN</strong> users can generate and download a compressed <code>.sql.gz</code> PostgreSQL dump right from the browser via <strong>Settings &#9662; &rarr; Backup Database</strong> (strictly restricted to administrators on the backend; restore with <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>).</li>
+      </ul>
+      <div class="help-tip">
+        <strong>Tip:</strong> click <strong>Print / Save as PDF</strong> at the top of this page and choose <em>Save as PDF</em> in your browser's print dialog for a clean, formatted offline copy.
+      </div>
+    </section>
+
+    <section id="credits" class="card help-section">
+      <h2>
+        <span>12. Credits &amp; Copyright</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <div class="help-credits-logo-wrap">
+        <img src="/static/images/mediavobis_new_logo_header_2027.png"
+             alt="Mediavobis di Ardito Alfredo"
+             class="help-credits-logo">
+      </div>
+      <p>
+        <strong>{{ tr.t("brand.developed_by") }}:</strong>
+        <a href="https://mediavobis.it" target="_blank" rel="noopener"><strong>Mediavobis di Ardito Alfredo</strong></a><br>
+        Viale Luigi Cadorna 24/B, 70033 Corato (BA), Italy
+      </p>
+      <p style="font-size:0.85rem;color:var(--text-muted);">{{ tr.t("brand.copyright_full") }}</p>
+    </section>
+  </div>
+</div>
+{% endif %}
+<p class="help-version-stamp" style="margin:1.1rem 0 0;font-size:0.8rem;color:var(--text-muted);text-align:end;">{{ tr.t("help.updated_stamp") }}</p>
+{% endblock %}

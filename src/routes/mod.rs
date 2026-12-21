@@ -1,8 +1,10 @@
+pub mod backup;
 pub mod classrooms;
 pub mod courses;
 pub mod employees;
 pub mod holidays;
 pub mod pages;
+pub mod reports;
 pub mod schedule;
 pub mod school;
 pub mod students;

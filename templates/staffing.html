@@ -8,7 +8,10 @@
     <h1>{{ tr.t("staffing.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("staffing.subtitle") }}</p>
   </div>
-  <a href="/employees" class="btn btn-primary">{{ tr.t("staffing.manage_emp") }} &rarr;</a>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+    <a href="/employees/hours" class="btn btn-secondary">{{ tr.t("eh.nav_btn") }} &rarr;</a>
+    <a href="/employees" class="btn btn-primary">{{ tr.t("staffing.manage_emp") }} &rarr;</a>
+  </div>
 </div>
 
 <section class="card" style="margin-block-end:1.15rem;" aria-label="{{ tr.t("nav.staffing") }}">
@@ -119,6 +122,7 @@
             {% else %}
             <span class="badge badge-success">{{ c.staffed_subjects }} / {{ c.total_subjects }} {{ tr.t("staffing.subjects_staffed") }} · 0 {{ tr.t("common.missing") }}</span>
             {% endif %}
+            <span class="badge {% if c.hours_complete %}badge-success{% else %}badge-neutral{% endif %}" style="font-variant-numeric:tabular-nums;">{{ c.total_scheduled_hours }}h / {{ c.total_required_hours }}h</span>
             <a href="/courses/{{ c.id }}" class="btn btn-secondary btn-sm">{{ tr.t("staffing.calendar_btn") }}</a>
           </div>
         </div>
@@ -179,6 +183,20 @@
               </tr>
               {% endfor %}
             </tbody>
+            <tfoot>
+              <tr class="staffing-totals-row">
+                <td>{{ tr.t("common.total") }}</td>
+                <td></td>
+                <td style="text-align:end;white-space:nowrap;">{{ c.total_required_hours }}h</td>
+                <td style="text-align:end;white-space:nowrap;color:{% if c.hours_complete %}var(--success){% else %}var(--primary){% endif %};">{{ c.total_scheduled_hours }}h</td>
+                <td style="font-weight:500;font-size:0.82rem;color:var(--text-muted);">
+                  {% if c.has_stage_breakdown %}
+                  {{ tr.t("common.classroom") }}: {{ c.classroom_required_hours }}h · {{ tr.t("common.stage") }}: {{ c.stage_required_hours }}h
+                  {% endif %}
+                </td>
+                <td></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
         {% endif %}
@@ -212,28 +230,29 @@
           </div>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem;">
             {% if c.missing_count > 0 %}
-            <span class="badge badge-warning">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · {{ c.missing_count }} missing</span>
+            <span class="badge badge-warning">{{ c.staffed_subjects }} / {{ c.total_subjects }} {{ tr.t("staffing.subjects_staffed") }} · {{ c.missing_count }} {{ tr.t("common.missing") }}</span>
             {% else %}
-            <span class="badge badge-success">{{ c.staffed_subjects }} / {{ c.total_subjects }} subjects staffed · 0 missing</span>
+            <span class="badge badge-success">{{ c.staffed_subjects }} / {{ c.total_subjects }} {{ tr.t("staffing.subjects_staffed") }} · 0 {{ tr.t("common.missing") }}</span>
             {% endif %}
-            <a href="/courses/{{ c.id }}" class="btn btn-secondary btn-sm">Calendar</a>
+            <span class="badge {% if c.hours_complete %}badge-success{% else %}badge-neutral{% endif %}" style="font-variant-numeric:tabular-nums;">{{ c.total_scheduled_hours }}h / {{ c.total_required_hours }}h</span>
+            <a href="/courses/{{ c.id }}" class="btn btn-secondary btn-sm">{{ tr.t("staffing.calendar_btn") }}</a>
           </div>
         </div>
         {% if c.subjects.is_empty() %}
         <div style="padding:0.9rem 1rem;color:var(--text-muted);font-size:0.88rem;">
-          No subjects linked to this course yet.
+          {{ tr.t("staffing.no_subjects") }}
         </div>
         {% else %}
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Subject</th>
-                <th>Category</th>
-                <th style="text-align:end;">Required</th>
-                <th style="text-align:end;">Scheduled</th>
-                <th>Qualified Teacher(s)</th>
-                <th>Status</th>
+                <th>{{ tr.t("print.col_subject") }}</th>
+                <th>{{ tr.t("common.category") }}</th>
+                <th style="text-align:end;">{{ tr.t("common.required") }}</th>
+                <th style="text-align:end;">{{ tr.t("common.scheduled") }}</th>
+                <th>{{ tr.t("staffing.qualified_teachers") }}</th>
+                <th>{{ tr.t("common.status") }}</th>
               </tr>
             </thead>
             <tbody>
@@ -246,9 +265,9 @@
                 <td>
                   {% if s.teachers.is_empty() %}
                     {% if s.is_stage %}
-                    <span class="badge badge-neutral">Auto Stage Tutor</span>
+                    <span class="badge badge-neutral">{{ tr.t("staffing.auto_stage_tutor") }}</span>
                     {% else %}
-                    <span style="color:var(--warning);font-weight:600;font-size:0.85rem;">None assigned</span>
+                    <span style="color:var(--warning);font-weight:600;font-size:0.85rem;">{{ tr.t("staffing.none_assigned") }}</span>
                     {% endif %}
                   {% else %}
                   <div class="teacher-pill-list">
@@ -264,17 +283,31 @@
                 </td>
                 <td style="white-space:nowrap;">
                   {% if s.missing_teacher %}
-                  <span class="badge badge-warning">&#9888; Missing teacher</span>
-                  <a href="/employees" class="btn btn-secondary btn-sm" style="margin-inline-start:0.35rem;">Assign &rarr;</a>
+                  <span class="badge badge-warning">&#9888; {{ tr.t("staffing.missing_badge") }}</span>
+                  <a href="/employees" class="btn btn-secondary btn-sm" style="margin-inline-start:0.35rem;">{{ tr.t("staffing.assign_btn") }} &rarr;</a>
                   {% else if s.is_stage && s.teachers.is_empty() %}
                   <span class="badge badge-neutral">Stage</span>
                   {% else %}
-                  <span class="badge badge-success">Staffed</span>
+                  <span class="badge badge-success">{{ tr.t("staffing.staffed_badge") }}</span>
                   {% endif %}
                 </td>
               </tr>
               {% endfor %}
             </tbody>
+            <tfoot>
+              <tr class="staffing-totals-row">
+                <td>{{ tr.t("common.total") }}</td>
+                <td></td>
+                <td style="text-align:end;white-space:nowrap;">{{ c.total_required_hours }}h</td>
+                <td style="text-align:end;white-space:nowrap;color:{% if c.hours_complete %}var(--success){% else %}var(--primary){% endif %};">{{ c.total_scheduled_hours }}h</td>
+                <td style="font-weight:500;font-size:0.82rem;color:var(--text-muted);">
+                  {% if c.has_stage_breakdown %}
+                  {{ tr.t("common.classroom") }}: {{ c.classroom_required_hours }}h · {{ tr.t("common.stage") }}: {{ c.stage_required_hours }}h
+                  {% endif %}
+                </td>
+                <td></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
         {% endif %}

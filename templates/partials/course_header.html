@@ -52,7 +52,7 @@
       <div class="stat-pill">
         <span>{{ tr.t("common.scheduled") }}: <strong style="color:var(--primary);">{{ header.scheduled_hours }}h</strong></span>
         <span aria-hidden="true">|</span>
-        <span>{{ tr.t("common.remaining") }}: <strong style="color:{% if header.remaining_is_zero %}var(--success){% else %}var(--warning){% endif %};">{{ header.remaining_hours }}h</strong></span>
+        <span>{{ tr.t("common.remaining") }}: <strong style="color:{% if header.remaining_is_negative %}var(--danger){% else if header.remaining_is_zero %}var(--success){% else %}var(--warning){% endif %};">{{ header.remaining_hours }}h</strong></span>
       </div>
       <div class="stat-pill">
         <span>{{ tr.t("dash.projected_end") }}: <strong>{{ tr.format_date_str(header.projected_end_date) }}</strong></span>
@@ -61,79 +61,173 @@
     </div>
   </div>
 
-  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.65rem;margin-block-start:0.9rem;padding-top:0.8rem;border-top:1px solid var(--border);">
-    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
-      {% if header.subjects_hours_match %}
-      <span class="badge badge-success">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_ready") }}</span>
-      {% else %}
-      <span class="badge badge-warning">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_mismatch") }}</span>
-      {% endif %}
-      <span class="badge badge-neutral">{{ header.scheduled_entries_count }} {{ tr.t("cal.scheduled_lessons") }}</span>
-      {% if header.missing_teachers_count > 0 %}
-      <a href="/staffing#course-{{ header.id }}" class="badge badge-warning badge-link">
-        &#9888; {{ header.missing_teachers_count }} {{ tr.t("common.missing") }}
-      </a>
-      {% endif %}
+  <div class="course-toolbar-status">
+    {% if header.subjects_hours_match %}
+    <span class="badge badge-success">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_ready") }}</span>
+    {% else %}
+    <span class="badge badge-warning">{{ tr.t("nav.subjects") }}: {{ header.subjects_required_hours }} / {{ header.total_hours }}h — {{ tr.t("cal.subjects_mismatch") }}</span>
+    {% endif %}
+    <span class="badge badge-neutral">{{ header.scheduled_entries_count }} {{ tr.t("cal.scheduled_lessons") }}</span>
+    {% if header.missing_teachers_count > 0 %}
+    <a href="/staffing#course-{{ header.id }}" class="badge badge-warning badge-link">
+      &#9888; {{ header.missing_teachers_count }} {{ tr.t("common.missing") }}
+    </a>
+    {% endif %}
+  </div>
+
+  <div class="course-action-toolbar" role="toolbar" aria-label="{{ header.name }}">
+    <button type="button"
+            id="auto-distribute-btn"
+            class="btn btn-primary btn-sm"
+            title="{{ header.auto_distribute_disabled_reason }}"
+            {% if !header.can_auto_distribute %}disabled{% endif %}>
+      {{ tr.t("cal.auto_distribute") }}
+    </button>
+
+    <div class="toolbar-dropdown">
+      <button type="button"
+              id="toolbar-tools-trigger"
+              class="btn btn-secondary btn-sm toolbar-dropdown-trigger"
+              popovertarget="toolbar-tools-menu"
+              aria-expanded="false"
+              aria-controls="toolbar-tools-menu">
+        <span>{{ tr.t("cal.toolbar_tools") }}</span>
+        <span class="toolbar-dropdown-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      <div id="toolbar-tools-menu" popover="auto" class="toolbar-dropdown-menu" data-toolbar-menu="1">
+        <div class="toolbar-dropdown-list">
+          <button type="button"
+                  id="open-bulk-schedule-btn"
+                  class="toolbar-dropdown-item">
+            <span aria-hidden="true">&#9638;</span>
+            <span>{{ tr.t("cal.fill_range") }}</span>
+          </button>
+          <button type="button"
+                  id="open-shift-course-start-btn"
+                  class="toolbar-dropdown-item"
+                  data-start-date="{{ header.start_date }}">
+            <span aria-hidden="true">&#128197;</span>
+            <span>{{ tr.t("shift_start.btn") }}</span>
+          </button>
+          <button type="button"
+                  id="open-shift-block-btn"
+                  class="toolbar-dropdown-item"
+                  data-default-from-date="{{ header.default_shift_from_date }}"
+                  data-has-stage="{{ header.has_stage_entries }}"
+                  {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+            <span aria-hidden="true">&#8677;</span>
+            <span>{{ tr.t("shift_block.btn") }}</span>
+          </button>
+          <button type="button"
+                  id="open-update-times-btn"
+                  class="toolbar-dropdown-item"
+                  {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+            <span aria-hidden="true">&#128337;</span>
+            <span>{{ tr.t("upd_time.btn") }}</span>
+          </button>
+          <button type="button"
+                  id="open-replace-employee-btn"
+                  class="toolbar-dropdown-item"
+                  {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+            <span aria-hidden="true">&#128101;</span>
+            <span>{{ tr.t("rep_emp.btn") }}</span>
+          </button>
+        </div>
+      </div>
     </div>
 
-    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
-      <a href="/courses/{{ header.id }}/print"
-         target="_blank"
-         rel="noopener"
-         class="btn btn-secondary btn-sm">
-        {{ tr.t("cal.print_pdf") }}
-      </a>
-      <a href="/api/courses/{{ header.id }}/export/csv"
-         class="btn btn-secondary btn-sm">
-        {{ tr.t("cal.export_csv") }}
-      </a>
+    <div class="toolbar-dropdown">
       <button type="button"
-              id="open-bulk-schedule-btn"
-              class="btn btn-secondary btn-sm">
-        {{ tr.t("cal.fill_range") }}
+              id="toolbar-export-trigger"
+              class="btn btn-secondary btn-sm toolbar-dropdown-trigger"
+              popovertarget="toolbar-export-menu"
+              aria-expanded="false"
+              aria-controls="toolbar-export-menu">
+        <span>{{ tr.t("cal.toolbar_export") }}</span>
+        <span class="toolbar-dropdown-caret" aria-hidden="true">&#9662;</span>
       </button>
+      <div id="toolbar-export-menu" popover="auto" class="toolbar-dropdown-menu" data-toolbar-menu="1">
+        <div class="toolbar-dropdown-list">
+          <a href="/courses/{{ header.id }}/print"
+             target="_blank"
+             rel="noopener"
+             class="toolbar-dropdown-item">
+            <span aria-hidden="true">&#128424;</span>
+            <span>{{ tr.t("cal.print_pdf") }}</span>
+          </a>
+          <a href="/api/courses/{{ header.id }}/export/csv"
+             class="toolbar-dropdown-item">
+            <span aria-hidden="true">&#128196;</span>
+            <span>{{ tr.t("cal.export_csv") }}</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar-dropdown toolbar-dropdown-end">
       <button type="button"
-              id="open-shift-block-btn"
-              class="btn btn-secondary btn-sm"
-              data-default-from-date="{{ header.default_shift_from_date }}"
-              data-has-stage="{{ header.has_stage_entries }}"
+              id="toolbar-clear-trigger"
+              class="btn btn-danger-outline btn-sm toolbar-dropdown-trigger"
+              popovertarget="toolbar-clear-menu"
+              aria-expanded="false"
+              aria-controls="toolbar-clear-menu"
               {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
-        {{ tr.t("shift_block.btn") }}
+        <span>{{ tr.t("cal.toolbar_clear") }}</span>
+        <span class="toolbar-dropdown-caret" aria-hidden="true">&#9662;</span>
       </button>
-      <button type="button"
-              id="auto-distribute-btn"
-              class="btn btn-primary btn-sm"
-              title="{{ header.auto_distribute_disabled_reason }}"
-              {% if !header.can_auto_distribute %}disabled{% endif %}>
-        {{ tr.t("cal.auto_distribute") }}
-      </button>
-      <button type="button"
-              id="open-delete-range-btn"
-              class="btn btn-danger-outline btn-sm"
-              {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
-        {{ tr.t("del_range.btn") }}
-      </button>
-      <button type="button"
-              id="open-clear-calendar-btn"
-              class="btn btn-danger btn-sm"
-              data-entry-count="{{ header.scheduled_entries_count }}"
-              {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
-        {{ tr.t("cal.clear_calendar") }}
-      </button>
+      <div id="toolbar-clear-menu" popover="auto" class="toolbar-dropdown-menu align-end" data-toolbar-menu="1">
+        <div class="toolbar-dropdown-list">
+          <button type="button"
+                  id="open-delete-range-btn"
+                  class="toolbar-dropdown-item is-danger"
+                  {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+            <span aria-hidden="true">&#9986;</span>
+            <span>{{ tr.t("del_range.btn") }}</span>
+          </button>
+          <hr class="toolbar-dropdown-sep" aria-hidden="true">
+          <button type="button"
+                  id="open-clear-calendar-btn"
+                  class="toolbar-dropdown-item is-danger"
+                  data-entry-count="{{ header.scheduled_entries_count }}"
+                  {% if header.scheduled_entries_count == 0 %}disabled{% endif %}>
+            <span aria-hidden="true">&#128465;</span>
+            <span>{{ tr.t("cal.clear_calendar") }}</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
   <div style="margin-block-start:0.85rem;">
     <div class="progress-track" role="progressbar" aria-valuenow="{{ header.progress_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ header.name }}">
-      <div class="progress-fill {% if header.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ header.progress_pct }}%;"></div>
+      <div class="progress-fill {% if header.is_over_scheduled %}over{% else if header.progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ header.progress_pct }}%;"></div>
     </div>
   </div>
 </div>
 
+{% if header.is_over_scheduled %}
+<div id="course-overscheduled-alert" class="alert alert-error" role="alert" aria-live="polite" style="margin-block-end:1rem;border-inline-start:4px solid var(--danger);">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
+    <strong>&#9888; {{ tr.t("oversched.banner_title") }}</strong>
+    <button type="button"
+            class="btn btn-danger-outline btn-sm review-course-subjects-btn"
+            style="white-space:nowrap;">
+      {{ tr.t("oversched.review_btn") }} &darr;
+    </button>
+  </div>
+  <p style="margin:0.35rem 0 0;font-size:0.86rem;">{{ tr.t("oversched.banner_desc") }}</p>
+  <ul style="margin:0.45rem 0 0 1.2rem;padding:0;font-size:0.86rem;font-weight:600;">
+    {% for item in header.oversched_items %}
+    <li>{{ item }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {% if !header.course_warnings.is_empty() %}
 <div id="course-persistent-warnings" class="alert alert-warning" role="status" aria-live="polite" style="margin-block-end:1rem;">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
-    <strong>{{ tr.t("cal.missing_instructors_title") }} {{ header.remaining_hours }}h</strong>
+    <strong>{{ tr.t("cal.missing_instructors_title") }} {{ header.missing_teachers_unplaced_hours }}h</strong>
     <a href="/employees" class="btn btn-secondary btn-sm" style="white-space:nowrap;">{{ tr.t("cal.assign_in_employees") }} &rarr;</a>
   </div>
   <ul style="margin:0.45rem 0 0 1.2rem;padding:0;font-size:0.86rem;">

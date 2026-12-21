@@ -53,3 +53,19 @@ networks:
   # Optional: uncomment to connect scheduler_app directly to an existing Nginx Proxy Manager network
   # npm_network:
   #   external: true
+
+
+
+    networks:
+      - thisnetwork
+
+networks:
+  thisnetwork:
+    driver: bridge
+    name: ${NETWORK_NAME}_network
+    ipam:
+      config:
+        - subnet: ${NETWORK_PREFIX}.0/16
+          gateway: ${NETWORK_PREFIX}.1
+
+

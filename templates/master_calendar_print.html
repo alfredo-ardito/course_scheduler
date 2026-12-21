@@ -176,6 +176,92 @@
       color: #ffffff;
     }
 
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .poster-month-trigger {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 0.36rem 0.65rem;
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .poster-month-trigger:hover,
+    .poster-month-trigger:focus-visible {
+      background: #334155;
+      border-color: #60a5fa;
+      outline: none;
+    }
+    .poster-month-caret {
+      font-size: 0.78em;
+      color: #94a3b8;
+    }
+
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) {
+        display: none;
+      }
+    }
+
+    .poster-month-popover {
+      padding: 0.7rem 0.75rem;
+      border: 1px solid #475569;
+      border-radius: 0.6rem;
+      background: #0f172a;
+      color: #f8fafc;
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.45);
+      max-inline-size: calc(100dvw - 1.5rem);
+    }
+    .poster-month-popover::backdrop {
+      background: rgba(15, 23, 42, 0.25);
+    }
+    @supports (position-area: block-end) {
+      .poster-month-popover {
+        inset: auto;
+        margin: 0.4rem 0 0;
+        position-area: block-end center;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+      .poster-month-popover::backdrop {
+        background: transparent;
+      }
+    }
+    .poster-month-pop-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .poster-month-pop-form select {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 0.38rem 0.55rem;
+      font: inherit;
+      font-size: 0.86rem;
+      min-block-size: 2.1rem;
+    }
+
     /* Screen preview wrapper */
     .preview-stage {
       padding: 1.25rem;
@@ -522,7 +608,8 @@
         print-color-adjust: exact;
       }
 
-      .no-print {
+      .no-print,
+      [popover] {
         display: none !important;
       }
 
@@ -556,10 +643,18 @@
     <div class="toolbar-row">
       <form id="poster-filter-form" class="toolbar-form" method="GET" action="/calendar/print">
         <div class="tb-field">
-          <label for="pt-month">{{ tr.t("poster.month") }}</label>
+          <label for="poster-month-picker-btn">{{ tr.t("poster.month") }}</label>
+          <input type="hidden" id="pt-month" name="month" value="{{ cal.month_ym }}">
           <div class="month-stepper">
             <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ cal.prev_ym }}" aria-label="{{ tr.t("common.prev") }}">&larr;</button>
-            <input id="pt-month" name="month" type="month" value="{{ cal.month_ym }}">
+            <button type="button"
+                    id="poster-month-picker-btn"
+                    class="poster-month-trigger"
+                    popovertarget="poster-month-year-popover"
+                    aria-label="{{ tr.t("cal.select_month_year") }}">
+              <span>{{ cal.month_label }}</span>
+              <span class="poster-month-caret" aria-hidden="true">&#9662;</span>
+            </button>
             <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ cal.next_ym }}" aria-label="{{ tr.t("common.next") }}">&rarr;</button>
           </div>
         </div>
@@ -628,6 +723,24 @@
       </div>
     </div>
   </header>
+
+  <div id="poster-month-year-popover" popover="auto" class="poster-month-popover no-print">
+    <form id="poster-month-jump-form" class="poster-month-pop-form">
+      <label class="sr-only" for="pt-jump-month">{{ tr.t("cal.month_label") }}</label>
+      <select id="pt-jump-month" aria-label="{{ tr.t("cal.month_label") }}">
+        {% for m in tr.month_options() %}
+        <option value="{{ m.num }}" {% if m.num == cal.month %}selected{% endif %}>{{ m.name }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="pt-jump-year">{{ tr.t("cal.year_label") }}</label>
+      <select id="pt-jump-year" aria-label="{{ tr.t("cal.year_label") }}">
+        {% for y in cal.year_options %}
+        <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">{{ tr.t("cal.go") }}</button>
+    </form>
+  </div>
 
   <div class="preview-stage">
     <main class="poster-sheet paper-{{ paper_lower }} orient-{{ orientation }}" aria-label="{{ cal.month_label }}">
@@ -739,9 +852,17 @@
       submitCleanForm();
     });
 
-    for (const el of form.querySelectorAll('select, input[type="month"]')) {
+    for (const el of form.querySelectorAll('select')) {
       el.addEventListener('change', submitCleanForm);
     }
+
+    document.getElementById('poster-month-jump-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const m = String(document.getElementById('pt-jump-month').value || '1').padStart(2, '0');
+      const y = String(document.getElementById('pt-jump-year').value || '{{ cal.year }}');
+      monthInput.value = `${y}-${m}`;
+      submitCleanForm();
+    });
 
     document.getElementById('pt-prev-month')?.addEventListener('click', (e) => {
       monthInput.value = e.currentTarget.dataset.ym;
@@ -755,6 +876,11 @@
     document.getElementById('poster-print-btn')?.addEventListener('click', () => {
       window.print();
     });
+  </script>
+  <script type="module">
+    if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
+    }
   </script>
 </body>
 </html>

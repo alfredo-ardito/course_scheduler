@@ -277,6 +277,33 @@ impl I18n {
         }
     }
 
+    pub fn shift_start_holiday_note(
+        &self,
+        chosen_date: &str,
+        holiday_name: &str,
+        effective_date: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Nota: il {chosen_date} è una festività ({holiday_name}). La prima lezione verrà posizionata il {effective_date}."
+            ),
+            Lang::En => format!(
+                "Note: {chosen_date} is a holiday ({holiday_name}). The first lesson will start on {effective_date}."
+            ),
+        }
+    }
+
+    pub fn shift_start_inactive_note(&self, chosen_date: &str, effective_date: &str) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Nota: il {chosen_date} cade in un giorno non attivo o weekend. La prima lezione verrà posizionata il {effective_date}."
+            ),
+            Lang::En => format!(
+                "Note: {chosen_date} falls on a weekend or non-active weekday. The first lesson will start on {effective_date}."
+            ),
+        }
+    }
+
     pub fn delete_range_filter_required_err(&self) -> String {
         match self.lang {
             Lang::It => "Seleziona almeno un filtro (materia, data inizio, data fine o docente) prima di eliminare.".to_string(),
@@ -295,6 +322,75 @@ impl I18n {
         match self.lang {
             Lang::It => "Nessuna lezione corrisponde ai filtri selezionati.".to_string(),
             Lang::En => "No lessons match the selected filters.".to_string(),
+        }
+    }
+
+    pub fn update_times_order_err(&self) -> String {
+        match self.lang {
+            Lang::It => "La nuova ora di fine deve essere successiva alla nuova ora di inizio.".to_string(),
+            Lang::En => "New end time must be after new start time.".to_string(),
+        }
+    }
+
+    pub fn update_times_same_day_conflict_err(&self, date: &str) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Conflitto interno: il {date} ha più lezioni corrispondenti che si sovrapporrebbero con lo stesso orario."
+            ),
+            Lang::En => format!(
+                "Internal conflict: {date} has multiple matching lessons that would overlap at the same time."
+            ),
+        }
+    }
+
+    pub fn slot_collision_err(&self, date: &str, window: &str) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Fascia già occupata il {date} ({window}) in questo corso. Scegli se sovrascrivere o spostare a destra le lezioni."
+            ),
+            Lang::En => format!(
+                "This time slot on {date} ({window}) is already occupied in this course. Choose Overwrite or Shift Right."
+            ),
+        }
+    }
+
+    pub fn oversched_subject_line(
+        &self,
+        subject_name: &str,
+        scheduled: Decimal,
+        required: Decimal,
+        overage: Decimal,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "{subject_name}: {scheduled:.2}h / {required:.2}h (+{overage:.2}h in eccesso)"
+            ),
+            Lang::En => format!(
+                "{subject_name}: {scheduled:.2}h / {required:.2}h (+{overage:.2}h over)"
+            ),
+        }
+    }
+
+    pub fn oversched_course_total_line(
+        &self,
+        scheduled: Decimal,
+        required: Decimal,
+        overage: Decimal,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Totale corso: {scheduled:.2}h / {required:.2}h (+{overage:.2}h in eccesso)"
+            ),
+            Lang::En => format!(
+                "Course total: {scheduled:.2}h / {required:.2}h (+{overage:.2}h over)"
+            ),
+        }
+    }
+
+    pub fn replace_same_employee_err(&self) -> String {
+        match self.lang {
+            Lang::It => "Seleziona un docente/tutor di destinazione diverso da quello di origine.".to_string(),
+            Lang::En => "Please select a different replacement employee.".to_string(),
         }
     }
 
@@ -410,6 +506,11 @@ impl I18n {
             "nav.courses" => if it { "Corsi" } else { "Courses" },
             "nav.calendar" => if it { "Calendario Generale" } else { "Master Calendar" },
             "nav.staffing" => if it { "Copertura Docenti" } else { "Staffing" },
+            "nav.reports" => if it { "Report" } else { "Reports" },
+            "nav.directory" => if it { "Anagrafiche" } else { "Directory" },
+            "nav.settings" => if it { "Impostazioni" } else { "Settings" },
+            "nav.main_group" => if it { "Principale" } else { "Main" },
+            "nav.menu" => "Menu",
             "nav.employees" => if it { "Personale" } else { "Employees" },
             "nav.subjects" => if it { "Materie" } else { "Subjects" },
             "nav.classrooms" => if it { "Aule" } else { "Classrooms" },
@@ -417,6 +518,8 @@ impl I18n {
             "nav.holidays" => if it { "Festività" } else { "Holidays" },
             "nav.school" => if it { "Ente" } else { "School" },
             "nav.users" => if it { "Utenti" } else { "Users" },
+            "nav.backup_db" => if it { "Backup database" } else { "Backup Database" },
+            "nav.help" => if it { "Guida" } else { "Help" },
             "nav.logout" => if it { "Esci" } else { "Logout" },
             "nav.admin_badge" => "Admin",
 
@@ -485,6 +588,8 @@ impl I18n {
             "login.username" => if it { "Nome utente" } else { "Username" },
             "login.password" => "Password",
             "login.submit" => if it { "Accedi" } else { "Sign In" },
+            "pw.show" => if it { "Mostra password" } else { "Show password" },
+            "pw.hide" => if it { "Nascondi password" } else { "Hide password" },
             "login.err_empty" => if it { "Inserisci sia nome utente che password." } else { "Please enter both username and password." },
             "login.err_invalid" => if it { "Nome utente o password non validi." } else { "Invalid username or password." },
             "login.err_internal" => if it { "Errore interno durante l'accesso. Riprova." } else { "Internal error during sign-in. Please try again." },
@@ -545,6 +650,9 @@ impl I18n {
             "cal.export_csv" => if it { "Esporta CSV" } else { "Export CSV" },
             "cal.fill_range" => if it { "Compila Intervallo" } else { "Fill Date Range" },
             "cal.auto_distribute" => if it { "Distribuisci Auto" } else { "Auto-Distribute" },
+            "cal.toolbar_tools" => if it { "Strumenti calendario" } else { "Schedule Tools" },
+            "cal.toolbar_export" => if it { "Esporta" } else { "Export" },
+            "cal.toolbar_clear" => if it { "Elimina" } else { "Clear / Delete" },
             "cal.clear_calendar" => if it { "Svuota Calendario" } else { "Clear Calendar" },
             "cal.missing_instructors_title" => if it { "Docenti qualificati mancanti — ore residue non pianificate:" } else { "Missing qualified instructor(s) — remaining unplaced:" },
             "cal.assign_in_employees" => if it { "Assegna in Personale" } else { "Assign in Employees" },
@@ -869,6 +977,211 @@ impl I18n {
             "del_range.dates_order" => if it { "La data fine deve essere uguale o successiva alla data inizio." } else { "To date must be on or after from date." },
             "del_range.success_prefix" => if it { "Eliminate" } else { "Deleted" },
             "del_range.success_mid" => if it { "lezioni con successo" } else { "lesson(s) successfully" },
+
+            // Day Quick-Action Context Menu
+            "day_menu.more_actions" => if it { "Altre azioni" } else { "More actions" },
+            "day_menu.add_lesson" => if it { "Aggiungi lezione" } else { "Add Lesson" },
+            "day_menu.fill_from_here" => if it { "Compila intervallo da qui" } else { "Fill Date Range from here" },
+            "day_menu.shift_from_here" => if it { "Sposta blocco / spazio da qui" } else { "Shift Block / Gap from here" },
+            "day_menu.delete_from_here" => if it { "Elimina intervallo da qui" } else { "Delete Range from here" },
+            "day_menu.manage_day" => if it { "Visualizza / Gestisci giorno" } else { "View / Manage Day" },
+            "day_menu.manage_holidays" => if it { "Gestisci festività" } else { "Manage Holidays" },
+
+            // Employee Hours Summary (/employees/hours)
+            "eh.title" => if it { "Riepilogo Ore Personale" } else { "Employee Hours Summary" },
+            "eh.subtitle" => if it { "Monitora ore assegnate, ore pianificate (usate), ore residue e utilizzo per ciascun docente e tutor." } else { "Track assigned, scheduled (used), remaining hours, and utilization for every instructor and tutor." },
+            "eh.nav_btn" => if it { "Riepilogo Ore" } else { "Hours Summary" },
+            "eh.kpi_employees" => if it { "Personale Totale" } else { "Total Employees" },
+            "eh.kpi_assigned" => if it { "Ore Assegnate Totali" } else { "Total Assigned Hours" },
+            "eh.kpi_used" => if it { "Ore Usate (Pianificate)" } else { "Total Used Hours" },
+            "eh.kpi_remaining" => if it { "Ore Residue Totali" } else { "Total Remaining Hours" },
+            "eh.role_filter" => if it { "Ruolo" } else { "Role" },
+            "eh.role_all" => if it { "Tutti i ruoli" } else { "All roles" },
+            "eh.role_teacher" => if it { "Docenti" } else { "Teachers" },
+            "eh.role_tutor" => if it { "Tutor" } else { "Tutors" },
+            "eh.role_cooperator" => if it { "Staff / Collaboratori" } else { "Staff / Cooperators" },
+            "eh.col_employee" => if it { "Dipendente / Docente" } else { "Employee" },
+            "eh.col_role" => if it { "Ruolo" } else { "Role" },
+            "eh.col_assigned" => if it { "Ore Assegnate" } else { "Assigned Hours" },
+            "eh.col_used" => if it { "Ore Usate" } else { "Used Hours" },
+            "eh.col_remaining" => if it { "Ore Residue" } else { "Remaining Hours" },
+            "eh.col_utilization" => if it { "Utilizzo" } else { "Utilization" },
+            "eh.over_allocated" => if it { "Sovra-allocato" } else { "Over-allocated" },
+            "eh.completed" => if it { "Completato" } else { "Completed" },
+            "eh.shared_badge" => if it { "Condivisa" } else { "Shared" },
+            "eh.shared_note" => if it { "Nota: le materie condivise tra più docenti qualificati mostrano le ore totali della materia su ciascun docente (contrassegnate 'Condivisa'), ma vengono conteggiate una sola volta nel totale KPI in alto." } else { "Note: subjects shared by multiple qualified employees display the subject's required hours on each linked employee (tagged 'Shared'), but are deduplicated in the top KPI total." },
+            "eh.breakdown_title" => if it { "Dettaglio per Corso e Materia" } else { "Per-Course & Subject Breakdown" },
+            "eh.no_breakdown" => if it { "Nessuna materia assegnata o lezione pianificata nei filtri correnti." } else { "No assigned subjects or scheduled lessons under the current filters." },
+            "eh.empty_title" => if it { "Nessun dipendente trovato" } else { "No employees match these filters" },
+            "eh.empty_desc" => if it { "Prova a modificare o azzerare i filtri per visualizzare tutti i dipendenti." } else { "Try adjusting or clearing the filters to see all employees." },
+            "eh.print_btn" => if it { "Stampa / PDF" } else { "Print / PDF" },
+            "eh.export_csv" => if it { "Esporta CSV" } else { "Export CSV" },
+            "eh.toggle_details" => if it { "Dettagli" } else { "Details" },
+
+            // Change Time Range
+            "upd_time.btn" => if it { "Cambia Orari" } else { "Change Times" },
+            "upd_time.menu_from_here" => if it { "Cambia orari da qui" } else { "Change times from here" },
+            "upd_time.title" => if it { "Cambia Fascia Oraria" } else { "Change Time Range" },
+            "upd_time.desc" => if it { "Aggiorna ora di inizio e ora di fine per le lezioni nell'intervallo selezionato, verificando conflitti di docenti e aule." } else { "Bulk-update start and end times for lessons in the selected date range, checking for employee and classroom conflicts." },
+            "upd_time.from_date" => if it { "Dalla data" } else { "From date" },
+            "upd_time.to_date" => if it { "Alla data (opzionale)" } else { "To date (optional)" },
+            "upd_time.new_start" => if it { "Nuova ora inizio" } else { "New start time" },
+            "upd_time.new_end" => if it { "Nuova ora fine" } else { "New end time" },
+            "upd_time.hours_change" => if it { "Variazione ore totali" } else { "Total hours change" },
+            "upd_time.apply_btn" => if it { "Applica Modifiche" } else { "Apply Changes" },
+            "upd_time.applying" => if it { "Aggiornamento..." } else { "Updating..." },
+            "upd_time.success_prefix" => if it { "Orari aggiornati per" } else { "Times updated for" },
+            "upd_time.success_mid" => if it { "lezioni con successo" } else { "lesson(s) successfully" },
+            "upd_time.invalid_times" => if it { "La nuova ora di fine deve essere successiva alla nuova ora di inizio." } else { "New end time must be after new start time." },
+
+            // Help / User Manual (/help)
+            "help.title" => if it { "Guida Utente" } else { "User Manual" },
+            "help.subtitle" => if it { "Manuale operativo per gestire corsi, calendari, docenti, ore e stampe." } else { "Operational guide for managing courses, timetables, staff hours, and printouts." },
+            "help.toc" => if it { "Indice dei Contenuti" } else { "Table of Contents" },
+            "help.print_btn" => if it { "Stampa / Salva PDF" } else { "Print / Save as PDF" },
+            "help.back_top" => if it { "Torna su" } else { "Back to top" },
+            "help.updated_stamp" => if it { "Aggiornato Dicembre 2026" } else { "Updated December 2026" },
+
+            // Brand / Credits & Copyright
+            "brand.developed_by" => if it { "Sviluppato da" } else { "Developed by" },
+            "brand.copyright_full" => if it {
+                "© 2026–2027 Mediavobis di Ardito Alfredo · Viale Luigi Cadorna 24/B, 70033 Corato (BA), Italy — Tutti i diritti riservati"
+            } else {
+                "© 2026–2027 Mediavobis di Ardito Alfredo · Viale Luigi Cadorna 24/B, 70033 Corato (BA), Italy — All rights reserved"
+            },
+            "brand.footer_city" => "Corato (BA), Italy",
+
+            // Slot Collision (Overwrite vs Shift Right)
+            "coll.title" => if it { "Fascia Oraria Già Occupata" } else { "Time Slot Already Occupied" },
+            "coll.subtitle" => if it { "Questo corso ha già una lezione pianificata in questa fascia. Scegli come procedere:" } else { "This course already has a lesson scheduled in this slot. Choose how to proceed:" },
+            "coll.current_slot" => if it { "Attualmente in questa fascia" } else { "Currently occupying this slot" },
+            "coll.overwrite_title" => if it { "Opzione 1 — Sovrascrivi" } else { "Option 1 — Overwrite" },
+            "coll.overwrite_desc" => if it { "Sostituisce la lezione esistente in questa fascia con quella nuova, lasciando invariate tutte le altre date." } else { "Replaces the existing lesson(s) in this slot with the new lesson, leaving all other dates unchanged." },
+            "coll.overwrite_btn" => if it { "Sovrascrivi" } else { "Overwrite" },
+            "coll.overwriting_btn" => if it { "Sovrascrittura..." } else { "Overwriting..." },
+            "coll.shift_title" => if it { "Opzione 2 — Sposta a destra e inserisci" } else { "Option 2 — Shift Right & Insert" },
+            "coll.shift_desc" => if it { "Sposta in avanti di 1 giorno didattico attivo (saltando weekend e festività) la lezione occupata e tutte le lezioni successive del corso, inserendo la nuova lezione nello spazio liberato." } else { "Pushes the occupied lesson and all subsequent lessons in this course forward by 1 active teaching day (skipping weekends and holidays), then inserts the new lesson in the freed slot." },
+            "coll.shift_btn" => if it { "Sposta a destra e inserisci" } else { "Shift Right & Insert" },
+            "coll.shifting_btn" => if it { "Spostamento..." } else { "Shifting..." },
+            "coll.ready" => if it { "Pronto — nessun conflitto rilevato." } else { "Ready — no conflicts detected." },
+            "coll.blocked" => if it { "Bloccato per conflitto docente/aula:" } else { "Blocked due to teacher/classroom conflict:" },
+            "coll.shift_summary_prefix" => if it { "Lezioni che slitteranno in avanti di +1 giorno attivo:" } else { "Lessons that will shift forward by +1 active day:" },
+            "coll.preview_more" => if it { "altre lezioni..." } else { "more lesson(s)..." },
+            "coll.overwrite_success" => if it { "Lezione sovrascritta con successo." } else { "Lesson overwritten successfully." },
+            "coll.shift_success_prefix" => if it { "Lezione inserita e" } else { "Lesson inserted and" },
+            "coll.shift_success_suffix" => if it { "lezioni spostate avanti di 1 giorno attivo." } else { "lesson(s) shifted forward by 1 active day." },
+            "coll.same_course_occupied" => if it { "(Occupata in questo corso)" } else { "(Occupied in this course)" },
+
+            // Over-scheduling Persistent Alert
+            "oversched.banner_title" => if it { "Attenzione: ore pianificate in eccesso" } else { "Warning: Over-scheduled hours detected" },
+            "oversched.banner_desc" => if it { "Il totale del corso o una o più materie superano le ore previste. Riduci o elimina le lezioni in eccesso per risolvere questo avviso." } else { "The course total or one or more subjects exceed their required hours. Remove or shorten the extra lessons to clear this alert." },
+            "oversched.review_btn" => if it { "Verifica Materie del Corso" } else { "Review Course Subjects" },
+            "oversched.badge" => if it { "Sovra-pianificato" } else { "Over-scheduled" },
+
+            // Bulk Replace Teacher / Tutor
+            "rep_emp.btn" => if it { "Sostituisci Docente" } else { "Replace Staff" },
+            "rep_emp.short_btn" => if it { "Sostituisci" } else { "Replace" },
+            "rep_emp.title" => if it { "Sostituisci Docente / Tutor" } else { "Replace Teacher / Tutor" },
+            "rep_emp.desc" => if it { "Riassegna in blocco le lezioni di questo corso da un docente o tutor a un altro, filtrando per date, materia e ruolo, con controllo automatico dei conflitti." } else { "Bulk-reassign lessons in this course from one employee to another, filtered by date range, subject, and role, with automatic conflict checking." },
+            "rep_emp.from_emp" => if it { "Da Docente / Tutor" } else { "From Employee" },
+            "rep_emp.to_emp" => if it { "A Docente / Tutor" } else { "To Employee" },
+            "rep_emp.select_from" => if it { "— Seleziona chi sostituire —" } else { "— Select employee to replace —" },
+            "rep_emp.select_to" => if it { "— Seleziona nuovo docente/tutor —" } else { "— Select replacement employee —" },
+            "rep_emp.subject" => if it { "Materia (opzionale)" } else { "Subject (optional)" },
+            "rep_emp.role_filter" => if it { "Ruolo" } else { "Role" },
+            "rep_emp.role_all" => if it { "Tutti" } else { "All" },
+            "rep_emp.role_teacher" => if it { "Docente" } else { "Teacher" },
+            "rep_emp.role_tutor" => "Tutor",
+            "rep_emp.this_day_only" => if it { "Solo questo giorno" } else { "This day only" },
+            "rep_emp.pick_to_preview" => if it { "Seleziona il nuovo docente/tutor per visualizzare automaticamente anteprima, ore totali ed eventuali conflitti." } else { "Select a replacement employee to automatically preview matching lessons, total hours, and any conflicts." },
+            "rep_emp.apply_btn" => if it { "Conferma Sostituzione" } else { "Confirm Replacement" },
+            "rep_emp.applying" => if it { "Sostituzione..." } else { "Replacing..." },
+            "rep_emp.total_hours" => if it { "Ore da riassegnare" } else { "Hours to reassign" },
+            "rep_emp.success_prefix" => if it { "Riassegnate" } else { "Reassigned" },
+            "rep_emp.success_mid" => if it { "lezioni con successo" } else { "lesson(s) successfully" },
+            "rep_emp.same_emp" => if it { "Il docente di destinazione deve essere diverso da quello di origine." } else { "Replacement employee must be different from the current employee." },
+            "rep_emp.select_both" => if it { "Seleziona sia il docente di origine che quello di destinazione." } else { "Please select both From Employee and To Employee." },
+
+            // Shift Entire Course Start Date
+            "shift_start.btn" => if it { "Sposta Inizio Corso" } else { "Shift Course Start" },
+            "shift_start.title" => if it { "Sposta Data di Inizio Corso" } else { "Shift Entire Course Start Date" },
+            "shift_start.desc" => if it { "Sposta la data di inizio del corso e tutte le lezioni pianificate avanti o indietro, saltando automaticamente weekend, giorni non attivi e festività e controllando eventuali conflitti di docenti o aule." } else { "Move the course start date and every scheduled lesson forward or backward, automatically skipping weekends, non-active weekdays, and holidays while checking for teacher and classroom overlaps." },
+            "shift_start.current_start" => if it { "Data inizio attuale" } else { "Current Start Date" },
+            "shift_start.new_start" => if it { "Nuova data inizio" } else { "New Start Date" },
+            "shift_start.first_lesson" => if it { "Prima lezione" } else { "First lesson" },
+            "shift_start.last_lesson" => if it { "Ultima lezione / Fine prevista" } else { "Last lesson / Projected end" },
+            "shift_start.lessons_offset" => if it { "Lezioni e spostamento" } else { "Lessons & offset" },
+            "shift_start.active_days" => if it { "giorni didattici attivi" } else { "active teaching days" },
+            "shift_start.holidays_skipped" => if it { "festività saltate" } else { "holidays skipped" },
+            "shift_start.apply_btn" => if it { "Conferma Spostamento Corso" } else { "Confirm Course Shift" },
+            "shift_start.applying" => if it { "Spostamento corso..." } else { "Shifting course..." },
+            "shift_start.select_date" => if it { "Seleziona una nuova data di inizio." } else { "Please select a new start date." },
+            "shift_start.invalid_date" => if it { "Inserisci una data valida nel formato gg-mm-aaaa (es. 11-01-2027)." } else { "Please enter a valid date in dd-mm-yyyy format (e.g. 11-01-2027)." },
+            "shift_start.pick_date" => if it { "Apri calendario" } else { "Open calendar picker" },
+            "shift_start.date_placeholder" => if it { "gg-mm-aaaa" } else { "dd-mm-yyyy" },
+            "shift_start.no_change" => if it { "La nuova data di inizio coincide con quella attuale." } else { "The new start date is the same as the current start date." },
+            "shift_start.no_lessons_note" => if it { "Nessuna lezione pianificata da spostare: verrà aggiornata solo la data di inizio corso." } else { "No scheduled lessons to move: only the course start date will be updated." },
+            "shift_start.success_prefix" => if it { "Inizio corso spostato al" } else { "Course start shifted to" },
+            "shift_start.success_mid" => if it { "lezioni aggiornate" } else { "lesson(s) updated" },
+
+            // Reports / Overview Dashboard (/reports)
+            "rep.title" => if it { "Report e Panoramica" } else { "Reports & Overview" },
+            "rep.subtitle" => if it { "Statistiche in tempo reale su corsi, docenti e materie, controlli di coerenza ed esportazioni." } else { "Live statistics across all courses, teachers, and subjects, health checks, and exports." },
+            "rep.export_courses_csv" => if it { "Esporta Corsi CSV" } else { "Export Courses CSV" },
+            "rep.export_teachers_csv" => if it { "Esporta Docenti CSV" } else { "Export Teachers CSV" },
+            "rep.kpi_courses" => if it { "Corsi Totali" } else { "Total Courses" },
+            "rep.kpi_active" => if it { "Attivi" } else { "Active" },
+            "rep.kpi_upcoming" => if it { "In arrivo" } else { "Upcoming" },
+            "rep.kpi_completed" => if it { "Completati" } else { "Completed" },
+            "rep.kpi_hours" => if it { "Ore Pianificate / Previste" } else { "Scheduled vs. Required Hours" },
+            "rep.kpi_warnings" => if it { "Avvisi Attivi" } else { "Active Warnings" },
+            "rep.kpi_warnings_hint" => if it { "Vai al pannello avvisi" } else { "Jump to warnings panel" },
+            "rep.kpi_missing_subj" => if it { "Materie Senza Docenti" } else { "Subjects Missing Instructors" },
+            "rep.kpi_missing_hint" => if it { "Materie d'aula senza personale qualificato" } else { "Classroom subjects with 0 qualified staff" },
+            "rep.warnings_title" => if it { "Avvisi e Controlli di Stato" } else { "Warnings & Health Checks" },
+            "rep.warnings_empty" => if it { "Nessun avviso attivo: tutti i corsi, le ore e i docenti risultano configurati correttamente." } else { "No active warnings: all courses, hours, and instructors are properly configured." },
+            "rep.warn_oversched" => if it { "Sovra-pianificato" } else { "Over-scheduled" },
+            "rep.warn_missing_teacher" => if it { "Docente mancante" } else { "Missing Instructor" },
+            "rep.warn_no_lessons" => if it { "Nessuna lezione" } else { "Zero Lessons" },
+            "rep.warn_missing_room" => if it { "Aula mancante" } else { "Missing Classroom" },
+            "rep.warn_incomplete" => if it { "Incompleto" } else { "Incomplete" },
+            "rep.open_course" => if it { "Apri corso" } else { "Open course" },
+            "rep.course_progress_title" => if it { "Avanzamento Corsi" } else { "Course Progress" },
+            "rep.filter_all" => if it { "Tutti" } else { "All" },
+            "rep.filter_warnings" => if it { "Con Avvisi" } else { "Has Warnings" },
+            "rep.filter_incomplete" => if it { "Incompleti" } else { "Incomplete" },
+            "rep.filter_ready" => if it { "Pronti" } else { "Ready" },
+            "rep.col_course" => if it { "Corso" } else { "Course" },
+            "rep.col_status" => if it { "Stato" } else { "Status" },
+            "rep.col_dates" => if it { "Inizio → Fine Stimata" } else { "Start → Projected End" },
+            "rep.col_req_h" => if it { "Previste (h)" } else { "Required h" },
+            "rep.col_sched_h" => if it { "Pianificate (h)" } else { "Scheduled h" },
+            "rep.col_rem_h" => if it { "Residue (h)" } else { "Remaining h" },
+            "rep.col_progress" => if it { "% Avanzamento" } else { "% Progress" },
+            "rep.col_warnings" => if it { "Avvisi" } else { "Warnings" },
+            "rep.status_active" => if it { "Attivo" } else { "Active" },
+            "rep.status_upcoming" => if it { "In arrivo" } else { "Upcoming" },
+            "rep.status_completed" => if it { "Completato" } else { "Completed" },
+            "rep.status_ready_ok" => if it { "OK" } else { "OK" },
+            "rep.filter_no_match" => if it { "Nessun corso corrisponde al filtro selezionato." } else { "No courses match the selected filter." },
+            "rep.breakdown_title" => if it { "Dettaglio per Docente e Materia" } else { "Teacher & Subject Breakdown" },
+            "rep.tab_teachers" => if it { "Per Docente" } else { "By Teacher" },
+            "rep.tab_subjects" => if it { "Per Materia" } else { "By Subject" },
+            "rep.col_teacher" => if it { "Docente / Personale" } else { "Teacher / Staff" },
+            "rep.col_courses_cnt" => if it { "Corsi" } else { "Courses" },
+            "rep.col_subjects_cnt" => if it { "Materie" } else { "Subjects" },
+            "rep.col_lessons_cnt" => if it { "Lezioni" } else { "Lessons" },
+            "rep.col_qualified" => if it { "Docenti Qualificati" } else { "Qualified Staff" },
+            "rep.no_teachers" => if it { "Nessun docente presente nel sistema." } else { "No employees found in the system." },
+            "rep.no_subjects" => if it { "Nessuna materia collegata ai corsi." } else { "No subjects linked to courses yet." },
+            "rep.teacher_courses_title" => if it { "Dettaglio lezioni per corso" } else { "Per-course scheduled breakdown" },
+            "rep.no_teacher_lessons" => if it { "Nessuna lezione pianificata per questo dipendente." } else { "No scheduled lessons for this employee yet." },
+
+            // Admin Database Backup
+            "backup.forbidden" => if it { "Accesso negato: solo gli amministratori possono scaricare il backup del database." } else { "Forbidden: administrator role required to download database backups." },
+            "backup.not_available" => if it { "Impossibile eseguire il backup: pg_dump non è installato o non è disponibile nel sistema." } else { "Backup unavailable: pg_dump is not installed or not found in PATH." },
+            "backup.missing_db_url" => if it { "Configurazione database mancante (DATABASE_URL)." } else { "Database configuration missing (DATABASE_URL)." },
+            "backup.failed" => if it { "Errore durante la generazione del backup PostgreSQL. Verifica i log del server." } else { "Failed to generate PostgreSQL backup. Check server logs for details." },
 
             _ => "",
         }

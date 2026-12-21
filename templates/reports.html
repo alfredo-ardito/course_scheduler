@@ -1,0 +1,481 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("rep.title") }}{% endblock %}
+
+{% block content %}
+<div class="eh-print-header">
+  <div style="font-size:1.15rem;font-weight:700;">{{ school_name }}</div>
+  <div style="font-size:0.9rem;color:var(--text-muted);">{{ tr.t("rep.title") }} · {{ generated_at }}</div>
+</div>
+
+<div class="page-header no-print">
+  <div>
+    <h1>{{ tr.t("rep.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("rep.subtitle") }}</p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <a href="/reports/export/courses.csv" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_courses_csv") }}</a>
+    <a href="/reports/export/teachers.csv" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_teachers_csv") }}</a>
+    <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">{{ tr.t("eh.print_btn") }}</button>
+  </div>
+</div>
+
+<section class="eh-kpi-grid" aria-label="{{ tr.t("rep.title") }}">
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("rep.kpi_courses") }}</div>
+    <div class="eh-kpi-value">{{ total_courses }}</div>
+    <div class="rep-kpi-sub">
+      {{ tr.t("rep.kpi_active") }}: <strong>{{ active_courses }}</strong>
+      &middot; {{ tr.t("rep.kpi_upcoming") }}: <strong>{{ upcoming_courses }}</strong>
+      &middot; {{ tr.t("rep.kpi_completed") }}: <strong>{{ completed_courses }}</strong>
+    </div>
+  </div>
+
+  <div class="card eh-kpi-card">
+    <div class="eh-kpi-label">{{ tr.t("rep.kpi_hours") }}</div>
+    <div class="eh-kpi-value" style="color:var(--primary);">{{ kpi_scheduled_hours }}h <span style="font-size:0.95rem;font-weight:600;color:var(--text-muted);">/ {{ kpi_required_hours }}h</span></div>
+    <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.2rem;">
+      <div class="progress-track" style="flex:1 1 auto;">
+        <div class="progress-fill {% if kpi_remaining_status == "negative" %}over{% else if kpi_progress_pct >= 100 %}complete{% endif %}" style="inline-size:{{ kpi_progress_bar_pct }}%;"></div>
+      </div>
+      <strong style="font-size:0.8rem;font-variant-numeric:tabular-nums;">{{ kpi_progress_label }}</strong>
+    </div>
+  </div>
+
+  <a href="#reports-warnings" id="rep-kpi-warnings-link" class="card eh-kpi-card rep-kpi-link">
+    <div class="eh-kpi-label">{{ tr.t("rep.kpi_warnings") }}</div>
+    <div class="eh-kpi-value" style="color:{% if kpi_warnings_count > 0 %}var(--danger){% else %}var(--success){% endif %};">
+      {{ kpi_warnings_count }}
+    </div>
+    <div class="rep-kpi-sub">{{ tr.t("rep.kpi_warnings_hint") }} &darr;</div>
+  </a>
+
+  <a href="/staffing?missing_only=1" class="card eh-kpi-card rep-kpi-link">
+    <div class="eh-kpi-label">{{ tr.t("rep.kpi_missing_subj") }}</div>
+    <div class="eh-kpi-value" style="color:{% if kpi_missing_subjects_count > 0 %}var(--warning){% else %}var(--success){% endif %};">
+      {{ kpi_missing_subjects_count }}
+    </div>
+    <div class="rep-kpi-sub">{{ tr.t("rep.kpi_missing_hint") }}</div>
+  </a>
+</section>
+
+<section id="reports-warnings" class="card rep-section" aria-labelledby="rep-warnings-heading">
+  <div class="rep-section-header">
+    <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+      <h2 id="rep-warnings-heading" style="margin:0;font-size:1.1rem;">{{ tr.t("rep.warnings_title") }}</h2>
+      {% if kpi_warnings_count > 0 %}
+      <span class="badge badge-danger">{{ kpi_warnings_count }}</span>
+      {% else %}
+      <span class="badge badge-success">0</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if warnings.is_empty() %}
+  <div class="alert alert-success" role="status" style="margin:0;">
+    {{ tr.t("rep.warnings_empty") }}
+  </div>
+  {% else %}
+  <div class="rep-warning-list">
+    {% for w in warnings %}
+    <div class="rep-warning-row {% if w.severity == "danger" %}is-danger{% else %}is-warning{% endif %}">
+      <div class="rep-warning-main">
+        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+          <span class="badge {% if w.severity == "danger" %}badge-danger{% else %}badge-warning{% endif %}">{{ w.badge_label }}</span>
+          <a href="{{ w.action_href }}" style="font-weight:700;color:var(--text);">{{ w.course_name }}</a>
+        </div>
+        <div class="rep-warning-msg">{{ w.message }}</div>
+      </div>
+      <a href="{{ w.action_href }}" class="btn btn-secondary btn-sm no-print" style="white-space:nowrap;flex-shrink:0;">
+        {{ tr.t("rep.open_course") }} &rarr;
+      </a>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="card rep-section" aria-labelledby="rep-courses-heading">
+  <div class="rep-section-header">
+    <h2 id="rep-courses-heading" style="margin:0;font-size:1.1rem;">{{ tr.t("rep.course_progress_title") }}</h2>
+    <div class="filter-pills no-print" role="group" aria-label="{{ tr.t("rep.course_progress_title") }}">
+      <button type="button" class="filter-pill-btn" data-rep-course-filter="all" aria-pressed="true">{{ tr.t("rep.filter_all") }}</button>
+      <button type="button" class="filter-pill-btn" data-rep-course-filter="warnings" aria-pressed="false">{{ tr.t("rep.filter_warnings") }}</button>
+      <button type="button" class="filter-pill-btn" data-rep-course-filter="incomplete" aria-pressed="false">{{ tr.t("rep.filter_incomplete") }}</button>
+      <button type="button" class="filter-pill-btn" data-rep-course-filter="ready" aria-pressed="false">{{ tr.t("rep.filter_ready") }}</button>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="box-shadow:none;">
+    <table id="rep-courses-table">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("rep.col_course") }}</th>
+          <th scope="col">{{ tr.t("rep.col_status") }}</th>
+          <th scope="col">{{ tr.t("rep.col_dates") }}</th>
+          <th scope="col">{{ tr.t("rep.col_req_h") }}</th>
+          <th scope="col">{{ tr.t("rep.col_sched_h") }}</th>
+          <th scope="col">{{ tr.t("rep.col_rem_h") }}</th>
+          <th scope="col" style="min-inline-size:140px;">{{ tr.t("rep.col_progress") }}</th>
+          <th scope="col">{{ tr.t("rep.col_warnings") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in courses %}
+        <tr data-rep-course-row="1"
+            data-has-warnings="{% if c.warnings_count > 0 %}1{% else %}0{% endif %}"
+            data-is-incomplete="{% if c.is_incomplete %}1{% else %}0{% endif %}"
+            data-is-ready="{% if c.is_ready %}1{% else %}0{% endif %}">
+          <td>
+            <div style="display:flex;align-items:center;gap:0.45rem;">
+              <span class="color-swatch" style="background:{{ c.color_code }};flex-shrink:0;" aria-hidden="true"></span>
+              <div>
+                <a href="/courses/{{ c.id }}" style="font-weight:700;">{{ c.name }}</a>
+                <div style="font-size:0.76rem;color:var(--text-muted);">{{ c.session_label }} · {{ c.classroom_name }}</div>
+              </div>
+            </div>
+          </td>
+          <td style="white-space:nowrap;">
+            {% if c.status_key == "active" %}
+            <span class="badge badge-primary">{{ c.status_label }}</span>
+            {% else if c.status_key == "completed" %}
+            <span class="badge badge-success">{{ c.status_label }}</span>
+            {% else %}
+            <span class="badge badge-neutral">{{ c.status_label }}</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ c.start_date_it }} &rarr; {{ c.projected_end_it }}</td>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600;">{{ c.required_hours }}h</td>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600;color:var(--primary);">{{ c.scheduled_hours }}h</td>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">
+            {% if c.remaining_status == "negative" %}
+            <span class="badge badge-danger">{{ c.remaining_hours }}h</span>
+            {% else if c.remaining_status == "zero" %}
+            <span class="badge badge-success">{{ c.remaining_hours }}h</span>
+            {% else %}
+            <span class="badge badge-warning">{{ c.remaining_hours }}h</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex;align-items:center;gap:0.45rem;">
+              <div class="progress-track" style="flex:1 1 auto;">
+                <div class="progress-fill {% if c.is_over_scheduled %}over{% else if c.progress_pct >= 100 %}complete{% endif %}"
+                     style="inline-size:{{ c.progress_bar_pct }}%;"></div>
+              </div>
+              <span style="font-size:0.8rem;font-weight:700;min-inline-size:2.6rem;text-align:end;font-variant-numeric:tabular-nums;">{{ c.progress_label }}</span>
+            </div>
+          </td>
+          <td style="white-space:nowrap;">
+            {% if c.warnings_count > 0 %}
+            <span class="badge {% if c.is_over_scheduled %}badge-danger{% else %}badge-warning{% endif %}" title="{{ c.warnings_summary }}">
+              &#9888; {{ c.warnings_count }}
+            </span>
+            {% else %}
+            <span class="badge badge-success">{{ tr.t("rep.status_ready_ok") }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        <tr id="rep-course-filter-empty" hidden>
+          <td colspan="8" style="text-align:center;color:var(--text-muted);padding:1.25rem;">
+            {{ tr.t("rep.filter_no_match") }}
+          </td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr class="staffing-totals-row">
+          <td colspan="3">{{ tr.t("common.total") }} ({{ total_courses }})</td>
+          <td style="white-space:nowrap;">{{ kpi_required_hours }}h</td>
+          <td style="white-space:nowrap;color:var(--primary);">{{ kpi_scheduled_hours }}h</td>
+          <td style="white-space:nowrap;">{{ kpi_remaining_hours }}h</td>
+          <td style="white-space:nowrap;">{{ kpi_progress_label }}</td>
+          <td style="white-space:nowrap;">{{ kpi_warnings_count }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+<section class="card rep-section" aria-labelledby="rep-breakdown-heading">
+  <div class="rep-section-header" style="margin-block-end:0.65rem;">
+    <h2 id="rep-breakdown-heading" style="margin:0;font-size:1.1rem;">{{ tr.t("rep.breakdown_title") }}</h2>
+  </div>
+
+  <div class="rep-tabs">
+    <div class="rep-tablist no-print" focusgroup="tablist nomemory" aria-label="{{ tr.t("rep.breakdown_title") }}">
+      <button type="button"
+              id="rep-tab-teachers"
+              class="rep-tab"
+              aria-selected="true"
+              focusgroupstart>
+        {{ tr.t("rep.tab_teachers") }} ({{ teachers.len() }})
+      </button>
+      <button type="button"
+              id="rep-tab-subjects"
+              class="rep-tab"
+              aria-selected="false">
+        {{ tr.t("rep.tab_subjects") }} ({{ subjects.len() }})
+      </button>
+    </div>
+
+    <div role="tabpanel" id="rep-panel-teachers" aria-labelledby="rep-tab-teachers" class="rep-tabpanel">
+      <div class="rep-panel-inner">
+        <h3 class="rep-print-only-heading">{{ tr.t("rep.tab_teachers") }} ({{ teachers.len() }})</h3>
+        {% if teachers.is_empty() %}
+        <p style="margin:0;color:var(--text-muted);">{{ tr.t("rep.no_teachers") }}</p>
+        {% else %}
+        <div class="table-wrap" style="box-shadow:none;">
+          <table id="rep-teachers-table">
+            <thead>
+              <tr>
+                <th scope="col">{{ tr.t("rep.col_teacher") }}</th>
+                <th scope="col">{{ tr.t("eh.col_role") }}</th>
+                <th scope="col">{{ tr.t("rep.col_sched_h") }}</th>
+                <th scope="col">{{ tr.t("rep.col_lessons_cnt") }}</th>
+                <th scope="col">{{ tr.t("rep.col_courses_cnt") }}</th>
+                <th scope="col">{{ tr.t("rep.col_subjects_cnt") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in teachers %}
+              <tr class="eh-summary-row" data-rep-teacher-toggle="rep-t-detail-{{ t.id }}" tabindex="0" aria-expanded="false">
+                <td>
+                  <div style="display:flex;align-items:center;gap:0.5rem;">
+                    <span class="eh-chevron no-print" aria-hidden="true">&#9656;</span>
+                    <span class="color-swatch" style="background:{{ t.color_code }};flex-shrink:0;" aria-hidden="true"></span>
+                    <strong>{{ t.full_name }}</strong>
+                  </div>
+                </td>
+                <td>
+                  <span>{{ t.role_function }}</span>
+                  <span class="badge badge-neutral" style="font-size:0.7rem;margin-inline-start:0.25rem;">{{ t.employment_type }}</span>
+                </td>
+                <td style="white-space:nowrap;font-weight:700;color:var(--primary);font-variant-numeric:tabular-nums;">{{ t.total_scheduled_hours }}h</td>
+                <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ t.total_lessons }}</td>
+                <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ t.courses_count }}</td>
+                <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ t.subjects_count }}</td>
+              </tr>
+              <tr id="rep-t-detail-{{ t.id }}" class="eh-detail-row" hidden>
+                <td colspan="6" style="padding:0.7rem 1rem 0.9rem 2.2rem;background:var(--surface-muted);">
+                  <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-block-end:0.45rem;">
+                    {{ tr.t("rep.teacher_courses_title") }} — {{ t.full_name }}
+                  </div>
+                  {% if t.breakdown.is_empty() %}
+                  <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("rep.no_teacher_lessons") }}</p>
+                  {% else %}
+                  <div class="table-wrap" style="box-shadow:none;">
+                    <table style="font-size:0.83rem;">
+                      <thead>
+                        <tr>
+                          <th scope="col">{{ tr.t("rep.col_course") }}</th>
+                          <th scope="col">{{ tr.t("print.col_subject") }}</th>
+                          <th scope="col">{{ tr.t("rep.col_lessons_cnt") }}</th>
+                          <th scope="col">{{ tr.t("rep.col_sched_h") }}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for b in t.breakdown %}
+                        <tr>
+                          <td><a href="/courses/{{ b.course_id }}" style="font-weight:600;">{{ b.course_name }}</a></td>
+                          <td>
+                            <span>{{ b.subject_name }}</span>
+                            <span class="badge badge-neutral" style="font-size:0.68rem;margin-inline-start:0.25rem;">{{ b.subject_category }}</span>
+                          </td>
+                          <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ b.lesson_count }}</td>
+                          <td style="white-space:nowrap;font-weight:600;color:var(--primary);font-variant-numeric:tabular-nums;">{{ b.scheduled_hours }}h</td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div role="tabpanel" id="rep-panel-subjects" aria-labelledby="rep-tab-subjects" class="rep-tabpanel" hidden="until-found">
+      <div class="rep-panel-inner">
+        <h3 class="rep-print-only-heading">{{ tr.t("rep.tab_subjects") }} ({{ subjects.len() }})</h3>
+        {% if subjects.is_empty() %}
+        <p style="margin:0;color:var(--text-muted);">{{ tr.t("rep.no_subjects") }}</p>
+        {% else %}
+        <div class="table-wrap" style="box-shadow:none;">
+          <table id="rep-subjects-table">
+            <thead>
+              <tr>
+                <th scope="col">{{ tr.t("print.col_subject") }}</th>
+                <th scope="col">{{ tr.t("common.category") }}</th>
+                <th scope="col">{{ tr.t("rep.col_courses_cnt") }}</th>
+                <th scope="col">{{ tr.t("rep.col_req_h") }}</th>
+                <th scope="col">{{ tr.t("rep.col_sched_h") }}</th>
+                <th scope="col">{{ tr.t("rep.col_rem_h") }}</th>
+                <th scope="col">{{ tr.t("rep.col_qualified") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in subjects %}
+              <tr {% if s.missing_instructor %}class="staffing-row-missing"{% endif %}>
+                <td style="font-weight:600;">{{ s.name }}</td>
+                <td><span class="badge badge-neutral">{{ s.category }}</span></td>
+                <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ s.courses_count }}</td>
+                <td style="white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;">{{ s.total_required_hours }}h</td>
+                <td style="white-space:nowrap;font-weight:600;color:var(--primary);font-variant-numeric:tabular-nums;">{{ s.total_scheduled_hours }}h</td>
+                <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">
+                  {% if s.remaining_status == "negative" %}
+                  <span class="badge badge-danger">{{ s.remaining_hours }}h</span>
+                  {% else if s.remaining_status == "zero" %}
+                  <span class="badge badge-success">{{ s.remaining_hours }}h</span>
+                  {% else %}
+                  <span class="badge badge-warning">{{ s.remaining_hours }}h</span>
+                  {% endif %}
+                </td>
+                <td style="white-space:nowrap;">
+                  {% if s.missing_instructor %}
+                  <a href="/employees" class="badge badge-warning badge-link">&#9888; 0 &rarr;</a>
+                  {% else %}
+                  <span class="badge badge-success">{{ s.qualified_count }}</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Smooth scroll from Warnings KPI card
+  document.getElementById('rep-kpi-warnings-link')?.addEventListener('click', (e) => {
+    const target = document.getElementById('reports-warnings');
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  // Course Progress Table Client-Side Filters
+  const filterBtns = [...document.querySelectorAll('[data-rep-course-filter]')];
+  const courseRows = [...document.querySelectorAll('[data-rep-course-row="1"]')];
+  const emptyFilterRow = document.getElementById('rep-course-filter-empty');
+
+  function applyCourseFilter(mode) {
+    let visible = 0;
+    for (const row of courseRows) {
+      let show = true;
+      if (mode === 'warnings') show = row.dataset.hasWarnings === '1';
+      else if (mode === 'incomplete') show = row.dataset.isIncomplete === '1';
+      else if (mode === 'ready') show = row.dataset.isReady === '1';
+      row.hidden = !show;
+      if (show) visible++;
+    }
+    if (emptyFilterRow) emptyFilterRow.hidden = visible > 0;
+    for (const btn of filterBtns) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.repCourseFilter === mode));
+    }
+  }
+
+  for (const btn of filterBtns) {
+    btn.addEventListener('click', () => applyCourseFilter(btn.dataset.repCourseFilter));
+  }
+
+  // Expandable Teacher Breakdown Rows
+  function toggleTeacherRow(row) {
+    const detailId = row.dataset.repTeacherToggle;
+    const detail = detailId ? document.getElementById(detailId) : null;
+    if (!detail) return;
+    const expanded = row.getAttribute('aria-expanded') === 'true';
+    row.setAttribute('aria-expanded', String(!expanded));
+    detail.hidden = expanded;
+    const chevron = row.querySelector('.eh-chevron');
+    if (chevron) chevron.innerHTML = expanded ? '&#9656;' : '&#9662;';
+  }
+
+  for (const row of document.querySelectorAll('[data-rep-teacher-toggle]')) {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('a, button')) return;
+      toggleTeacherRow(row);
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleTeacherRow(row);
+      }
+    });
+  }
+
+  // Accessible Tabs (By Teacher / By Subject) with focusgroup + fallback + beforematch
+  const tablist = document.querySelector('.rep-tablist');
+  const tabs = tablist ? [...tablist.querySelectorAll('.rep-tab')] : [];
+  const panelByTabId = {
+    'rep-tab-teachers': document.getElementById('rep-panel-teachers'),
+    'rep-tab-subjects': document.getElementById('rep-panel-subjects')
+  };
+
+  if (!('focusGroup' in HTMLElement.prototype) && tablist) {
+    tablist.setAttribute('role', 'tablist');
+    for (const tab of tabs) {
+      tab.setAttribute('role', 'tab');
+    }
+  }
+
+  function selectReportTab(selectedTab, moveFocus = false) {
+    for (const tab of tabs) {
+      const isSelected = tab === selectedTab;
+      tab.setAttribute('aria-selected', String(isSelected));
+      tab.toggleAttribute('focusgroupstart', isSelected);
+      if (!('focusGroup' in HTMLElement.prototype)) {
+        tab.tabIndex = isSelected ? 0 : -1;
+      }
+      const panel = panelByTabId[tab.id];
+      if (panel) {
+        if (isSelected) {
+          panel.removeAttribute('hidden');
+        } else {
+          panel.hidden = 'until-found';
+        }
+      }
+    }
+    if (moveFocus) selectedTab.focus();
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => selectReportTab(tab, false));
+    tab.addEventListener('focus', () => selectReportTab(tab, false));
+    tab.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const idx = tabs.indexOf(tab);
+      let nextIdx = idx;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      selectReportTab(tabs[nextIdx], true);
+    });
+  }
+
+  // Sync tab selection if browser find-in-page matches inside hidden="until-found" panel
+  for (const [tabId, panel] of Object.entries(panelByTabId)) {
+    panel?.addEventListener('beforematch', () => {
+      const tab = document.getElementById(tabId);
+      if (tab) selectReportTab(tab, false);
+    });
+  }
+
+  if (tabs.length > 0 && !('focusGroup' in HTMLElement.prototype)) {
+    selectReportTab(tabs[0], false);
+  }
+</script>
+{% endblock %}
