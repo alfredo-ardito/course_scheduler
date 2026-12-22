@@ -30,7 +30,7 @@
         <span aria-hidden="true">&#9662;</span>
       </summary>
       <ul class="help-toc-list">
-        <li><a href="#intro">1. Primi Passi e Lingua</a></li>
+        <li><a href="#intro">1. Primi Passi e Configurazione</a></li>
         <li><a href="#courses">2. Dashboard e Corsi</a></li>
         <li><a href="#calendar">3. Calendario del Corso</a></li>
         <li><a href="#swap">4. Scambia Lezioni (Swap)</a></li>
@@ -49,7 +49,7 @@
   <div class="help-content">
     <section id="intro" class="card help-section">
       <h2>
-        <span>1. Primi Passi e Lingua</span>
+        <span>1. Primi Passi e Configurazione Iniziale</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <p>Il gestionale consente di pianificare i corsi, verificare in tempo reale la disponibilità di docenti e aule senza sovrapposizioni, monitorare il monte ore e stampare calendari ufficiali.</p>
@@ -58,6 +58,17 @@
         <li><strong>Formato date:</strong> tutte le date visibili in schermo, anteprime, stampe e file CSV seguono il formato italiano <strong><code>gg-mm-aaaa</code></strong> (es. <code>11-01-2027</code>). I selettori di calendario nativi inviano le date al server automaticamente senza alcuna conversione manuale.</li>
         <li><strong>Ruoli utente e cambio password:</strong> gli utenti <strong>STAFF</strong> gestiscono corsi, calendari, personale, aule, allievi e festività. Ogni utente autenticato può aggiornare autonomamente la propria password da <strong>Impostazioni &#9662; &rarr; <a href="/account/password">Cambia password</a></strong> (verificando la password attuale). Gli utenti <strong>ADMIN</strong> hanno inoltre accesso a <a href="/users">Utenti</a> (dove possono creare account, reimpostare password e <strong>abilitare/disabilitare</strong> gli utenti senza eliminarli — disabilitando un account le sue sessioni attive terminano immediatamente e l'accesso viene bloccato) e a <a href="/admin/backup-restore">Backup e ripristino</a> (tutti i campi password includono il pulsante occhio <em>Mostra / Nascondi password</em>).</li>
       </ul>
+
+      <h3 id="setup-order" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Ordine Consigliato di Configurazione (da zero)</h3>
+      <p style="margin-bottom:0.45rem;">Quando configuri l'applicazione per la prima volta, popola le sezioni in questo ordine per rendere subito disponibili tutti i menu a discesa e i controlli automatici:</p>
+      <ol>
+        <li><strong>Impostazioni scuola (<a href="/school">Impostazioni &#9662; &rarr; Ente</a>):</strong> inserisci ragione sociale, codice accreditamento, indirizzo, recapiti e lingua predefinita (usati in tutte le stampe ufficiali).</li>
+        <li><strong>Festività (<a href="/holidays">Impostazioni &#9662; &rarr; Festività</a>):</strong> imposta festività ricorrenti (es. Natale, chiusura estiva) e chiusure specifiche, così il calcolo della fine prevista e l'auto-distribuzione le saltano subito.</li>
+        <li><strong>Aule e Materie (<a href="/classrooms">Anagrafiche &#9662; &rarr; Aule</a> e <a href="/subjects">Materie</a>):</strong> crea tutte le aule/laboratori e le materie/unità formative con relative ore standard e categoria (<em>Aula</em>, <em>Stage</em>, <em>Orientamento</em>, <em>Start-Up</em>).</li>
+        <li><strong>Personale / Docenti e Tutor e Studenti (<a href="/employees">Anagrafiche &#9662; &rarr; Personale</a> e <a href="/students">Allievi</a>):</strong> registra docenti, tutor e staff, collega a ciascuno le materie per cui è qualificato e carica l'elenco degli allievi.</li>
+        <li><strong>Corsi (<a href="/">Corsi</a>):</strong> crea i corsi indicando monte ore, data inizio, fascia oraria, giorni attivi e aula predefinita; poi apri il corso per collegare materie/ore previste, allievi iscritti ed eventuali aziende ospitanti Stage.</li>
+        <li><strong>Calendario / Auto-distribuzione e verifica in <a href="/reports">/reports</a>:</strong> genera le lezioni con <strong>Distribuisci Auto</strong> (o <em>Strumenti calendario &#9662; &rarr; Compila Intervallo</em>) e controlla totali ore, docenti mancanti ed eventuali avvisi nella dashboard <a href="/reports">Report</a>.</li>
+      </ol>
     </section>
 
     <section id="courses" class="card help-section">
@@ -233,7 +244,7 @@
         <span aria-hidden="true">&#9662;</span>
       </summary>
       <ul class="help-toc-list">
-        <li><a href="#intro">1. Getting Started &amp; Language</a></li>
+        <li><a href="#intro">1. Getting Started &amp; Setup</a></li>
         <li><a href="#courses">2. Dashboard &amp; Courses</a></li>
         <li><a href="#calendar">3. Course Calendar</a></li>
         <li><a href="#swap">4. Swap Lessons</a></li>
@@ -252,7 +263,7 @@
   <div class="help-content">
     <section id="intro" class="card help-section">
       <h2>
-        <span>1. Getting Started &amp; Language</span>
+        <span>1. Getting Started &amp; Recommended Setup Order</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <p>Course Scheduler helps staff plan courses, prevent instructor and classroom double-bookings in real time, monitor required vs. scheduled hours, and produce official printouts.</p>
@@ -261,6 +272,17 @@
         <li><strong>Date Format:</strong> all user-visible dates across pages, previews, printouts, and CSV exports use Italian <strong><code>dd-mm-yyyy</code></strong> format (e.g. <code>11-01-2027</code>), while date pickers and API queries handle ISO dates automatically under the hood.</li>
         <li><strong>User Roles &amp; Password Self-Service:</strong> <strong>STAFF</strong> accounts manage courses, calendars, employees, classrooms, students, and holidays. Every logged-in user can change their own password under <strong>Settings &#9662; &rarr; <a href="/account/password">Change Password</a></strong> (verified against their current password). <strong>ADMIN</strong> accounts additionally manage <a href="/users">Users</a> (where they can create accounts, reset passwords, and <strong>Enable / Disable</strong> accounts without deleting them—disabling immediately logs the user out and blocks sign-in) and <a href="/admin/backup-restore">Backup &amp; Restore</a> (all password inputs include an eye icon to toggle <em>Show / Hide password</em>).</li>
       </ul>
+
+      <h3 id="setup-order" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Recommended Setup Order (Starting from Scratch)</h3>
+      <p style="margin-bottom:0.45rem;">When configuring the application on a fresh database, populate sections in this order so all dropdowns and automatic checks work seamlessly:</p>
+      <ol>
+        <li><strong>School Settings (<a href="/school">Settings &#9662; &rarr; School</a>):</strong> enter organization name, accreditation details, address, contacts, and default language (used across official printouts and posters).</li>
+        <li><strong>Holidays (<a href="/holidays">Settings &#9662; &rarr; Holidays</a>):</strong> add annual recurring holidays (e.g. Christmas, summer break) and specific-year closures so projected end dates and auto-distribution skip them automatically.</li>
+        <li><strong>Classrooms &amp; Subjects (<a href="/classrooms">Directory &#9662; &rarr; Classrooms</a> and <a href="/subjects">Subjects</a>):</strong> create all rooms/labs and define subjects/training units with their default hours and categories (<em>Classroom</em>, <em>Stage</em>, <em>Orientamento</em>, <em>Start-Up</em>).</li>
+        <li><strong>Employees / Teachers &amp; Tutors and Students (<a href="/employees">Directory &#9662; &rarr; Employees</a> and <a href="/students">Students</a>):</strong> add teachers, tutors, and staff, link each instructor to the subjects they are qualified to teach, and enter student records.</li>
+        <li><strong>Courses (<a href="/">Courses</a>):</strong> create courses with total hours, start date, session slot, active weekdays, and default classroom; then open each course to link required subjects/hours, enroll students, and link Stage host companies.</li>
+        <li><strong>Schedule / Auto-Distribute &amp; verify in <a href="/reports">/reports</a>:</strong> populate the calendar with <strong>Auto-Distribute</strong> (or <em>Schedule Tools &#9662; &rarr; Fill Date Range</em>), then review totals, staffing coverage, and any active warnings in the <a href="/reports">Reports</a> dashboard.</li>
+      </ol>
     </section>
 
     <section id="courses" class="card help-section">
