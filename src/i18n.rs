@@ -1276,6 +1276,8 @@ impl I18n {
             "audit.act_clear_schedule" => if it { "Svuota calendario" } else { "Clear Schedule" },
             "audit.act_backup" => if it { "Backup DB" } else { "DB Backup" },
             "audit.act_restore" => if it { "Ripristino DB" } else { "DB Restore" },
+            "audit.act_login" => if it { "Accesso" } else { "Login" },
+            "audit.act_logout" => if it { "Disconnessione" } else { "Logout" },
             "audit.act_login_failed" => if it { "Accesso fallito" } else { "Login Failed" },
             "audit.act_user_disable" => if it { "Utente disabilitato" } else { "User Disabled" },
             "audit.act_user_enable" => if it { "Utente riabilitato" } else { "User Enabled" },

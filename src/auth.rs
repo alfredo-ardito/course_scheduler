@@ -519,6 +519,27 @@ async fn login_submit(
         );
     }
 
+    let actor = AuthUser {
+        id: user.id,
+        username: username.to_string(),
+        full_name: None,
+        role: String::new(),
+        is_active: user.is_active,
+        is_hidden: user.is_hidden,
+    };
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&actor),
+        "LOGIN",
+        "user",
+        Some(&actor.id.to_string()),
+        "User logged in",
+        None,
+        None,
+        actor.is_hidden,
+    )
+    .await;
+
     let cookie_val = build_session_cookie(&token, state.cookie_secure, SESSION_TTL_DAYS * 86_400);
     let mut resp = Redirect::to("/").into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
@@ -529,10 +550,30 @@ async fn login_submit(
 
 async fn logout_submit(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(token) = extract_session_cookie(&headers) {
+        let session_user = lookup_session_user(&state.pool, &token)
+            .await
+            .ok()
+            .flatten();
+
         let _ = sqlx::query("DELETE FROM sessions WHERE id = $1")
             .bind(&token)
             .execute(&state.pool)
             .await;
+
+        if let Some(actor) = session_user {
+            let _ = audit::log_event(
+                &state.pool,
+                Some(&actor),
+                "LOGOUT",
+                "user",
+                Some(&actor.id.to_string()),
+                "User logged out",
+                None,
+                None,
+                actor.is_hidden,
+            )
+            .await;
+        }
     }
 
     let clear_val = build_clear_cookie(state.cookie_secure);

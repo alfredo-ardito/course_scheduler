@@ -359,13 +359,14 @@ struct AuditLogTemplate {
 
 fn action_badge_class(action: &str) -> &'static str {
     match action {
-        "CREATE" | "USER_ENABLE" => "badge-audit-create",
+        "CREATE" | "USER_ENABLE" | "LOGIN" => "badge-audit-create",
         "DELETE" | "DELETE_RANGE" | "CLEAR_SCHEDULE" | "USER_DISABLE" | "LOGIN_FAILED" => {
             "badge-audit-delete"
         }
         "BACKUP" | "RESTORE" => "badge-audit-system",
         "AUTO_DISTRIBUTE" | "BULK_FILL" | "BULK_SHIFT" | "SHIFT_START" | "SWAP" | "RIPPLE_SHIFT"
         | "UPDATE_TIMES" | "REPLACE_STAFF" => "badge-audit-schedule",
+        "LOGOUT" => "badge-audit-update",
         _ => "badge-audit-update",
     }
 }
@@ -463,20 +464,18 @@ async fn audit_log_page(
     .fetch_all(&state.pool)
     .await?;
 
-    // Dropdown choices (strictly excluding hidden actors/users for non-hidden admins)
+    // Dropdown choices: only real accounts from `users` (strictly excluding hidden users for non-hidden admins)
     let available_usernames: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT uname FROM (
-             SELECT username AS uname FROM users WHERE ($1::BOOL OR is_hidden = FALSE)
-             UNION
-             SELECT username AS uname FROM audit_logs WHERE ($1::BOOL OR is_hidden_actor = FALSE)
-         ) t
-         ORDER BY uname ASC",
+        "SELECT username
+         FROM users
+         WHERE ($1::BOOL OR is_hidden = FALSE)
+         ORDER BY username ASC",
     )
     .bind(can_see_hidden)
     .fetch_all(&state.pool)
     .await?;
 
-    let raw_actions: Vec<String> = sqlx::query_scalar(
+    let mut raw_actions: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT action
          FROM audit_logs
          WHERE ($1::BOOL OR is_hidden_actor = FALSE)
@@ -485,6 +484,13 @@ async fn audit_log_page(
     .bind(can_see_hidden)
     .fetch_all(&state.pool)
     .await?;
+
+    for builtin in ["LOGIN", "LOGOUT"] {
+        if !raw_actions.iter().any(|a| a == builtin) {
+            raw_actions.push(builtin.to_string());
+        }
+    }
+    raw_actions.sort();
 
     let raw_entities: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT entity_type
