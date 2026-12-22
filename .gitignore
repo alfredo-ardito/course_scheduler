@@ -20,5 +20,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local chat progress reports
+# Local chat progress reports (keep docs/TECHNICAL_REPORT.md tracked)
 *_REPORT.md
+!docs/TECHNICAL_REPORT.md
