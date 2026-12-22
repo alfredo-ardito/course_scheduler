@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
-use crate::{errors::AppError, i18n::I18n, AppState};
+use crate::{audit, errors::AppError, i18n::I18n, AppState};
 
 pub const SESSION_COOKIE_NAME: &str = "cs_session";
 const SESSION_TTL_DAYS: i64 = 7;
@@ -67,6 +67,7 @@ struct UserAuthRow {
     id: i64,
     password_hash: String,
     is_active: bool,
+    is_hidden: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -428,7 +429,7 @@ async fn login_submit(
     }
 
     let user_row = match sqlx::query_as::<_, UserAuthRow>(
-        "SELECT id, password_hash, is_active FROM users WHERE username = $1",
+        "SELECT id, password_hash, is_active, is_hidden FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(&state.pool)
@@ -447,6 +448,14 @@ async fn login_submit(
     };
 
     let Some(user) = user_row else {
+        let _ = audit::log_login_failed(
+            &state.pool,
+            None,
+            username,
+            &format!("Failed login attempt for unknown username '{username}'"),
+            false,
+        )
+        .await;
         return render_login(
             StatusCode::UNAUTHORIZED,
             tr,
@@ -456,6 +465,14 @@ async fn login_submit(
     };
 
     if !verify_password(&form.password, &user.password_hash) {
+        let _ = audit::log_login_failed(
+            &state.pool,
+            Some(user.id),
+            username,
+            &format!("Failed login attempt (invalid password) for user '{username}'"),
+            user.is_hidden,
+        )
+        .await;
         return render_login(
             StatusCode::UNAUTHORIZED,
             tr,
@@ -465,6 +482,14 @@ async fn login_submit(
     }
 
     if !user.is_active {
+        let _ = audit::log_login_failed(
+            &state.pool,
+            Some(user.id),
+            username,
+            &format!("Blocked login attempt for disabled user '{username}'"),
+            user.is_hidden,
+        )
+        .await;
         return render_login(
             StatusCode::FORBIDDEN,
             tr,
@@ -654,6 +679,19 @@ async fn change_password_submit(
         );
     }
 
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&current_user),
+        "PASSWORD_CHANGE",
+        "user",
+        Some(&current_user.id.to_string()),
+        &format!("User '{}' changed their own password", current_user.username),
+        None,
+        None,
+        current_user.is_hidden,
+    )
+    .await;
+
     tracing::info!("User '{}' updated their own password", current_user.username);
     render_change_password(
         StatusCode::OK,
@@ -784,6 +822,8 @@ async fn create_user(
 
     let password_hash = hash_password(&req.password)?;
 
+    let mut tx = state.pool.begin().await?;
+
     let user = sqlx::query_as::<_, UserRow>(
         "INSERT INTO users (username, password_hash, full_name, role)
          VALUES ($1, $2, $3, $4)
@@ -793,8 +833,29 @@ async fn create_user(
     .bind(&password_hash)
     .bind(&full_name)
     .bind(&role)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "CREATE",
+        "user",
+        Some(&user.id.to_string()),
+        &format!("Created user '{}' ({})", user.username, user.role),
+        None,
+        Some(json!({
+            "id": user.id,
+            "username": user.username,
+            "full_name": user.full_name,
+            "role": user.role,
+            "is_active": user.is_active
+        })),
+        user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(user)))
 }
@@ -802,7 +863,9 @@ async fn create_user(
 #[derive(Debug, FromRow)]
 struct TargetUserMeta {
     id: i64,
+    username: String,
     role: String,
+    is_active: bool,
     is_hidden: bool,
 }
 
@@ -824,7 +887,7 @@ async fn reset_user_password(
     let mut tx = state.pool.begin().await?;
 
     let target = sqlx::query_as::<_, TargetUserMeta>(
-        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+        "SELECT id, username, role, is_active, is_hidden FROM users WHERE id = $1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *tx)
@@ -850,6 +913,19 @@ async fn reset_user_password(
             .await?;
     }
 
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "PASSWORD_CHANGE",
+        "user",
+        Some(&target.id.to_string()),
+        &format!("Reset password for user '{}'", target.username),
+        None,
+        None,
+        target.is_hidden,
+    )
+    .await?;
+
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -866,7 +942,7 @@ async fn set_user_status(
     let mut tx = state.pool.begin().await?;
 
     let target = sqlx::query_as::<_, TargetUserMeta>(
-        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+        "SELECT id, username, role, is_active, is_hidden FROM users WHERE id = $1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *tx)
@@ -914,6 +990,29 @@ async fn set_user_status(
             .await?;
     }
 
+    let action = if req.is_active {
+        "USER_ENABLE"
+    } else {
+        "USER_DISABLE"
+    };
+    let summary = if req.is_active {
+        format!("Enabled user '{}'", updated.username)
+    } else {
+        format!("Disabled user '{}'", updated.username)
+    };
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        action,
+        "user",
+        Some(&updated.id.to_string()),
+        &summary,
+        Some(json!({ "username": target.username, "is_active": target.is_active })),
+        Some(json!({ "username": updated.username, "is_active": updated.is_active })),
+        target.is_hidden,
+    )
+    .await?;
+
     tx.commit().await?;
     Ok(Json(updated))
 }
@@ -929,7 +1028,7 @@ async fn delete_user(
     let mut tx = state.pool.begin().await?;
 
     let target = sqlx::query_as::<_, TargetUserMeta>(
-        "SELECT id, role, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+        "SELECT id, username, role, is_active, is_hidden FROM users WHERE id = $1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *tx)
@@ -963,6 +1062,24 @@ async fn delete_user(
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "DELETE",
+        "user",
+        Some(&target.id.to_string()),
+        &format!("Deleted user '{}' ({})", target.username, target.role),
+        Some(json!({
+            "id": target.id,
+            "username": target.username,
+            "role": target.role,
+            "is_active": target.is_active
+        })),
+        None,
+        target.is_hidden,
+    )
+    .await?;
 
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

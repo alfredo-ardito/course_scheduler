@@ -182,7 +182,7 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 | :--- | :--- |
 | **Health & Static** | `GET /health`, `GET /static/{*path}`, `GET/POST /lang/{code}` |
 | **Auth & Account** | `GET/POST /login`, `POST /logout`, `GET/POST /account/password` |
-| **Admin Users & Backup** | `GET /users`, `GET/POST /api/users`, `DELETE /api/users/{id}`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore` |
+| **Admin Users, Backup & Audit** | `GET /users`, `GET/POST /api/users`, `DELETE /api/users/{id}`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv` |
 | **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
 | **HTMX Partials** | `GET /courses/{id}/partials/{header,calendar,subjects,enrollments,host-companies}`, `GET /calendar/partials/grid` |
 | **Course & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
@@ -219,4 +219,21 @@ git push
 ```bash
 git pull
 docker compose -f docker-compose.prod.yml up -d --build scheduler_app
+```
+
+### Querying Daily Audit Log Changes via `psql` (CET)
+To inspect all recorded changes for a specific calendar day in CET (`Europe/Rome`) directly from PostgreSQL:
+```bash
+docker exec -it scheduler_db psql -U scheduler_user -d course_scheduler -c "
+SELECT
+  to_char(created_at AT TIME ZONE 'Europe/Rome', 'DD-MM-YYYY HH24:MI:SS') AS when_cet,
+  username,
+  action,
+  entity_type,
+  entity_id,
+  summary
+FROM audit_logs
+WHERE (created_at AT TIME ZONE 'Europe/Rome')::date = DATE '2026-12-21'
+ORDER BY created_at DESC;
+"
 ```

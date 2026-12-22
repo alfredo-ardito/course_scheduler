@@ -9,9 +9,12 @@ use axum::{
 };
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     i18n::{format_date_it, I18n},
     models::{
@@ -309,6 +312,7 @@ async fn get_projected_end_date(
 
 async fn create_course(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateCourse>,
 ) -> Result<(StatusCode, Json<Course>), AppError> {
     if payload.name.trim().is_empty() {
@@ -342,6 +346,8 @@ async fn create_course(
     validate_active_weekdays(&active_weekdays)?;
     let color_code = sanitize_optional_hex_color(payload.color_code.as_deref())?;
 
+    let mut tx = state.pool.begin().await?;
+
     let course = sqlx::query_as::<_, Course>(
         "INSERT INTO courses (
              name, description, total_hours, classroom_hours, stage_hours,
@@ -366,14 +372,35 @@ async fn create_course(
     .bind(&active_weekdays)
     .bind(payload.parent_course_id)
     .bind(&color_code)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "course",
+        Some(&course.id.to_string()),
+        &format!(
+            "Created course '{}' ({}h, start {})",
+            course.name,
+            course.total_hours,
+            format_date_it(course.start_date)
+        ),
+        None,
+        serde_json::to_value(&course).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(course)))
 }
 
 async fn update_course(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateCourse>,
 ) -> Result<Json<Course>, AppError> {
@@ -441,6 +468,20 @@ async fn update_course(
         None => (false, None),
     };
 
+    let mut tx = state.pool.begin().await?;
+
+    let old_course = sqlx::query_as::<_, Course>(
+        "SELECT id, name, description, total_hours, classroom_hours, stage_hours,
+                start_date, session_type, daily_start_time, daily_hours,
+                classroom_id, active_weekdays, parent_course_id, color_code
+         FROM courses
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let course = sqlx::query_as::<_, Course>(
         "UPDATE courses
          SET name             = COALESCE($1, name),
@@ -480,24 +521,60 @@ async fn update_course(
     .bind(set_color_code)
     .bind(&color_code_val)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course.id.to_string()),
+        &format!("Updated course '{}'", course.name),
+        serde_json::to_value(&old_course).ok(),
+        serde_json::to_value(&course).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(course))
 }
 
 async fn delete_course(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM courses WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Course {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Course>(
+        "DELETE FROM courses
+         WHERE id = $1
+         RETURNING id, name, description, total_hours, classroom_hours, stage_hours,
+                   start_date, session_type, daily_start_time, daily_hours,
+                   classroom_id, active_weekdays, parent_course_id, color_code",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Course {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "course",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted course '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -531,9 +608,12 @@ async fn list_enrollments(
 
 async fn enroll_student(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
     Json(payload): Json<EnrollStudentRequest>,
 ) -> Result<(StatusCode, Json<Enrollment>), AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let enrollment = sqlx::query_as::<_, Enrollment>(
         "INSERT INTO enrollments (course_id, student_id)
          VALUES ($1, $2)
@@ -541,21 +621,39 @@ async fn enroll_student(
     )
     .bind(course_id)
     .bind(payload.student_id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!("Enrolled student #{} in course #{}", payload.student_id, course_id),
+        None,
+        Some(json!({ "course_id": course_id, "student_id": payload.student_id })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(enrollment)))
 }
 
 async fn unenroll_student(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path((course_id, student_id)): Path<(i32, i32)>,
 ) -> Result<StatusCode, AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let result =
         sqlx::query("DELETE FROM enrollments WHERE course_id = $1 AND student_id = $2")
             .bind(course_id)
             .bind(student_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
 
     if result.rows_affected() == 0 {
@@ -563,6 +661,21 @@ async fn unenroll_student(
             "Enrollment for student {student_id} in course {course_id} not found."
         )));
     }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!("Unenrolled student #{} from course #{}", student_id, course_id),
+        Some(json!({ "course_id": course_id, "student_id": student_id })),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -602,6 +715,7 @@ async fn list_course_host_companies(
 
 async fn link_host_company(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
     Json(payload): Json<LinkHostCompanyRequest>,
 ) -> Result<(StatusCode, Json<CourseHostCompany>), AppError> {
@@ -620,6 +734,8 @@ async fn link_host_company(
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
 
+    let mut tx = state.pool.begin().await?;
+
     let link = sqlx::query_as::<_, CourseHostCompany>(
         "INSERT INTO course_host_companies (course_id, host_company_id, max_slots, notes)
          VALUES ($1, $2, $3, $4)
@@ -629,22 +745,40 @@ async fn link_host_company(
     .bind(payload.host_company_id)
     .bind(payload.max_slots)
     .bind(&notes)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!("Linked host company #{} to course #{}", payload.host_company_id, course_id),
+        None,
+        serde_json::to_value(&link).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(link)))
 }
 
 async fn unlink_host_company(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path((course_id, host_company_id)): Path<(i32, i64)>,
 ) -> Result<StatusCode, AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let result = sqlx::query(
         "DELETE FROM course_host_companies WHERE course_id = $1 AND host_company_id = $2",
     )
     .bind(i64::from(course_id))
     .bind(host_company_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
 
     if result.rows_affected() == 0 {
@@ -652,6 +786,21 @@ async fn unlink_host_company(
             "Host company {host_company_id} is not linked to course {course_id}."
         )));
     }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!("Unlinked host company #{} from course #{}", host_company_id, course_id),
+        Some(json!({ "course_id": course_id, "host_company_id": host_company_id })),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -703,6 +852,7 @@ async fn list_course_subjects(
 
 async fn link_course_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
     Json(payload): Json<LinkCourseSubjectRequest>,
 ) -> Result<(StatusCode, Json<CourseSubject>), AppError> {
@@ -712,6 +862,8 @@ async fn link_course_subject(
         ));
     }
 
+    let mut tx = state.pool.begin().await?;
+
     let link = sqlx::query_as::<_, CourseSubject>(
         "INSERT INTO course_subjects (course_id, subject_id, required_hours)
          VALUES ($1, $2, $3)
@@ -720,14 +872,33 @@ async fn link_course_subject(
     .bind(i64::from(course_id))
     .bind(payload.subject_id)
     .bind(payload.required_hours)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!(
+            "Linked subject #{} ({}h) to course #{}",
+            payload.subject_id, payload.required_hours, course_id
+        ),
+        None,
+        serde_json::to_value(&link).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(link)))
 }
 
 async fn update_course_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path((course_id, subject_id)): Path<(i32, i64)>,
     Json(payload): Json<UpdateCourseSubjectRequest>,
 ) -> Result<Json<CourseSubject>, AppError> {
@@ -736,6 +907,19 @@ async fn update_course_subject(
             "required_hours must be greater than 0.".to_string(),
         ));
     }
+
+    let mut tx = state.pool.begin().await?;
+
+    let old_link = sqlx::query_as::<_, CourseSubject>(
+        "SELECT course_id, subject_id, required_hours
+         FROM course_subjects
+         WHERE course_id = $1 AND subject_id = $2
+         FOR UPDATE",
+    )
+    .bind(i64::from(course_id))
+    .bind(subject_id)
+    .fetch_one(&mut *tx)
+    .await?;
 
     let updated = sqlx::query_as::<_, CourseSubject>(
         "UPDATE course_subjects
@@ -746,29 +930,66 @@ async fn update_course_subject(
     .bind(payload.required_hours)
     .bind(i64::from(course_id))
     .bind(subject_id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!(
+            "Updated subject #{} required hours to {}h in course #{}",
+            subject_id, updated.required_hours, course_id
+        ),
+        serde_json::to_value(&old_link).ok(),
+        serde_json::to_value(&updated).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(updated))
 }
 
 async fn unlink_course_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path((course_id, subject_id)): Path<(i32, i64)>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query(
-        "DELETE FROM course_subjects WHERE course_id = $1 AND subject_id = $2",
+    let mut tx = state.pool.begin().await?;
+
+    let deleted = sqlx::query_as::<_, CourseSubject>(
+        "DELETE FROM course_subjects
+         WHERE course_id = $1 AND subject_id = $2
+         RETURNING course_id, subject_id, required_hours",
     )
     .bind(i64::from(course_id))
     .bind(subject_id)
-    .execute(&state.pool)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        AppError::NotFound(format!(
+            "Subject {subject_id} is not linked to course {course_id}."
+        ))
+    })?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "course",
+        Some(&course_id.to_string()),
+        &format!("Unlinked subject #{} from course #{}", subject_id, course_id),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
     .await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!(
-            "Subject {subject_id} is not linked to course {course_id}."
-        )));
-    }
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -838,6 +1059,7 @@ fn stage_tutor_priority(course_name: &str, assigned_units: Option<&str>) -> u8 {
 
 async fn auto_distribute_course(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
 ) -> Result<Json<AutoDistributeResponse>, AppError> {
     let mut tx = state.pool.begin().await?;
@@ -1264,6 +1486,28 @@ async fn auto_distribute_course(
         warnings.push(format!("...and {extra} additional skipped day(s) due to conflicts."));
     }
 
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "AUTO_DISTRIBUTE",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Auto-distributed course '{}': {} lessons ({}h placed, {}h unplaced)",
+            course.name, created_entries, total_hours_placed, unplaced_hours
+        ),
+        None,
+        Some(json!({
+            "course_id": course_id,
+            "course_name": course.name,
+            "created_entries": created_entries,
+            "total_hours_placed": total_hours_placed,
+            "unplaced_hours": unplaced_hours
+        })),
+        false,
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(AutoDistributeResponse {
@@ -1276,29 +1520,44 @@ async fn auto_distribute_course(
 
 async fn clear_course_schedule(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
 ) -> Result<Json<ClearScheduleResponse>, AppError> {
     let mut tx = state.pool.begin().await?;
 
-    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM courses WHERE id = $1")
-        .bind(course_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let course_name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM courses WHERE id = $1")
+            .bind(course_id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
-    if exists.is_none() {
+    let Some(course_name) = course_name else {
         return Err(AppError::NotFound(format!("Course {course_id} not found.")));
-    }
+    };
 
     let result = sqlx::query("DELETE FROM schedule_entries WHERE course_id = $1")
         .bind(course_id)
         .execute(&mut *tx)
         .await?;
 
+    let deleted_entries = result.rows_affected();
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CLEAR_SCHEDULE",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!("Cleared {deleted_entries} lesson(s) from course '{course_name}'"),
+        Some(json!({ "course_id": course_id, "deleted_entries": deleted_entries })),
+        None,
+        false,
+    )
+    .await?;
+
     tx.commit().await?;
 
-    Ok(Json(ClearScheduleResponse {
-        deleted_entries: result.rows_affected(),
-    }))
+    Ok(Json(ClearScheduleResponse { deleted_entries }))
 }
 
 #[derive(Debug, FromRow)]
@@ -1319,6 +1578,7 @@ struct ConflictDetailRow {
 
 async fn bulk_schedule_course(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(course_id): Path<i32>,
     Json(req): Json<BulkScheduleRequest>,
 ) -> Result<Json<BulkScheduleResponse>, AppError> {
@@ -1680,6 +1940,37 @@ async fn bulk_schedule_course(
         current_date += Duration::days(1);
     }
 
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "BULK_FILL",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Bulk-filled {} lesson(s) ({}h) of '{}' in course #{} ({} to {})",
+            created_entries,
+            total_hours_added.normalize(),
+            subject.name,
+            course_id,
+            format_date_it(req.start_date),
+            format_date_it(req.end_date)
+        ),
+        None,
+        Some(json!({
+            "course_id": course_id,
+            "subject_id": subject.id,
+            "subject_name": subject.name,
+            "start_date": req.start_date,
+            "end_date": req.end_date,
+            "created_entries": created_entries,
+            "total_hours_added": total_hours_added.normalize(),
+            "skipped_holidays": skipped_holidays,
+            "skipped_conflicts": skipped_conflicts
+        })),
+        false,
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(BulkScheduleResponse {
@@ -1860,6 +2151,7 @@ pub fn step_active_days(
 async fn shift_block_course(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<ShiftBlockRequest>,
 ) -> Result<Json<ShiftBlockResponse>, AppError> {
@@ -2149,6 +2441,32 @@ async fn shift_block_course(
             .await?;
     }
 
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "BULK_SHIFT",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Shifted {} lesson(s) in course #{} from {} by {:+} active day(s)",
+            count,
+            course_id,
+            format_date_it(payload.from_date),
+            payload.shift_days
+        ),
+        Some(json!({ "old_start": old_start, "old_end": old_end })),
+        Some(json!({
+            "course_id": course_id,
+            "from_date": payload.from_date,
+            "shift_days": payload.shift_days,
+            "moved_count": count,
+            "new_start": new_start,
+            "new_end": new_end
+        })),
+        false,
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(ShiftBlockResponse {
@@ -2180,6 +2498,7 @@ struct DeleteRangeMatchRow {
 async fn delete_range_course(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<DeleteRangeRequest>,
 ) -> Result<Json<DeleteRangeResponse>, AppError> {
@@ -2300,9 +2619,34 @@ async fn delete_range_course(
         .execute(&mut *tx)
         .await?;
 
-    tx.commit().await?;
-
     let deleted_count = result.rows_affected() as usize;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE_RANGE",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Deleted {} lesson(s) ({}h) in course #{}",
+            deleted_count, total_hours, course_id
+        ),
+        Some(json!({
+            "course_id": course_id,
+            "deleted_count": deleted_count,
+            "deleted_hours": total_hours,
+            "first_date": first_date,
+            "last_date": last_date,
+            "subject_id": payload.subject_id,
+            "only_stage": payload.only_stage,
+            "employee_id": payload.employee_id
+        })),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(DeleteRangeResponse {
         ok: true,
@@ -2322,6 +2666,7 @@ async fn delete_range_course(
 async fn update_times_course(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<UpdateTimesRequest>,
 ) -> Result<Json<UpdateTimesResponse>, AppError> {
@@ -2586,9 +2931,36 @@ async fn update_times_course(
     .execute(&mut *tx)
     .await?;
 
-    tx.commit().await?;
-
     let updated_count = result.rows_affected() as usize;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE_TIMES",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Updated time window to {}–{} for {} lesson(s) in course #{} ({}h → {}h)",
+            payload.new_start_time.format("%H:%M"),
+            payload.new_end_time.format("%H:%M"),
+            updated_count,
+            course_id,
+            old_total_hours,
+            new_total_hours
+        ),
+        Some(json!({ "old_total_hours": old_total_hours, "first_date": first_date, "last_date": last_date })),
+        Some(json!({
+            "course_id": course_id,
+            "updated_count": updated_count,
+            "new_start_time": payload.new_start_time.format("%H:%M").to_string(),
+            "new_end_time": payload.new_end_time.format("%H:%M").to_string(),
+            "new_total_hours": new_total_hours
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(UpdateTimesResponse {
         ok: true,
@@ -2674,6 +3046,7 @@ struct ReplaceMatchRow {
 async fn replace_employee_course(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<ReplaceEmployeeRequest>,
 ) -> Result<Json<ReplaceEmployeeResponse>, AppError> {
@@ -2864,9 +3237,33 @@ async fn replace_employee_course(
     .execute(&mut *tx)
     .await?;
 
-    tx.commit().await?;
-
     let updated_count = result.rows_affected() as usize;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "REPLACE_STAFF",
+        "schedule_entry",
+        Some(&course_id.to_string()),
+        &format!(
+            "Replaced staff (#{} → {} #{}) on {} lesson(s) ({}h) in course #{}",
+            from_emp_id, to_emp_name, to_emp_id, updated_count, total_hours, course_id
+        ),
+        Some(json!({ "from_employee_id": from_emp_id })),
+        Some(json!({
+            "course_id": course_id,
+            "to_employee_id": to_emp_id,
+            "to_employee_name": to_emp_name,
+            "updated_count": updated_count,
+            "total_hours": total_hours,
+            "first_date": first_date,
+            "last_date": last_date
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(ReplaceEmployeeResponse {
         ok: true,
@@ -2973,6 +3370,7 @@ fn count_holidays_in_span(
 async fn shift_course_start(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<ShiftCourseStartRequest>,
 ) -> Result<Json<ShiftCourseStartResponse>, AppError> {
@@ -3272,6 +3670,36 @@ async fn shift_course_start(
                 .await?;
         }
     }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "SHIFT_START",
+        "course",
+        Some(&course_id.to_string()),
+        &format!(
+            "Shifted course '{}' start date from {} to {} ({} lesson(s) moved)",
+            course.name,
+            format_date_it(course.start_date),
+            format_date_it(payload.new_start_date),
+            affected_count
+        ),
+        Some(json!({
+            "start_date": course.start_date,
+            "old_first_lesson": old_first_lesson,
+            "old_last_lesson": old_last_lesson
+        })),
+        Some(json!({
+            "start_date": payload.new_start_date,
+            "new_first_lesson": new_first_lesson,
+            "new_last_lesson": new_last_lesson,
+            "new_projected_end_date": new_projected_end_date,
+            "moved_count": affected_count,
+            "active_days_offset": active_days_offset
+        })),
+        false,
+    )
+    .await?;
 
     tx.commit().await?;
 

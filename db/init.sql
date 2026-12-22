@@ -116,6 +116,25 @@ CREATE TABLE sessions (
 CREATE INDEX idx_sessions_user_id ON sessions (user_id);
 CREATE INDEX idx_sessions_expires_at ON sessions (expires_at);
 
+CREATE TABLE audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    user_id BIGINT NULL REFERENCES users(id) ON DELETE SET NULL,
+    username TEXT NOT NULL,
+    is_hidden_actor BOOLEAN NOT NULL DEFAULT FALSE,
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NULL,
+    summary TEXT NOT NULL,
+    old_data JSONB NULL,
+    new_data JSONB NULL
+);
+
+CREATE INDEX idx_audit_logs_created_at ON audit_logs (created_at DESC);
+CREATE INDEX idx_audit_logs_user_id ON audit_logs (user_id);
+CREATE INDEX idx_audit_logs_entity_type ON audit_logs (entity_type);
+CREATE INDEX idx_audit_logs_action ON audit_logs (action);
+
 CREATE TABLE courses (
     id SERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,

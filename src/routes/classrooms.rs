@@ -2,10 +2,12 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{Classroom, CreateClassroom, UpdateClassroom},
     AppState,
@@ -56,8 +58,11 @@ async fn get_classroom(
 
 async fn create_classroom(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateClassroom>,
 ) -> Result<(StatusCode, Json<Classroom>), AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let classroom = sqlx::query_as::<_, Classroom>(
         "INSERT INTO classrooms (name, capacity, location)
          VALUES ($1, $2, $3)
@@ -66,14 +71,30 @@ async fn create_classroom(
     .bind(&payload.name)
     .bind(payload.capacity)
     .bind(&payload.location)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "classroom",
+        Some(&classroom.id.to_string()),
+        &format!("Created classroom '{}'", classroom.name),
+        None,
+        serde_json::to_value(&classroom).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(classroom)))
 }
 
 async fn update_classroom(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateClassroom>,
 ) -> Result<Json<Classroom>, AppError> {
@@ -113,6 +134,18 @@ async fn update_classroom(
         None => (false, None),
     };
 
+    let mut tx = state.pool.begin().await?;
+
+    let old_classroom = sqlx::query_as::<_, Classroom>(
+        "SELECT id, name, capacity, location
+         FROM classrooms
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let classroom = sqlx::query_as::<_, Classroom>(
         "UPDATE classrooms
          SET name     = COALESCE($1, name),
@@ -127,24 +160,58 @@ async fn update_classroom(
     .bind(set_location)
     .bind(&location_val)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "classroom",
+        Some(&classroom.id.to_string()),
+        &format!("Updated classroom '{}'", classroom.name),
+        serde_json::to_value(&old_classroom).ok(),
+        serde_json::to_value(&classroom).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(classroom))
 }
 
 async fn delete_classroom(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM classrooms WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Classroom {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Classroom>(
+        "DELETE FROM classrooms
+         WHERE id = $1
+         RETURNING id, name, capacity, location",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Classroom {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "classroom",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted classroom '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

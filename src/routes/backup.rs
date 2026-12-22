@@ -9,15 +9,16 @@ use std::{
 use askama::Template;
 use axum::{
     body::Bytes,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Extension, Router,
 };
 use chrono::Local;
+use serde_json::json;
 
-use crate::{auth::AuthUser, errors::AppError, i18n::I18n, AppState};
+use crate::{audit, auth::AuthUser, errors::AppError, i18n::I18n, AppState};
 
 const MAX_RESTORE_UPLOAD_BYTES: usize = 100 * 1024 * 1024; // 100 MiB
 
@@ -160,6 +161,7 @@ fn run_pg_dump_gzip(database_url: &str) -> Result<Vec<u8>, BackupWorkerError> {
 }
 
 async fn download_database_backup(
+    State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -205,6 +207,19 @@ async fn download_database_backup(
         filename,
         gz_bytes.len()
     );
+
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&user),
+        "BACKUP",
+        "database",
+        None,
+        &format!("Downloaded compressed database backup '{filename}' ({} bytes)", gz_bytes.len()),
+        None,
+        Some(json!({ "filename": filename, "size_bytes": gz_bytes.len() })),
+        false,
+    )
+    .await;
 
     Ok((
         StatusCode::OK,
@@ -532,6 +547,7 @@ fn execute_safe_restore(
 }
 
 async fn restore_database_backup(
+    State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     headers: HeaderMap,
@@ -627,6 +643,29 @@ async fn restore_database_backup(
 
     match restore_res {
         Ok(snapshot_path) => {
+            // Ensure audit_logs table exists even if restoring an older dump, then log RESTORE
+            // after connections have been recycled so the entry is preserved.
+            if let Err(err) = audit::ensure_schema(&state.pool).await {
+                tracing::warn!("Failed to ensure audit_logs schema after restore: {}", err);
+            } else if let Err(err) = audit::log_event(
+                &state.pool,
+                Some(&user),
+                "RESTORE",
+                "database",
+                None,
+                &format!("Restored PostgreSQL database from '{filename}'"),
+                None,
+                Some(json!({
+                    "filename": filename,
+                    "pre_restore_snapshot": snapshot_path
+                })),
+                false,
+            )
+            .await
+            {
+                tracing::warn!("Failed to record RESTORE audit event: {}", err);
+            }
+
             tracing::warn!(
                 "Admin '{}' restored PostgreSQL database from '{}' (pre-restore snapshot: '{}')",
                 user.username,

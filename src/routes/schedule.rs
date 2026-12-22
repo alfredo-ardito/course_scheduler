@@ -9,9 +9,12 @@ use axum::{
 };
 use chrono::{NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
+use serde_json::json;
 use sqlx::FromRow;
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     i18n::{format_date_it, I18n},
     models::{
@@ -203,6 +206,7 @@ async fn collect_slot_external_conflicts(
 
 async fn create_schedule_entry(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<CreateScheduleEntry>,
 ) -> Result<Response, AppError> {
@@ -314,6 +318,25 @@ async fn create_schedule_entry(
         .fetch_one(&mut *tx)
         .await?;
 
+        audit::log_event(
+            &mut *tx,
+            Some(&user),
+            "CREATE",
+            "schedule_entry",
+            Some(&entry.id.to_string()),
+            &format!(
+                "Scheduled lesson in '{}' on {} ({}–{})",
+                course.name,
+                format_date_it(entry.lesson_date),
+                entry.start_time.format("%H:%M"),
+                entry.end_time.format("%H:%M")
+            ),
+            None,
+            serde_json::to_value(&entry).ok(),
+            false,
+        )
+        .await?;
+
         tx.commit().await?;
         return Ok((
             StatusCode::CREATED,
@@ -398,6 +421,26 @@ async fn create_schedule_entry(
         .bind(hours_count)
         .bind(&payload.notes)
         .fetch_one(&mut *tx)
+        .await?;
+
+        audit::log_event(
+            &mut *tx,
+            Some(&user),
+            "UPDATE",
+            "schedule_entry",
+            Some(&entry.id.to_string()),
+            &format!(
+                "Overwrote {} lesson(s) in '{}' on {} ({}–{})",
+                replaced_count,
+                course.name,
+                format_date_it(entry.lesson_date),
+                entry.start_time.format("%H:%M"),
+                entry.end_time.format("%H:%M")
+            ),
+            Some(json!({ "replaced_ids": overlap_ids, "replaced_count": replaced_count })),
+            serde_json::to_value(&entry).ok(),
+            false,
+        )
         .await?;
 
         tx.commit().await?;
@@ -555,6 +598,29 @@ async fn create_schedule_entry(
         .fetch_one(&mut *tx)
         .await?;
 
+        audit::log_event(
+            &mut *tx,
+            Some(&user),
+            "BULK_SHIFT",
+            "schedule_entry",
+            Some(&entry.id.to_string()),
+            &format!(
+                "Inserted lesson in '{}' on {} ({}–{}) and shifted {} lesson(s) right by +1 active day",
+                course.name,
+                format_date_it(entry.lesson_date),
+                entry.start_time.format("%H:%M"),
+                entry.end_time.format("%H:%M"),
+                shift_entries.len()
+            ),
+            None,
+            Some(json!({
+                "entry": entry,
+                "shifted_count": shift_entries.len()
+            })),
+            false,
+        )
+        .await?;
+
         tx.commit().await?;
         return Ok((
             StatusCode::CREATED,
@@ -637,16 +703,43 @@ async fn create_schedule_entry(
 
 async fn delete_schedule_entry(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM schedule_entries WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Schedule entry {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, ScheduleEntry>(
+        "DELETE FROM schedule_entries
+         WHERE id = $1
+         RETURNING id, course_id, employee_id, subject_id, classroom_id,
+                   lesson_date, start_time, end_time, hours_count, notes",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Schedule entry {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "schedule_entry",
+        Some(&deleted.id.to_string()),
+        &format!(
+            "Deleted lesson #{} in course #{} on {} ({}–{})",
+            deleted.id,
+            deleted.course_id,
+            format_date_it(deleted.lesson_date),
+            deleted.start_time.format("%H:%M"),
+            deleted.end_time.format("%H:%M")
+        ),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -978,6 +1071,7 @@ async fn check_swap_target_conflicts(
 
 async fn swap_schedule_entries(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<SwapScheduleRequest>,
 ) -> Result<Json<SwapScheduleResponse>, AppError> {
@@ -1095,6 +1189,33 @@ async fn swap_schedule_entries(
     let updated_b = fetch_schedule_entry_view_tx(&mut tx, b_id)
         .await?
         .ok_or_else(|| AppError::Internal("Failed to reload swapped entry B.".to_string()))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "SWAP",
+        "schedule_entry",
+        Some(&format!("{a_id},{b_id}")),
+        &format!(
+            "Swapped lessons #{} ({}, {}) and #{} ({}, {})",
+            a_id,
+            entry_a.subject_name,
+            format_date_it(entry_a.lesson_date),
+            b_id,
+            entry_b.subject_name,
+            format_date_it(entry_b.lesson_date)
+        ),
+        Some(json!({
+            "entry_a_before": { "id": a_id, "date": entry_a.lesson_date, "start": entry_a.start_time, "end": entry_a.end_time, "classroom_id": entry_a.classroom_id },
+            "entry_b_before": { "id": b_id, "date": entry_b.lesson_date, "start": entry_b.start_time, "end": entry_b.end_time, "classroom_id": entry_b.classroom_id }
+        })),
+        Some(json!({
+            "entry_a_after": { "id": a_id, "date": updated_a.lesson_date, "start": updated_a.start_time, "end": updated_a.end_time, "classroom_id": updated_a.classroom_id },
+            "entry_b_after": { "id": b_id, "date": updated_b.lesson_date, "start": updated_b.start_time, "end": updated_b.end_time, "classroom_id": updated_b.classroom_id }
+        })),
+        false,
+    )
+    .await?;
 
     tx.commit().await?;
 
@@ -1235,6 +1356,7 @@ async fn collect_shift_target_conflicts(
 
 async fn shift_schedule_entries(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Json(payload): Json<ShiftScheduleRequest>,
 ) -> Result<Json<ShiftScheduleResponse>, AppError> {
@@ -1431,6 +1553,30 @@ async fn shift_schedule_entries(
         .execute(&mut *tx)
         .await?;
     }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "RIPPLE_SHIFT",
+        "schedule_entry",
+        Some(&source_course_id.to_string()),
+        &format!(
+            "Ripple-shifted {} lesson(s) in course #{} (source #{} → target #{})",
+            changes.len(),
+            source_course_id,
+            source_id,
+            target_id
+        ),
+        None,
+        Some(json!({
+            "course_id": source_course_id,
+            "source_entry_id": source_id,
+            "target_entry_id": target_id,
+            "moved_count": changes.len()
+        })),
+        false,
+    )
+    .await?;
 
     tx.commit().await?;
 

@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("audit.title") }} — {{ tr.t("app.name") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("audit.title") }}</h1>
+    <p class="subtitle">{{ tr.t("audit.subtitle") }}</p>
+  </div>
+  <div class="btn-group">
+    <a href="{{ csv_url }}" class="btn btn-secondary">
+      &#11015; {{ tr.t("audit.export_csv") }}
+    </a>
+  </div>
+</div>
+
+<section class="card" style="margin-block-end:1.25rem;">
+  <form id="audit-filter-form" method="GET" action="/admin/audit-log" class="audit-filter-grid">
+    <div class="form-group" style="margin:0;">
+      <label for="audit-from-display">{{ tr.t("audit.filter_from") }}</label>
+      <div class="it-date-input-wrap">
+        <input type="text"
+               id="audit-from-display"
+               value="{{ filter_from_it }}"
+               placeholder="{{ tr.t("shift_start.date_placeholder") }}"
+               inputmode="numeric"
+               autocomplete="off"
+               class="it-date-text-input">
+        <input type="hidden" id="audit-from-iso" name="from_date" value="{{ filter_from_iso }}">
+        <button type="button"
+                class="it-date-picker-btn"
+                data-pick-target="audit-from-native"
+                title="{{ tr.t("shift_start.pick_date") }}"
+                aria-label="{{ tr.t("shift_start.pick_date") }}">&#128197;</button>
+        <input type="date"
+               id="audit-from-native"
+               value="{{ filter_from_iso }}"
+               tabindex="-1"
+               aria-hidden="true"
+               class="it-date-native-proxy">
+      </div>
+    </div>
+
+    <div class="form-group" style="margin:0;">
+      <label for="audit-to-display">{{ tr.t("audit.filter_to") }}</label>
+      <div class="it-date-input-wrap">
+        <input type="text"
+               id="audit-to-display"
+               value="{{ filter_to_it }}"
+               placeholder="{{ tr.t("shift_start.date_placeholder") }}"
+               inputmode="numeric"
+               autocomplete="off"
+               class="it-date-text-input">
+        <input type="hidden" id="audit-to-iso" name="to_date" value="{{ filter_to_iso }}">
+        <button type="button"
+                class="it-date-picker-btn"
+                data-pick-target="audit-to-native"
+                title="{{ tr.t("shift_start.pick_date") }}"
+                aria-label="{{ tr.t("shift_start.pick_date") }}">&#128197;</button>
+        <input type="date"
+               id="audit-to-native"
+               value="{{ filter_to_iso }}"
+               tabindex="-1"
+               aria-hidden="true"
+               class="it-date-native-proxy">
+      </div>
+    </div>
+
+    <div class="form-group" style="margin:0;">
+      <label for="audit-filter-user">{{ tr.t("audit.filter_user") }}</label>
+      <select id="audit-filter-user" name="username">
+        <option value="">{{ tr.t("audit.filter_all") }}</option>
+        {% for uname in available_usernames %}
+        <option value="{{ uname }}" {% if filter_username == uname.as_str() %}selected{% endif %}>{{ uname }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group" style="margin:0;">
+      <label for="audit-filter-action">{{ tr.t("audit.filter_action") }}</label>
+      <select id="audit-filter-action" name="action">
+        <option value="">{{ tr.t("audit.filter_all") }}</option>
+        {% for item in available_actions %}
+        <option value="{{ item.0 }}" {% if filter_action == item.0.as_str() %}selected{% endif %}>{{ item.1 }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group" style="margin:0;">
+      <label for="audit-filter-entity">{{ tr.t("audit.filter_entity") }}</label>
+      <select id="audit-filter-entity" name="entity_type">
+        <option value="">{{ tr.t("audit.filter_all") }}</option>
+        {% for item in available_entity_types %}
+        <option value="{{ item.0 }}" {% if filter_entity_type == item.0.as_str() %}selected{% endif %}>{{ item.1 }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group" style="margin:0;">
+      <label for="audit-filter-q">{{ tr.t("audit.filter_search") }}</label>
+      <input type="search"
+             id="audit-filter-q"
+             name="q"
+             value="{{ filter_q }}"
+             placeholder="{{ tr.t("audit.filter_search_placeholder") }}">
+    </div>
+
+    <div class="audit-filter-actions">
+      <button type="submit" class="btn btn-primary">{{ tr.t("audit.apply_filters") }}</button>
+      {% if has_filters %}
+      <a href="/admin/audit-log" class="btn btn-secondary">{{ tr.t("audit.reset_filters") }}</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card" style="padding:0;overflow:hidden;">
+  <div class="audit-meta-bar">
+    <div id="audit-table-caption" class="audit-meta-summary">
+      {% if total_count == 0 %}
+        {{ tr.t("audit.empty_count") }}
+      {% else %}
+        {{ tr.t("audit.showing") }} <strong>{{ showing_from }}&ndash;{{ showing_to }}</strong> {{ tr.t("audit.of") }} <strong>{{ total_count }}</strong>
+      {% endif %}
+    </div>
+    {% if total_pages > 1 %}
+    <nav class="audit-pagination" aria-label="Pagination">
+      {% if !prev_url.is_empty() %}
+      <a href="{{ prev_url }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("audit.prev") }}</a>
+      {% else %}
+      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">&larr; {{ tr.t("audit.prev") }}</span>
+      {% endif %}
+      <span class="audit-page-indicator">{{ tr.t("audit.page") }} {{ page }} / {{ total_pages }}</span>
+      {% if !next_url.is_empty() %}
+      <a href="{{ next_url }}" class="btn btn-secondary btn-sm">{{ tr.t("audit.next") }} &rarr;</a>
+      {% else %}
+      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">{{ tr.t("audit.next") }} &rarr;</span>
+      {% endif %}
+    </nav>
+    {% endif %}
+  </div>
+
+  {% if entries.is_empty() %}
+  <div style="padding:2rem 1.25rem;text-align:center;color:var(--text-muted);">
+    {{ tr.t("audit.empty") }}
+  </div>
+  {% else %}
+  <div tabindex="0" role="region" aria-labelledby="audit-table-caption" class="audit-table-wrapper">
+    <table class="audit-table"
+           style="--lbl-time:'{{ tr.t("audit.col_time") }}';--lbl-user:'{{ tr.t("audit.col_user") }}';--lbl-action:'{{ tr.t("audit.col_action") }}';--lbl-entity:'{{ tr.t("audit.col_entity") }}';--lbl-summary:'{{ tr.t("audit.col_summary") }}';--lbl-details:'{{ tr.t("audit.col_details") }}';">
+      <thead>
+        <tr>
+          <th scope="col">{{ tr.t("audit.col_time") }}</th>
+          <th scope="col">{{ tr.t("audit.col_user") }}</th>
+          <th scope="col">{{ tr.t("audit.col_action") }}</th>
+          <th scope="col">{{ tr.t("audit.col_entity") }}</th>
+          <th scope="col">{{ tr.t("audit.col_summary") }}</th>
+          <th scope="col">{{ tr.t("audit.col_details") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in entries %}
+        <tr>
+          <th scope="row" class="audit-cell-time">
+            <span>{{ row.timestamp_display }}</span>
+            <span class="audit-row-id">#{{ row.id }}</span>
+          </th>
+          <td class="audit-cell-user"><strong>{{ row.username }}</strong></td>
+          <td class="audit-cell-action">
+            <span class="badge {{ row.action_badge_class }}" title="{{ row.action }}">{{ row.action_label }}</span>
+          </td>
+          <td class="audit-cell-entity">
+            <span class="audit-entity-type">{{ row.entity_label }}</span>
+            {% if !row.entity_id.is_empty() %}
+            <code class="audit-entity-id">#{{ row.entity_id }}</code>
+            {% endif %}
+          </td>
+          <td class="audit-cell-summary">{{ row.summary }}</td>
+          <td class="audit-cell-details">
+            {% if row.has_details %}
+            <details class="audit-details">
+              <summary>{{ tr.t("audit.view_json") }}</summary>
+              <div class="audit-json-panels">
+                {% if !row.old_data_pretty.is_empty() %}
+                <div>
+                  <div class="audit-json-label">{{ tr.t("audit.old_data") }}</div>
+                  <pre class="audit-json-pre">{{ row.old_data_pretty }}</pre>
+                </div>
+                {% endif %}
+                {% if !row.new_data_pretty.is_empty() %}
+                <div>
+                  <div class="audit-json-label">{{ tr.t("audit.new_data") }}</div>
+                  <pre class="audit-json-pre">{{ row.new_data_pretty }}</pre>
+                </div>
+                {% endif %}
+              </div>
+            </details>
+            {% else %}
+            <span style="color:var(--text-muted);">&mdash;</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if total_pages > 1 %}
+  <div class="audit-meta-bar audit-meta-bar-bottom">
+    <div class="audit-meta-summary">
+      {{ tr.t("audit.showing") }} <strong>{{ showing_from }}&ndash;{{ showing_to }}</strong> {{ tr.t("audit.of") }} <strong>{{ total_count }}</strong>
+    </div>
+    <nav class="audit-pagination" aria-label="Pagination">
+      {% if !prev_url.is_empty() %}
+      <a href="{{ prev_url }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("audit.prev") }}</a>
+      {% else %}
+      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">&larr; {{ tr.t("audit.prev") }}</span>
+      {% endif %}
+      <span class="audit-page-indicator">{{ tr.t("audit.page") }} {{ page }} / {{ total_pages }}</span>
+      {% if !next_url.is_empty() %}
+      <a href="{{ next_url }}" class="btn btn-secondary btn-sm">{{ tr.t("audit.next") }} &rarr;</a>
+      {% else %}
+      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">{{ tr.t("audit.next") }} &rarr;</span>
+      {% endif %}
+    </nav>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function initAuditDateInputs() {
+    function wireItDateField(displayId, hiddenIsoId, nativeId) {
+      const display = document.getElementById(displayId);
+      const hidden = document.getElementById(hiddenIsoId);
+      const nativeEl = document.getElementById(nativeId);
+      if (!display || !hidden || !nativeEl) return;
+
+      display.addEventListener('input', () => {
+        const raw = display.value.trim();
+        if (!raw) {
+          hidden.value = '';
+          nativeEl.value = '';
+          return;
+        }
+        const iso = parseDateItToIso(raw);
+        if (iso) {
+          hidden.value = iso;
+          nativeEl.value = iso;
+        }
+      });
+
+      display.addEventListener('blur', () => {
+        const raw = display.value.trim();
+        if (!raw) {
+          hidden.value = '';
+          nativeEl.value = '';
+          return;
+        }
+        const iso = parseDateItToIso(raw);
+        if (iso) {
+          hidden.value = iso;
+          nativeEl.value = iso;
+          display.value = formatDateIt(iso);
+        }
+      });
+
+      nativeEl.addEventListener('change', () => {
+        if (!nativeEl.value) {
+          hidden.value = '';
+          display.value = '';
+          return;
+        }
+        hidden.value = nativeEl.value;
+        display.value = formatDateIt(nativeEl.value);
+      });
+    }
+
+    wireItDateField('audit-from-display', 'audit-from-iso', 'audit-from-native');
+    wireItDateField('audit-to-display', 'audit-to-iso', 'audit-to-native');
+
+    for (const btn of document.querySelectorAll('[data-pick-target]')) {
+      btn.addEventListener('click', () => {
+        const nativeEl = document.getElementById(btn.dataset.pickTarget);
+        if (!nativeEl) return;
+        if (typeof nativeEl.showPicker === 'function') {
+          try { nativeEl.showPicker(); return; } catch (_) {}
+        }
+        nativeEl.focus();
+        nativeEl.click();
+      });
+    }
+
+    const form = document.getElementById('audit-filter-form');
+    form?.addEventListener('submit', () => {
+      for (const [dId, hId] of [
+        ['audit-from-display', 'audit-from-iso'],
+        ['audit-to-display', 'audit-to-iso'],
+      ]) {
+        const dEl = document.getElementById(dId);
+        const hEl = document.getElementById(hId);
+        if (!dEl || !hEl) continue;
+        const raw = dEl.value.trim();
+        if (!raw) {
+          hEl.value = '';
+        } else {
+          const iso = parseDateItToIso(raw);
+          if (iso) hEl.value = iso;
+        }
+      }
+    });
+  })();
+</script>
+{% endblock %}

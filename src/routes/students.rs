@@ -2,10 +2,12 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{CreateStudent, Student, UpdateStudent},
     AppState,
@@ -53,8 +55,11 @@ async fn get_student(
 
 async fn create_student(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateStudent>,
 ) -> Result<(StatusCode, Json<Student>), AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let student = sqlx::query_as::<_, Student>(
         "INSERT INTO students (first_name, last_name, email, phone)
          VALUES ($1, $2, $3, $4)
@@ -64,17 +69,45 @@ async fn create_student(
     .bind(&payload.last_name)
     .bind(&payload.email)
     .bind(&payload.phone)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "student",
+        Some(&student.id.to_string()),
+        &format!("Created student '{} {}'", student.first_name, student.last_name),
+        None,
+        serde_json::to_value(&student).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(student)))
 }
 
 async fn update_student(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateStudent>,
 ) -> Result<Json<Student>, AppError> {
+    let mut tx = state.pool.begin().await?;
+
+    let old_student = sqlx::query_as::<_, Student>(
+        "SELECT id, first_name, last_name, email, phone
+         FROM students
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let student = sqlx::query_as::<_, Student>(
         "UPDATE students
          SET first_name = COALESCE($1, first_name),
@@ -89,24 +122,58 @@ async fn update_student(
     .bind(&payload.email)
     .bind(&payload.phone)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "student",
+        Some(&student.id.to_string()),
+        &format!("Updated student '{} {}'", student.first_name, student.last_name),
+        serde_json::to_value(&old_student).ok(),
+        serde_json::to_value(&student).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(student))
 }
 
 async fn delete_student(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM students WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Student {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Student>(
+        "DELETE FROM students
+         WHERE id = $1
+         RETURNING id, first_name, last_name, email, phone",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Student {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "student",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted student '{} {}'", deleted.first_name, deleted.last_name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

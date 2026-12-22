@@ -2513,6 +2513,248 @@
         grid-template-columns: minmax(0, 1fr);
       }
     }
+
+    /* Italian dd-mm-yyyy date input with clickable native picker proxy */
+    .it-date-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .it-date-text-input {
+      width: 100%;
+      padding-inline-end: 2.35rem !important;
+      font-variant-numeric: tabular-nums;
+    }
+    .it-date-picker-btn {
+      position: absolute;
+      inset-inline-end: 0.25rem;
+      background: transparent;
+      border: 0;
+      padding: 0.25rem 0.4rem;
+      border-radius: 0.35rem;
+      cursor: pointer;
+      font-size: 0.95rem;
+      line-height: 1;
+      color: var(--text-muted);
+    }
+    .it-date-picker-btn:hover,
+    .it-date-picker-btn:focus-visible {
+      background: var(--surface-muted);
+      color: var(--primary);
+    }
+    .it-date-native-proxy {
+      position: absolute;
+      inset-inline-end: 0.25rem;
+      inline-size: 1px;
+      block-size: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Admin Audit Log */
+    .audit-filter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 0.75rem;
+      align-items: end;
+    }
+    .audit-filter-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .audit-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-muted);
+      font-size: 0.88rem;
+    }
+    .audit-meta-bar-bottom {
+      border-bottom: 0;
+      border-top: 1px solid var(--border);
+    }
+    .audit-pagination {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .audit-page-indicator {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .audit-table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(72vh, 760px);
+      container-type: inline-size;
+    }
+    .audit-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.88rem;
+    }
+    .audit-table thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--surface-muted);
+      border-bottom: 1px solid var(--border-strong);
+      text-align: start;
+      white-space: nowrap;
+      padding: 0.65rem 0.75rem;
+    }
+    .audit-table tbody th,
+    .audit-table tbody td {
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      text-align: start;
+    }
+    .audit-table tbody th.audit-cell-time {
+      font-weight: 500;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      background: var(--surface);
+      display: table-cell;
+    }
+    .audit-row-id {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+    .audit-entity-type {
+      display: inline-block;
+      font-weight: 500;
+    }
+    .audit-entity-id {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-inline-start: 0.25rem;
+    }
+    .audit-cell-summary {
+      min-inline-size: 220px;
+      line-height: 1.4;
+    }
+    .badge-audit-create {
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+    .badge-audit-update {
+      background: #dbeafe;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+    .badge-audit-delete {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+    .badge-audit-schedule {
+      background: #ede9fe;
+      color: #5b21b6;
+      border: 1px solid #ddd6fe;
+    }
+    .badge-audit-system {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fde68a;
+    }
+    .audit-details summary {
+      cursor: pointer;
+      color: var(--primary);
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .audit-json-panels {
+      margin-block-start: 0.5rem;
+      display: grid;
+      gap: 0.5rem;
+      min-inline-size: 240px;
+      max-inline-size: 420px;
+    }
+    .audit-json-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      margin-block-end: 0.2rem;
+    }
+    .audit-json-pre {
+      margin: 0;
+      padding: 0.5rem 0.6rem;
+      border-radius: 0.4rem;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 0.76rem;
+      line-height: 1.4;
+      overflow-x: auto;
+      max-block-size: 220px;
+    }
+    @container (width < 760px) {
+      .audit-table-wrapper {
+        max-block-size: none;
+      }
+      .audit-table,
+      .audit-table thead,
+      .audit-table tbody,
+      .audit-table tr,
+      .audit-table th,
+      .audit-table td {
+        display: block;
+      }
+      .audit-table thead {
+        display: none;
+      }
+      .audit-table tbody tr {
+        margin: 0.75rem;
+        border: 1px solid var(--border-strong);
+        border-radius: 0.6rem;
+        background: var(--surface);
+        overflow: hidden;
+      }
+      .audit-table tbody th.audit-cell-time {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: var(--surface-muted);
+        border-bottom: 1px solid var(--border);
+        font-weight: 600;
+      }
+      .audit-table tbody td {
+        border-bottom: 1px solid var(--border);
+        padding: 0.5rem 0.75rem;
+      }
+      .audit-table tbody td:last-child {
+        border-bottom: 0;
+      }
+      .audit-table tbody td::before {
+        font-weight: 700;
+        color: var(--text-muted);
+        font-size: 0.76rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        margin-inline-end: 0.45rem;
+      }
+      .audit-table tbody td.audit-cell-user::before { content: var(--lbl-user) ": "; }
+      .audit-table tbody td.audit-cell-action::before { content: var(--lbl-action) ": "; }
+      .audit-table tbody td.audit-cell-entity::before { content: var(--lbl-entity) ": "; }
+      .audit-table tbody td.audit-cell-summary::before { content: var(--lbl-summary) ": "; display: block; margin-block-end: 0.2rem; }
+      .audit-table tbody td.audit-cell-details::before { content: var(--lbl-details) ": "; }
+      .audit-cell-summary { min-inline-size: 0; }
+      .audit-json-panels { min-inline-size: 0; max-inline-size: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -2548,7 +2790,7 @@
           <li class="nav-dropdown">
             <button type="button"
                     id="nav-settings-trigger"
-                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" %}is-active{% endif %}"
+                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" || active_nav == "audit_log" %}is-active{% endif %}"
                     popovertarget="nav-settings-menu"
                     aria-expanded="false"
                     aria-controls="nav-settings-menu">
@@ -2563,6 +2805,7 @@
               <li class="nav-dropdown-sep-item" role="separator" aria-hidden="true"></li>
               <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
               <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
+              <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
               {% endif %}
             </ul>
           </li>
@@ -2626,6 +2869,7 @@
           {% if current_user.is_admin() %}
           <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
           <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
+          <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
           {% endif %}
         </ul>
       </div>

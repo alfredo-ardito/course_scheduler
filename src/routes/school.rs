@@ -2,10 +2,12 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{
         CreateHostCompany, HostCompany, SchoolSettings, UpdateHostCompany, UpsertSchoolSettings,
@@ -100,6 +102,7 @@ async fn get_school_settings_by_id(
 
 async fn create_school_settings(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<UpsertSchoolSettings>,
 ) -> Result<(StatusCode, Json<SchoolSettings>), AppError> {
     let name = payload.name.trim();
@@ -107,6 +110,8 @@ async fn create_school_settings(
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
     let default_language = normalize_default_language(&payload.default_language)?;
+
+    let mut tx = state.pool.begin().await?;
 
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "INSERT INTO school_settings (
@@ -129,14 +134,30 @@ async fn create_school_settings(
     .bind(trim_opt(&payload.fax))
     .bind(trim_opt(&payload.email))
     .bind(default_language)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "school_settings",
+        Some(&settings.id.to_string()),
+        &format!("Created school settings '{}'", settings.name),
+        None,
+        serde_json::to_value(&settings).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(settings)))
 }
 
 async fn update_default_school_settings(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<UpsertSchoolSettings>,
 ) -> Result<Json<SchoolSettings>, AppError> {
     let name = payload.name.trim();
@@ -145,14 +166,23 @@ async fn update_default_school_settings(
     }
     let default_language = normalize_default_language(&payload.default_language)?;
 
-    let existing_id: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM school_settings ORDER BY id ASC LIMIT 1")
-            .fetch_optional(&state.pool)
-            .await?;
+    let mut tx = state.pool.begin().await?;
 
-    let settings = match existing_id {
-        Some(id) => {
-            sqlx::query_as::<_, SchoolSettings>(
+    let existing = sqlx::query_as::<_, SchoolSettings>(
+        "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
+                address, postal_code, city, province, phone, fax, email, default_language
+         FROM school_settings
+         ORDER BY id ASC
+         LIMIT 1
+         FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let (action, old_snapshot, settings) = match existing {
+        Some(old_s) => {
+            let id = old_s.id;
+            let updated = sqlx::query_as::<_, SchoolSettings>(
                 "UPDATE school_settings
                  SET name                  = $1,
                      legal_representative  = $2,
@@ -183,11 +213,12 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.email))
             .bind(payload.default_language.as_ref().map(|_| default_language))
             .bind(id)
-            .fetch_one(&state.pool)
-            .await?
+            .fetch_one(&mut *tx)
+            .await?;
+            ("UPDATE", serde_json::to_value(&old_s).ok(), updated)
         }
         None => {
-            sqlx::query_as::<_, SchoolSettings>(
+            let inserted = sqlx::query_as::<_, SchoolSettings>(
                 "INSERT INTO school_settings (
                      name, legal_representative, accreditation_code, accreditation_details,
                      address, postal_code, city, province, phone, fax, email, default_language
@@ -208,16 +239,33 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.fax))
             .bind(trim_opt(&payload.email))
             .bind(default_language)
-            .fetch_one(&state.pool)
-            .await?
+            .fetch_one(&mut *tx)
+            .await?;
+            ("CREATE", None, inserted)
         }
     };
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        action,
+        "school_settings",
+        Some(&settings.id.to_string()),
+        &format!("Updated school settings '{}'", settings.name),
+        old_snapshot,
+        serde_json::to_value(&settings).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(settings))
 }
 
 async fn update_school_settings_by_id(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
     Json(payload): Json<UpsertSchoolSettings>,
 ) -> Result<Json<SchoolSettings>, AppError> {
@@ -226,6 +274,19 @@ async fn update_school_settings_by_id(
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
     let default_language = normalize_default_language(&payload.default_language)?;
+
+    let mut tx = state.pool.begin().await?;
+
+    let old_s = sqlx::query_as::<_, SchoolSettings>(
+        "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
+                address, postal_code, city, province, phone, fax, email, default_language
+         FROM school_settings
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
 
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "UPDATE school_settings
@@ -258,24 +319,59 @@ async fn update_school_settings_by_id(
     .bind(trim_opt(&payload.email))
     .bind(payload.default_language.as_ref().map(|_| default_language))
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "school_settings",
+        Some(&settings.id.to_string()),
+        &format!("Updated school settings '{}'", settings.name),
+        serde_json::to_value(&old_s).ok(),
+        serde_json::to_value(&settings).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(settings))
 }
 
 async fn delete_school_settings(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM school_settings WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("School settings {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, SchoolSettings>(
+        "DELETE FROM school_settings
+         WHERE id = $1
+         RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
+                   address, postal_code, city, province, phone, fax, email, default_language",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("School settings {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "school_settings",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted school settings '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -314,6 +410,7 @@ async fn get_host_company(
 
 async fn create_host_company(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateHostCompany>,
 ) -> Result<(StatusCode, Json<HostCompany>), AppError> {
     let name = payload.name.trim();
@@ -323,6 +420,8 @@ async fn create_host_company(
         ));
     }
 
+    let mut tx = state.pool.begin().await?;
+
     let company = sqlx::query_as::<_, HostCompany>(
         "INSERT INTO host_companies (name, description)
          VALUES ($1, $2)
@@ -330,14 +429,30 @@ async fn create_host_company(
     )
     .bind(name)
     .bind(trim_opt(&payload.description))
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "host_company",
+        Some(&company.id.to_string()),
+        &format!("Created host company '{}'", company.name),
+        None,
+        serde_json::to_value(&company).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(company)))
 }
 
 async fn update_host_company(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateHostCompany>,
 ) -> Result<Json<HostCompany>, AppError> {
@@ -359,6 +474,18 @@ async fn update_host_company(
         None => (false, None),
     };
 
+    let mut tx = state.pool.begin().await?;
+
+    let old_company = sqlx::query_as::<_, HostCompany>(
+        "SELECT id, name, description
+         FROM host_companies
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let company = sqlx::query_as::<_, HostCompany>(
         "UPDATE host_companies
          SET name        = COALESCE($1, name),
@@ -370,24 +497,58 @@ async fn update_host_company(
     .bind(set_desc)
     .bind(&desc_val)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "host_company",
+        Some(&company.id.to_string()),
+        &format!("Updated host company '{}'", company.name),
+        serde_json::to_value(&old_company).ok(),
+        serde_json::to_value(&company).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(company))
 }
 
 async fn delete_host_company(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM host_companies WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Host company {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, HostCompany>(
+        "DELETE FROM host_companies
+         WHERE id = $1
+         RETURNING id, name, description",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Host company {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "host_company",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted host company '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

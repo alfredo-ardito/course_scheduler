@@ -2,10 +2,13 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::{delete, get},
-    Json, Router,
+    Extension, Json, Router,
 };
+use serde_json::json;
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{
         CreateEmployee, Employee, EmployeeSubject, LinkEmployeeSubjectRequest, Subject,
@@ -85,6 +88,7 @@ async fn get_employee(
 
 async fn create_employee(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateEmployee>,
 ) -> Result<(StatusCode, Json<Employee>), AppError> {
     let first_name = payload.first_name.trim();
@@ -116,6 +120,8 @@ async fn create_employee(
         .unwrap_or("Docente")
         .to_string();
 
+    let mut tx = state.pool.begin().await?;
+
     let employee = sqlx::query_as::<_, Employee>(
         "INSERT INTO employees (
              first_name, last_name, email, phone, color_code,
@@ -138,14 +144,30 @@ async fn create_employee(
     .bind(payload.holds_corporate_office)
     .bind(trim_opt(&payload.profile_description))
     .bind(trim_opt(&payload.assigned_units))
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "employee",
+        Some(&employee.id.to_string()),
+        &format!("Created employee '{} {}'", employee.first_name, employee.last_name),
+        None,
+        serde_json::to_value(&employee).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(employee)))
 }
 
 async fn update_employee(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateEmployee>,
 ) -> Result<Json<Employee>, AppError> {
@@ -201,6 +223,20 @@ async fn update_employee(
         None => (false, None),
     };
 
+    let mut tx = state.pool.begin().await?;
+
+    let old_employee = sqlx::query_as::<_, Employee>(
+        "SELECT id, first_name, last_name, email, phone, color_code,
+                employment_type, role_function, contract_role,
+                holds_corporate_office, profile_description, assigned_units
+         FROM employees
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let employee = sqlx::query_as::<_, Employee>(
         "UPDATE employees
          SET first_name             = COALESCE($1, first_name),
@@ -236,24 +272,60 @@ async fn update_employee(
     .bind(set_units)
     .bind(&units_val)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "employee",
+        Some(&employee.id.to_string()),
+        &format!("Updated employee '{} {}'", employee.first_name, employee.last_name),
+        serde_json::to_value(&old_employee).ok(),
+        serde_json::to_value(&employee).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(employee))
 }
 
 async fn delete_employee(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM employees WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Employee {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Employee>(
+        "DELETE FROM employees
+         WHERE id = $1
+         RETURNING id, first_name, last_name, email, phone, color_code,
+                   employment_type, role_function, contract_role,
+                   holds_corporate_office, profile_description, assigned_units",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Employee {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "employee",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted employee '{} {}'", deleted.first_name, deleted.last_name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -289,9 +361,12 @@ async fn list_employee_subjects(
 
 async fn link_employee_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(employee_id): Path<i32>,
     Json(payload): Json<LinkEmployeeSubjectRequest>,
 ) -> Result<(StatusCode, Json<EmployeeSubject>), AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let link = sqlx::query_as::<_, EmployeeSubject>(
         "INSERT INTO employee_subjects (employee_id, subject_id)
          VALUES ($1, $2)
@@ -299,22 +374,40 @@ async fn link_employee_subject(
     )
     .bind(i64::from(employee_id))
     .bind(payload.subject_id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "employee",
+        Some(&employee_id.to_string()),
+        &format!("Linked subject #{} to employee #{}", payload.subject_id, employee_id),
+        None,
+        Some(json!({ "employee_id": employee_id, "subject_id": payload.subject_id })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(link)))
 }
 
 async fn unlink_employee_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path((employee_id, subject_id)): Path<(i32, i64)>,
 ) -> Result<StatusCode, AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let result = sqlx::query(
         "DELETE FROM employee_subjects WHERE employee_id = $1 AND subject_id = $2",
     )
     .bind(i64::from(employee_id))
     .bind(subject_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
 
     if result.rows_affected() == 0 {
@@ -322,6 +415,21 @@ async fn unlink_employee_subject(
             "Subject {subject_id} is not linked to employee {employee_id}."
         )));
     }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "employee",
+        Some(&employee_id.to_string()),
+        &format!("Unlinked subject #{} from employee #{}", subject_id, employee_id),
+        Some(json!({ "employee_id": employee_id, "subject_id": subject_id })),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

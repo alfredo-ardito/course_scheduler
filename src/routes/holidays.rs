@@ -2,11 +2,13 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 use chrono::NaiveDate;
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{CreateHoliday, Holiday, UpdateHoliday},
     AppState,
@@ -180,6 +182,7 @@ async fn get_holiday(
 
 async fn create_holiday(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateHoliday>,
 ) -> Result<(StatusCode, Json<Holiday>), AppError> {
     let norm = validate_holiday_fields(
@@ -192,6 +195,8 @@ async fn create_holiday(
         payload.end_year,
         payload.is_recurring,
     )?;
+
+    let mut tx = state.pool.begin().await?;
 
     let holiday = sqlx::query_as::<_, Holiday>(
         "INSERT INTO holidays (name, day, month, year, end_day, end_month, end_year, is_recurring)
@@ -206,25 +211,46 @@ async fn create_holiday(
     .bind(norm.end_month)
     .bind(norm.end_year)
     .bind(norm.is_recurring)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "holiday",
+        Some(&holiday.id.to_string()),
+        &format!("Created holiday '{}'", holiday.name),
+        None,
+        serde_json::to_value(&holiday).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(holiday)))
 }
 
 async fn update_holiday(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateHoliday>,
 ) -> Result<Json<Holiday>, AppError> {
+    let mut tx = state.pool.begin().await?;
+
     let existing = sqlx::query_as::<_, Holiday>(
         "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
          FROM holidays
-         WHERE id = $1",
+         WHERE id = $1
+         FOR UPDATE",
     )
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    let old_snapshot = serde_json::to_value(&existing).ok();
 
     let merged_name = payload.name.unwrap_or(existing.name);
     let merged_day = payload.day.unwrap_or(existing.day);
@@ -280,24 +306,58 @@ async fn update_holiday(
     .bind(norm.end_year)
     .bind(norm.is_recurring)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "holiday",
+        Some(&holiday.id.to_string()),
+        &format!("Updated holiday '{}'", holiday.name),
+        old_snapshot,
+        serde_json::to_value(&holiday).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(holiday))
 }
 
 async fn delete_holiday(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM holidays WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Holiday {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Holiday>(
+        "DELETE FROM holidays
+         WHERE id = $1
+         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Holiday {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "holiday",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted holiday '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -2,11 +2,13 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     routing::get,
-    Json, Router,
+    Extension, Json, Router,
 };
 use rust_decimal::Decimal;
 
 use crate::{
+    audit,
+    auth::AuthUser,
     errors::AppError,
     models::{CreateSubject, Subject, UpdateSubject},
     AppState,
@@ -72,6 +74,7 @@ async fn get_subject(
 
 async fn create_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateSubject>,
 ) -> Result<(StatusCode, Json<Subject>), AppError> {
     let name = payload.name.trim();
@@ -84,6 +87,8 @@ async fn create_subject(
         None => "CLASSROOM".to_string(),
     };
 
+    let mut tx = state.pool.begin().await?;
+
     let subject = sqlx::query_as::<_, Subject>(
         "INSERT INTO subjects (name, description, default_hours, category)
          VALUES ($1, $2, $3, $4)
@@ -93,14 +98,30 @@ async fn create_subject(
     .bind(&payload.description)
     .bind(default_hours)
     .bind(&category)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "subject",
+        Some(&subject.id.to_string()),
+        &format!("Created subject '{}' ({})", subject.name, subject.category),
+        None,
+        serde_json::to_value(&subject).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(subject)))
 }
 
 async fn update_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
     Json(payload): Json<UpdateSubject>,
 ) -> Result<Json<Subject>, AppError> {
@@ -123,6 +144,18 @@ async fn update_subject(
         None => (false, None),
     };
 
+    let mut tx = state.pool.begin().await?;
+
+    let old_subject = sqlx::query_as::<_, Subject>(
+        "SELECT id, name, description, default_hours, category
+         FROM subjects
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
     let subject = sqlx::query_as::<_, Subject>(
         "UPDATE subjects
          SET name          = COALESCE($1, name),
@@ -138,24 +171,58 @@ async fn update_subject(
     .bind(payload.default_hours)
     .bind(&category)
     .bind(id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "subject",
+        Some(&subject.id.to_string()),
+        &format!("Updated subject '{}'", subject.name),
+        serde_json::to_value(&old_subject).ok(),
+        serde_json::to_value(&subject).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(subject))
 }
 
 async fn delete_subject(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query("DELETE FROM subjects WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
+    let mut tx = state.pool.begin().await?;
 
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("Subject {id} not found.")));
-    }
+    let deleted = sqlx::query_as::<_, Subject>(
+        "DELETE FROM subjects
+         WHERE id = $1
+         RETURNING id, name, description, default_hours, category",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Subject {id} not found.")))?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "DELETE",
+        "subject",
+        Some(&deleted.id.to_string()),
+        &format!("Deleted subject '{}'", deleted.name),
+        serde_json::to_value(&deleted).ok(),
+        None,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

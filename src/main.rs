@@ -1,3 +1,4 @@
+mod audit;
 mod auth;
 mod errors;
 mod i18n;
@@ -67,6 +68,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     auth::bootstrap_admin_if_empty(&pool).await?;
+    audit::ensure_schema(&pool).await?;
 
     let cookie_secure = parse_cookie_secure();
     tracing::info!("Session cookie Secure flag: {}", cookie_secure);
@@ -80,6 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::pages::router())
         .merge(routes::reports::router())
         .merge(routes::backup::router())
+        .merge(audit::router())
         .merge(routes::api_router())
         .merge(auth::protected_router())
         .layer(middleware::from_fn_with_state(
