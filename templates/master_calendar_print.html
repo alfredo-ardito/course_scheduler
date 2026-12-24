@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ cal.month_label }} — {{ scope_title }} ({{ paper }})</title>
+  <title>{{ month_label }} — {{ scope_title }} (A4)</title>
   <style id="page-size-style">
     @page {
-      size: {{ paper }} {{ orientation }};
+      size: A4 {{ orientation }};
       margin: 8mm;
     }
   </style>
@@ -24,18 +24,18 @@
       --holiday-text: #92400e;
       --weekend-bg: #f8fafc;
       --outside-bg: #f1f5f9;
-      /* Default A3 typography scale */
-      --month-size: 24px;
-      --org-size: 14px;
-      --meta-size: 10.5px;
-      --weekday-size: 10.5px;
-      --daynum-size: 11.5px;
-      --chip-size: 9.5px;
-      --chip-meta-size: 8.5px;
-      --chip-pad: 3px 5px;
-      --cell-pad: 4px 5px;
-      --cell-gap: 3px;
-      --footer-size: 10px;
+      /* Clean A4 typography scale */
+      --month-size: 17px;
+      --org-size: 11.5px;
+      --meta-size: 8.5px;
+      --weekday-size: 8.5px;
+      --daynum-size: 9.5px;
+      --chip-size: 7.5px;
+      --chip-meta-size: 7px;
+      --chip-pad: 2px 3.5px;
+      --cell-pad: 2.5px 3.5px;
+      --cell-gap: 2px;
+      --footer-size: 8px;
     }
 
     *, *::before, *::after {
@@ -58,41 +58,52 @@
       z-index: 30;
       background: #0f172a;
       color: #f8fafc;
-      padding: 0.7rem 1rem;
+      padding: 0.65rem 1rem;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
     }
 
-    .toolbar-row {
+    .toolbar-form {
       max-width: 1600px;
       margin: 0 auto;
       display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 0.65rem 0.9rem;
+      flex-direction: column;
+      gap: 0.55rem;
     }
 
-    .toolbar-form {
+    .toolbar-row {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-end;
-      gap: 0.5rem 0.65rem;
-      flex: 1 1 auto;
+      gap: 0.55rem 0.75rem;
+    }
+
+    .toolbar-row-secondary {
+      padding-top: 0.55rem;
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+      justify-content: space-between;
+    }
+
+    .toolbar-row-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.55rem 0.75rem;
     }
 
     .tb-field {
       display: flex;
       flex-direction: column;
-      gap: 0.2rem;
+      gap: 0.22rem;
       min-width: 0;
     }
 
     .tb-field label {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.045em;
       color: #94a3b8;
       font-weight: 600;
+      white-space: nowrap;
     }
 
     .tb-field select,
@@ -101,10 +112,36 @@
       color: #f8fafc;
       border: 1px solid #334155;
       border-radius: 5px;
-      padding: 0.36rem 0.5rem;
+      padding: 0.38rem 0.55rem;
       font: inherit;
       font-size: 0.82rem;
-      max-width: 210px;
+      line-height: 1.25;
+      max-width: 220px;
+    }
+
+    .tb-field-course {
+      flex: 1 1 260px;
+      min-width: 240px;
+      max-width: 420px;
+    }
+    .tb-field-course select {
+      width: 100%;
+      max-width: none;
+    }
+
+    .tb-field-order {
+      flex: 0 1 auto;
+      min-width: 280px;
+    }
+    .tb-field-order select {
+      width: 100%;
+      max-width: none;
+    }
+
+    .tb-field-room select,
+    .tb-field-staff select {
+      min-width: 155px;
+      max-width: 240px;
     }
 
     .tb-field select:focus-visible,
@@ -124,6 +161,37 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 0.45rem;
+      margin-left: auto;
+      align-self: flex-end;
+    }
+
+    .toolbar-checks {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem 0.85rem;
+      padding-bottom: 0.34rem;
+      margin-left: 0.2rem;
+    }
+
+    .tb-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .tb-check input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      accent-color: #3b82f6;
+      cursor: pointer;
+      margin: 0;
     }
 
     .btn {
@@ -267,6 +335,10 @@
       padding: 1.25rem;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
     }
 
     /* Full-Sheet Poster Container */
@@ -289,63 +361,6 @@
 
     .poster-sheet.orient-portrait {
       max-width: 1020px;
-    }
-
-    /* Paper-size typography scaling */
-    .poster-sheet.paper-a4 {
-      --month-size: 17px;
-      --org-size: 11.5px;
-      --meta-size: 8.5px;
-      --weekday-size: 8.5px;
-      --daynum-size: 9.5px;
-      --chip-size: 7.5px;
-      --chip-meta-size: 7px;
-      --chip-pad: 2px 3.5px;
-      --cell-pad: 2.5px 3.5px;
-      --cell-gap: 2px;
-      --footer-size: 8px;
-    }
-
-    .poster-sheet.paper-a3 {
-      --month-size: 24px;
-      --org-size: 14px;
-      --meta-size: 10.5px;
-      --weekday-size: 10.5px;
-      --daynum-size: 11.5px;
-      --chip-size: 9.5px;
-      --chip-meta-size: 8.5px;
-      --chip-pad: 3px 5px;
-      --cell-pad: 4px 5px;
-      --cell-gap: 3px;
-      --footer-size: 10px;
-    }
-
-    .poster-sheet.paper-a2 {
-      --month-size: 32px;
-      --org-size: 18px;
-      --meta-size: 13px;
-      --weekday-size: 13px;
-      --daynum-size: 15px;
-      --chip-size: 12.5px;
-      --chip-meta-size: 11px;
-      --chip-pad: 4px 7px;
-      --cell-pad: 6px 7px;
-      --cell-gap: 4px;
-      --footer-size: 12.5px;
-    }
-
-    .poster-sheet.paper-a1 {
-      --month-size: 42px;
-      --org-size: 23px;
-      --meta-size: 16.5px;
-      --weekday-size: 16.5px;
-      --daynum-size: 19px;
-      --chip-size: 16px;
-      --chip-meta-size: 14px;
-      --chip-pad: 6px 9px;
-      --cell-pad: 8px 9px;
-      --cell-gap: 5px;
-      --footer-size: 15.5px;
     }
 
     /* 1. Compact Header */
@@ -584,6 +599,191 @@
       font-variant-numeric: tabular-nums;
     }
 
+    /* Holland Calendar Poster Layout (Vertical 2-Column Wall Calendar) */
+    .poster-sheet.layout-holland .poster-header {
+      border-bottom: 2.5px solid #dc2626;
+    }
+    .poster-sheet.layout-holland .poster-month {
+      color: #b91c1c;
+      letter-spacing: 0.05em;
+    }
+    .poster-holland {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border: 1.5px solid var(--border);
+      border-top: 3px solid #dc2626;
+      background: #ffffff;
+    }
+    .poster-holland-col {
+      display: grid;
+      grid-template-rows: repeat(16, minmax(0, 1fr));
+      min-height: 0;
+      min-width: 0;
+    }
+    .poster-holland-col:first-child {
+      border-right: 1.5px solid var(--border);
+    }
+    .poster-holland-row {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      align-items: stretch;
+      border-bottom: 1px solid var(--border-soft);
+      min-height: 0;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .poster-holland-row:last-child {
+      border-bottom: 0;
+    }
+    .poster-holland-row.is-red-day {
+      background: #fef2f2;
+    }
+    .poster-holland-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1px 2px;
+      border-right: 1px solid var(--border-soft);
+      background: #f8fafc;
+      line-height: 1;
+    }
+    .poster-holland-row.is-red-day .poster-holland-day {
+      background: #fee2e2;
+    }
+    .poster-holland-num {
+      font-size: calc(var(--daynum-size) * 1.2);
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: #0f172a;
+    }
+    .poster-holland-wd {
+      font-size: calc(var(--chip-meta-size) * 0.85);
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #475569;
+      margin-top: 1px;
+    }
+    .poster-holland-row.is-red-day .poster-holland-num,
+    .poster-holland-row.is-red-day .poster-holland-wd {
+      color: #dc2626;
+    }
+    .poster-holland-body {
+      padding: 1.5px 4px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 1.5px;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .poster-holland-holiday {
+      font-size: calc(var(--chip-meta-size) * 0.9);
+      font-weight: 800;
+      color: #b91c1c;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .poster-holland-chip {
+      border-left: 3px solid var(--chip-color, #2563eb);
+      background: color-mix(in srgb, var(--chip-color, #2563eb) 9%, white);
+      border-radius: 2px;
+      padding: 1px 4px;
+      line-height: 1.12;
+      overflow: hidden;
+    }
+    .poster-holland-top {
+      font-size: var(--chip-size);
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .poster-holland-r1 {
+      font-size: var(--chip-size);
+      font-weight: 600;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .poster-holland-r2 {
+      font-size: var(--chip-meta-size);
+      color: #475569;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Single-course / 1-page-per-course boosted readability (only when not in Compact mode) */
+    .poster-sheet.single-course-boost {
+      --daynum-size: 10.5px;
+      --chip-size: 9px;
+      --chip-meta-size: 8.2px;
+      --chip-pad: 3px 4.5px;
+      --cell-pad: 3px 4px;
+      --cell-gap: 2.5px;
+    }
+    .poster-sheet.single-course-boost .poster-chip {
+      line-height: 1.22;
+    }
+    .poster-sheet.single-course-boost.layout-holland {
+      --daynum-size: 13px;
+      --chip-size: 10.8px;
+      --chip-meta-size: 9.8px;
+    }
+    .poster-sheet.single-course-boost.layout-holland .poster-holland-row {
+      grid-template-columns: 54px minmax(0, 1fr);
+    }
+    .poster-sheet.single-course-boost.layout-holland .poster-holland-body {
+      padding: 2px 6px;
+      gap: 2px;
+    }
+    .poster-sheet.single-course-boost.layout-holland .poster-holland-chip {
+      border-left-width: 3.5px;
+      padding: 2.5px 6px;
+      line-height: 1.22;
+    }
+
+    /* Compact Mode: tight 1-line color-coded chips for dense multi-course months */
+    .poster-sheet.is-compact {
+      --chip-size: 7px;
+      --chip-meta-size: 6.5px;
+      --chip-pad: 1px 3px;
+      --cell-pad: 1.5px 2.5px;
+      --cell-gap: 1.5px;
+    }
+    .poster-sheet.is-compact .poster-day-head {
+      margin-bottom: 1px;
+    }
+    .poster-sheet.is-compact .poster-chip {
+      border-left-width: 3px;
+      line-height: 1.14;
+    }
+    .poster-sheet.is-compact .poster-chip-compact {
+      font-size: var(--chip-size);
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .poster-sheet.is-compact .poster-chip-compact strong {
+      font-weight: 700;
+    }
+    .poster-sheet.is-compact .poster-holland-body {
+      padding: 1px 3px;
+      gap: 1px;
+    }
+    .poster-sheet.is-compact .poster-holland-chip {
+      padding: 0.5px 3px;
+      line-height: 1.12;
+    }
+
     @media (max-width: 768px) {
       .preview-stage {
         padding: 0.5rem;
@@ -600,7 +800,7 @@
     @media print {
       html, body {
         width: 100%;
-        height: 100%;
+        height: auto;
         margin: 0;
         padding: 0;
         background: #ffffff;
@@ -614,15 +814,16 @@
       }
 
       .preview-stage {
+        display: block;
         padding: 0;
         overflow: visible;
         width: 100%;
-        height: 100%;
+        height: auto;
       }
 
       .poster-sheet {
         width: 100%;
-        height: 100vh;
+        height: 99.6vh;
         min-width: 0;
         max-width: none;
         min-height: 0;
@@ -632,6 +833,16 @@
         border-radius: 0;
         box-shadow: none;
         overflow: hidden;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .poster-sheet:not(:last-child) {
+        page-break-after: always;
+        break-after: page;
+      }
+
+      .poster-sheet:last-child {
         page-break-after: avoid;
         break-after: avoid;
       }
@@ -639,51 +850,61 @@
   </style>
 </head>
 <body>
+  <script>
+    // Fallback: restore saved Master Calendar print preferences if omitted from URL
+    (function restorePosterMasterPrefs() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('layout') || params.has('entry_order') || params.has('compact') || params.has('page_per_course')) return;
+        const raw = localStorage.getItem('master_calendar_prefs');
+        if (!raw) return;
+        const prefs = JSON.parse(raw);
+        if (!prefs || typeof prefs !== 'object') return;
+        const savedLayout = prefs.layout === 'holland' ? 'holland' : 'grid';
+        const savedOrder = prefs.entry_order === 'staff_first' ? 'staff_first' : 'subject_first';
+        const savedCompact = prefs.compact === '1' ? '1' : '0';
+        const savedPpc = prefs.page_per_course === '1' && !params.get('course_id') ? '1' : '0';
+        if (savedLayout !== 'grid' || savedOrder !== 'subject_first' || savedCompact === '1' || savedPpc === '1') {
+          params.set('layout', savedLayout);
+          params.set('entry_order', savedOrder);
+          params.set('compact', savedCompact);
+          if (!params.get('course_id')) params.set('page_per_course', savedPpc);
+          if (savedLayout === 'holland') {
+            if (!params.has('orientation')) params.set('orientation', 'portrait');
+          }
+          window.location.replace(`/calendar/print?${params.toString()}`);
+        }
+      } catch (_) {}
+    })();
+  </script>
   <header class="poster-toolbar no-print">
-    <div class="toolbar-row">
-      <form id="poster-filter-form" class="toolbar-form" method="GET" action="/calendar/print">
+    <form id="poster-filter-form" class="toolbar-form" method="GET" action="/calendar/print">
+      <!-- Row 1: Period & Filters -->
+      <div class="toolbar-row toolbar-row-primary">
         <div class="tb-field">
           <label for="poster-month-picker-btn">{{ tr.t("poster.month") }}</label>
-          <input type="hidden" id="pt-month" name="month" value="{{ cal.month_ym }}">
+          <input type="hidden" id="pt-month" name="month" value="{{ month_ym }}">
           <div class="month-stepper">
-            <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ cal.prev_ym }}" aria-label="{{ tr.t("common.prev") }}">&larr;</button>
+            <button type="button" id="pt-prev-month" class="btn-step" data-ym="{{ prev_ym }}" aria-label="{{ tr.t("common.prev") }}">&larr;</button>
             <button type="button"
                     id="poster-month-picker-btn"
                     class="poster-month-trigger"
                     popovertarget="poster-month-year-popover"
                     aria-label="{{ tr.t("cal.select_month_year") }}">
-              <span>{{ cal.month_label }}</span>
+              <span>{{ month_label }}</span>
               <span class="poster-month-caret" aria-hidden="true">&#9662;</span>
             </button>
-            <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ cal.next_ym }}" aria-label="{{ tr.t("common.next") }}">&rarr;</button>
+            <button type="button" id="pt-next-month" class="btn-step" data-ym="{{ next_ym }}" aria-label="{{ tr.t("common.next") }}">&rarr;</button>
           </div>
         </div>
 
-        <div class="tb-field">
+        <div class="tb-field tb-field-course">
           <label for="pt-course">{{ tr.t("poster.scope") }}</label>
           <select id="pt-course" name="course_id">
             <option value="">{{ tr.t("master.all_courses") }}</option>
             {% for c in courses %}
             <option value="{{ c.id }}" {% if selected_course_id == c.id %}selected{% endif %}>{{ c.name }}</option>
             {% endfor %}
-          </select>
-        </div>
-
-        <div class="tb-field">
-          <label for="pt-paper">{{ tr.t("poster.paper") }}</label>
-          <select id="pt-paper" name="paper">
-            <option value="A4" {% if paper == "A4" %}selected{% endif %}>A4 (210×297 mm)</option>
-            <option value="A3" {% if paper == "A3" %}selected{% endif %}>A3 (297×420 mm)</option>
-            <option value="A2" {% if paper == "A2" %}selected{% endif %}>A2 (420×594 mm)</option>
-            <option value="A1" {% if paper == "A1" %}selected{% endif %}>A1 (594×841 mm)</option>
-          </select>
-        </div>
-
-        <div class="tb-field">
-          <label for="pt-orientation">{{ tr.t("poster.orientation") }}</label>
-          <select id="pt-orientation" name="orientation">
-            <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>{{ tr.t("poster.landscape") }}</option>
-            <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>{{ tr.t("poster.portrait") }}</option>
           </select>
         </div>
 
@@ -696,7 +917,7 @@
           </select>
         </div>
 
-        <div class="tb-field">
+        <div class="tb-field tb-field-room">
           <label for="pt-classroom">{{ tr.t("common.classroom") }}</label>
           <select id="pt-classroom" name="classroom_id">
             <option value="">{{ tr.t("poster.all_rooms") }}</option>
@@ -706,8 +927,8 @@
           </select>
         </div>
 
-        <div class="tb-field">
-          <label for="pt-employee">{{ tr.t("emp.col_person") }}</label>
+        <div class="tb-field tb-field-staff">
+          <label for="pt-employee">{{ tr.t("poster.staff") }}</label>
           <select id="pt-employee" name="employee_id">
             <option value="">{{ tr.t("poster.all_staff") }}</option>
             {% for emp in employees %}
@@ -715,13 +936,55 @@
             {% endfor %}
           </select>
         </div>
-      </form>
-
-      <div class="toolbar-actions">
-        <button type="button" id="poster-print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
-        <a href="{{ back_url }}" class="btn btn-outline">&larr; {{ tr.t("poster.back_master") }}</a>
       </div>
-    </div>
+
+      <!-- Row 2: Layout, Page Setup & Actions -->
+      <div class="toolbar-row toolbar-row-secondary">
+        <div class="toolbar-row-group">
+          <div class="tb-field">
+            <label for="pt-layout">{{ tr.t("master.layout_label") }}</label>
+            <select id="pt-layout" name="layout">
+              <option value="grid" {% if layout == "grid" %}selected{% endif %}>{{ tr.t("master.layout_grid") }}</option>
+              <option value="holland" {% if layout == "holland" %}selected{% endif %}>{{ tr.t("master.layout_holland") }}</option>
+            </select>
+          </div>
+
+          <div class="tb-field tb-field-order">
+            <label for="pt-entry-order">{{ tr.t("master.entry_order_label") }}</label>
+            <select id="pt-entry-order" name="entry_order">
+              <option value="subject_first" {% if entry_order == "subject_first" %}selected{% endif %}>{{ tr.t("master.order_subject_first") }}</option>
+              <option value="staff_first" {% if entry_order == "staff_first" %}selected{% endif %}>{{ tr.t("master.order_staff_first") }}</option>
+            </select>
+          </div>
+
+          <div class="tb-field">
+            <label for="pt-orientation">{{ tr.t("poster.orientation") }}</label>
+            <select id="pt-orientation" name="orientation">
+              <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>{{ tr.t("poster.landscape") }}</option>
+              <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>{{ tr.t("poster.portrait") }}</option>
+            </select>
+          </div>
+
+          <div class="toolbar-checks">
+            <label class="tb-check">
+              <input type="checkbox" id="pt-compact" {% if compact %}checked{% endif %}>
+              <span>{{ tr.t("poster.compact_mode") }}</span>
+            </label>
+            {% if is_all_courses %}
+            <label class="tb-check">
+              <input type="checkbox" id="pt-page-per-course" {% if page_per_course %}checked{% endif %}>
+              <span>{{ tr.t("poster.page_per_course") }}</span>
+            </label>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="toolbar-actions">
+          <button type="button" id="poster-print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
+          <a href="{{ back_url }}" class="btn btn-outline">&larr; {{ tr.t("poster.back_master") }}</a>
+        </div>
+      </div>
+    </form>
   </header>
 
   <div id="poster-month-year-popover" popover="auto" class="poster-month-popover no-print">
@@ -729,12 +992,12 @@
       <label class="sr-only" for="pt-jump-month">{{ tr.t("cal.month_label") }}</label>
       <select id="pt-jump-month" aria-label="{{ tr.t("cal.month_label") }}">
         {% for m in tr.month_options() %}
-        <option value="{{ m.num }}" {% if m.num == cal.month %}selected{% endif %}>{{ m.name }}</option>
+        <option value="{{ m.num }}" {% if m.num == month %}selected{% endif %}>{{ m.name }}</option>
         {% endfor %}
       </select>
       <label class="sr-only" for="pt-jump-year">{{ tr.t("cal.year_label") }}</label>
       <select id="pt-jump-year" aria-label="{{ tr.t("cal.year_label") }}">
-        {% for y in cal.year_options %}
+        {% for y in year_options %}
         <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
         {% endfor %}
       </select>
@@ -743,7 +1006,8 @@
   </div>
 
   <div class="preview-stage">
-    <main class="poster-sheet paper-{{ paper_lower }} orient-{{ orientation }}" aria-label="{{ cal.month_label }}">
+    {% for sheet in sheets %}
+    <main class="poster-sheet orient-{{ orientation }} layout-{{ sheet.cal.layout }}{% if compact %} is-compact{% else if sheet.cal.is_single_course %} single-course-boost{% endif %}" aria-label="{{ sheet.cal.month_label }} — {{ sheet.scope_title }}">
       <header class="poster-header">
         <div class="poster-org">
           <h1 class="poster-org-name">
@@ -767,17 +1031,88 @@
         </div>
 
         <div class="poster-title-block">
-          <h2 class="poster-month">{{ cal.month_label }}</h2>
+          <h2 class="poster-month">{{ sheet.cal.month_label }}</h2>
           <p class="poster-scope">
-            {{ scope_title }}{% if !filter_subtitle.is_empty() %} — {{ filter_subtitle }}{% endif %}
+            {{ sheet.scope_title }}{% if !filter_subtitle.is_empty() %} — {{ filter_subtitle }}{% endif %}
           </p>
           <p class="poster-stats">
-            {{ cal.total_lessons }} {{ tr.t("master.lessons_word") }} · {{ cal.total_hours }}h · {{ cal.active_days }} {{ tr.t("master.active_days") }}
+            {{ sheet.cal.total_lessons }} {{ tr.t("master.lessons_word") }} · {{ sheet.cal.total_hours }}h · {{ sheet.cal.active_days }} {{ tr.t("master.active_days") }}
           </p>
         </div>
       </header>
 
-      <section class="poster-cal" role="grid" aria-label="{{ cal.month_label }}">
+      {% if sheet.cal.layout == "holland" %}
+      <section class="poster-holland" aria-label="{{ sheet.cal.month_label }}">
+        <div class="poster-holland-col">
+          {% for day in sheet.cal.holland_left %}
+          <div class="poster-holland-row{% if day.is_sunday || !day.holiday_name.is_empty() %} is-red-day{% endif %}">
+            <div class="poster-holland-day">
+              <span class="poster-holland-num">{{ day.day_number }}</span>
+              <span class="poster-holland-wd">{{ day.weekday_short }}</span>
+            </div>
+            <div class="poster-holland-body">
+              {% if !day.holiday_name.is_empty() %}
+              <div class="poster-holland-holiday">{{ day.holiday_name }}</div>
+              {% endif %}
+              {% for entry in day.entries %}
+              <div class="poster-holland-chip" style="--chip-color:{{ entry.course_color }};" title="{{ entry.start_time }}–{{ entry.end_time }} · {{ entry.course_name }} · {{ entry.subject_name }} · {{ entry.classroom_name }} · {{ entry.employee_name }}">
+                {% if compact %}
+                  {% if !sheet.cal.is_single_course %}
+                  <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{{ entry.course_short }}</strong> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }} · {{ entry.classroom_name }}{% else %}{{ entry.classroom_name }} · {{ entry.subject_name }}{% endif %}</div>
+                  {% else %}
+                  <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</strong> · {{ entry.classroom_name }}</div>
+                  {% endif %}
+                {% else if !sheet.cal.is_single_course %}
+                <div class="poster-holland-top"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {{ entry.course_name }}</div>
+                <div class="poster-holland-r1">{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+                <div class="poster-holland-r2">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+                {% else %}
+                <div class="poster-holland-r1"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+                <div class="poster-holland-r2">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="poster-holland-col">
+          {% for day in sheet.cal.holland_right %}
+          <div class="poster-holland-row{% if day.is_sunday || !day.holiday_name.is_empty() %} is-red-day{% endif %}">
+            <div class="poster-holland-day">
+              <span class="poster-holland-num">{{ day.day_number }}</span>
+              <span class="poster-holland-wd">{{ day.weekday_short }}</span>
+            </div>
+            <div class="poster-holland-body">
+              {% if !day.holiday_name.is_empty() %}
+              <div class="poster-holland-holiday">{{ day.holiday_name }}</div>
+              {% endif %}
+              {% for entry in day.entries %}
+              <div class="poster-holland-chip" style="--chip-color:{{ entry.course_color }};" title="{{ entry.start_time }}–{{ entry.end_time }} · {{ entry.course_name }} · {{ entry.subject_name }} · {{ entry.classroom_name }} · {{ entry.employee_name }}">
+                {% if compact %}
+                  {% if !sheet.cal.is_single_course %}
+                  <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{{ entry.course_short }}</strong> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }} · {{ entry.classroom_name }}{% else %}{{ entry.classroom_name }} · {{ entry.subject_name }}{% endif %}</div>
+                  {% else %}
+                  <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</strong> · {{ entry.classroom_name }}</div>
+                  {% endif %}
+                {% else if !sheet.cal.is_single_course %}
+                <div class="poster-holland-top"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {{ entry.course_name }}</div>
+                <div class="poster-holland-r1">{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+                <div class="poster-holland-r2">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+                {% else %}
+                <div class="poster-holland-r1"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+                <div class="poster-holland-r2">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% else %}
+      <section class="poster-cal" role="grid" aria-label="{{ sheet.cal.month_label }}">
         <div class="poster-wd" role="columnheader">{{ tr.t("wd.mon") }}</div>
         <div class="poster-wd" role="columnheader">{{ tr.t("wd.tue") }}</div>
         <div class="poster-wd" role="columnheader">{{ tr.t("wd.wed") }}</div>
@@ -786,7 +1121,7 @@
         <div class="poster-wd" role="columnheader">{{ tr.t("wd.sat") }}</div>
         <div class="poster-wd" role="columnheader">{{ tr.t("wd.sun") }}</div>
 
-        {% for day in cal.days %}
+        {% for day in sheet.cal.days %}
         <div class="poster-day{% if !day.in_current_month %} outside{% endif %}{% if day.is_weekend %} weekend{% endif %}{% if !day.holiday_name.is_empty() %} holiday{% endif %}" role="gridcell">
           <div class="poster-day-head">
             <span class="poster-day-num">{{ day.day_number }}</span>
@@ -797,23 +1132,32 @@
 
           <div class="poster-entries">
             {% for entry in day.entries %}
-            <div class="poster-chip" style="--chip-color:{{ entry.course_color }};">
-              <div class="poster-chip-top">
-                <span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span>
-                {% if !is_single_course %} · {{ entry.course_short }}{% endif %}
-              </div>
-              <div class="poster-chip-subject">{{ entry.subject_name }}</div>
-              <div class="poster-chip-meta">{{ entry.classroom_name }} · {{ entry.employee_name }}</div>
+            <div class="poster-chip" style="--chip-color:{{ entry.course_color }};" title="{{ entry.start_time }}–{{ entry.end_time }} · {{ entry.course_name }} · {{ entry.subject_name }} · {{ entry.classroom_name }} · {{ entry.employee_name }}">
+              {% if compact %}
+                {% if !sheet.cal.is_single_course %}
+                <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{{ entry.course_short }}</strong> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }} · {{ entry.classroom_name }}{% else %}{{ entry.classroom_name }} · {{ entry.subject_name }}{% endif %}</div>
+                {% else %}
+                <div class="poster-chip-compact"><span class="poster-chip-time">{{ entry.start_time }}</span> · <strong>{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</strong> · {{ entry.classroom_name }}</div>
+                {% endif %}
+              {% else if !sheet.cal.is_single_course %}
+              <div class="poster-chip-top"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {{ entry.course_name }}</div>
+              <div class="poster-chip-subject">{% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+              <div class="poster-chip-meta">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+              {% else %}
+              <div class="poster-chip-subject"><span class="poster-chip-time">{{ entry.start_time }}–{{ entry.end_time }}</span> · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.employee_name }}{% else %}{{ entry.subject_name }}{% endif %}</div>
+              <div class="poster-chip-meta">{{ entry.classroom_name }} · {% if sheet.cal.entry_order == "staff_first" %}{{ entry.subject_name }}{% else %}{{ entry.employee_name }}{% endif %}</div>
+              {% endif %}
             </div>
             {% endfor %}
           </div>
         </div>
         {% endfor %}
       </section>
+      {% endif %}
 
       <footer class="poster-footer">
         <div class="legend-list" aria-label="Course color legend">
-          {% for item in legend_courses %}
+          {% for item in sheet.legend_courses %}
           <span class="legend-item">
             <span class="legend-swatch" style="background:{{ item.color_code }};" aria-hidden="true"></span>
             <span>{{ item.name }}</span>
@@ -825,17 +1169,53 @@
           </span>
         </div>
         <div class="footer-meta">
-          {{ tr.t("poster.generated") }} {{ generated_at }} · {{ paper }} {{ orientation }}
+          {{ tr.t("poster.generated") }} {{ generated_at }} · A4 {{ orientation }}
         </div>
       </footer>
     </main>
+    {% endfor %}
   </div>
 
   <script>
     const form = document.getElementById('poster-filter-form');
     const monthInput = document.getElementById('pt-month');
+    const courseSel = document.getElementById('pt-course');
+    const layoutSel = document.getElementById('pt-layout');
+    const orderSel = document.getElementById('pt-entry-order');
+    const orientSel = document.getElementById('pt-orientation');
+    const compactCb = document.getElementById('pt-compact');
+    const pagePerCourseCb = document.getElementById('pt-page-per-course');
+
+    function readExistingMasterPrefs() {
+      try {
+        const raw = localStorage.getItem('master_calendar_prefs');
+        const parsed = raw ? JSON.parse(raw) : null;
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveMasterPrefsFromPoster() {
+      try {
+        const existing = readExistingMasterPrefs();
+        const prefs = {
+          ...existing,
+          layout: layoutSel?.value === 'holland' ? 'holland' : 'grid',
+          entry_order: orderSel?.value === 'staff_first' ? 'staff_first' : 'subject_first',
+          compact: compactCb?.checked ? '1' : '0',
+        };
+        if (pagePerCourseCb) {
+          prefs.page_per_course = pagePerCourseCb.checked ? '1' : '0';
+        }
+        localStorage.setItem('master_calendar_prefs', JSON.stringify(prefs));
+      } catch (_) {}
+    }
+
+    saveMasterPrefsFromPoster();
 
     function submitCleanForm() {
+      saveMasterPrefsFromPoster();
       const params = new URLSearchParams();
       const fd = new FormData(form);
       for (const [k, v] of fd.entries()) {
@@ -843,6 +1223,14 @@
         if (val && !(k === 'session' && val === 'ALL')) {
           params.set(k, val);
         }
+      }
+      params.set('compact', compactCb?.checked ? '1' : '0');
+      const hasSingleCourse = !!(courseSel && String(courseSel.value || '').trim());
+      if (!hasSingleCourse) {
+        const ppcVal = pagePerCourseCb
+          ? (pagePerCourseCb.checked ? '1' : '0')
+          : (readExistingMasterPrefs().page_per_course === '1' ? '1' : '0');
+        params.set('page_per_course', ppcVal);
       }
       window.location.href = `/calendar/print?${params.toString()}`;
     }
@@ -852,14 +1240,27 @@
       submitCleanForm();
     });
 
+    layoutSel?.addEventListener('change', () => {
+      if (layoutSel.value === 'holland') {
+        if (orientSel) orientSel.value = 'portrait';
+      } else {
+        if (orientSel) orientSel.value = 'landscape';
+      }
+      submitCleanForm();
+    });
+
     for (const el of form.querySelectorAll('select')) {
+      if (el === layoutSel) continue;
       el.addEventListener('change', submitCleanForm);
     }
+
+    compactCb?.addEventListener('change', submitCleanForm);
+    pagePerCourseCb?.addEventListener('change', submitCleanForm);
 
     document.getElementById('poster-month-jump-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const m = String(document.getElementById('pt-jump-month').value || '1').padStart(2, '0');
-      const y = String(document.getElementById('pt-jump-year').value || '{{ cal.year }}');
+      const y = String(document.getElementById('pt-jump-year').value || '{{ year }}');
       monthInput.value = `${y}-${m}`;
       submitCleanForm();
     });

@@ -1,0 +1,1062 @@
+{% extends "base.html" %}
+
+{% block title %}{{ course_name }} — {{ tr.t("matrix.title") }}{% endblock %}
+
+{% block content %}
+<script>
+  // Fallback: if navigating directly to bare /courses/{{ course_id }}/matrix (no query string),
+  // restore saved per-course Matrix View preferences immediately before rendering.
+  (function restoreBareMatrixUrl() {
+    if (window.location.search && window.location.search !== '?') return;
+    try {
+      const raw = localStorage.getItem('matrix_prefs_{{ course_id }}');
+      if (!raw) return;
+      const prefs = JSON.parse(raw);
+      if (!prefs || typeof prefs !== 'object') return;
+      const params = new URLSearchParams();
+      if (prefs.year && /^\d{4}$/.test(String(prefs.year))) params.set('year', String(prefs.year));
+      if (prefs.month && /^(?:[1-9]|1[0-2])$/.test(String(prefs.month))) params.set('month', String(prefs.month));
+      if (prefs.group === 'teacher' || prefs.group === 'subject') params.set('group', prefs.group);
+      if (prefs.hide_empty === '1' || prefs.hide_empty === '0') params.set('hide_empty', prefs.hide_empty);
+      if (prefs.show_subject === '1' || prefs.show_subject === '0') params.set('show_subject', prefs.show_subject);
+      if (prefs.show_teacher === '1' || prefs.show_teacher === '0') params.set('show_teacher', prefs.show_teacher);
+      if (prefs.quick_fill === '1' || prefs.quick_fill === '0') params.set('quick_fill', prefs.quick_fill);
+      const qs = params.toString();
+      if (qs) {
+        window.location.replace('/courses/{{ course_id }}/matrix?' + qs);
+      }
+    } catch (_) {}
+  })();
+</script>
+<style>
+  .matrix-header-card {
+    margin-block-end: 1rem;
+  }
+  .matrix-header-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+  }
+  .matrix-header-meta {
+    margin: 0.3rem 0 0;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+  .matrix-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-block-start: 0.9rem;
+    padding-block-start: 0.85rem;
+    border-top: 1px solid var(--border);
+  }
+  .matrix-month-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .matrix-month-nav select {
+    font: inherit;
+    font-size: 0.88rem;
+    padding: 0.36rem 0.55rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.4rem;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .matrix-mode-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .matrix-segmented {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.45rem;
+    overflow: hidden;
+    background: var(--surface-muted);
+  }
+  .matrix-segmented a {
+    padding: 0.36rem 0.75rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .matrix-segmented a.active {
+    background: var(--primary);
+    color: #ffffff;
+  }
+  .matrix-quickfill-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    padding: 0.34rem 0.65rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.45rem;
+    background: var(--surface);
+    cursor: pointer;
+    user-select: none;
+  }
+  .matrix-quickfill-toggle.is-on {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, white);
+    color: var(--primary);
+  }
+  .matrix-add-row-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0.9rem;
+    border-top: 1px solid var(--border);
+    background: var(--surface-muted);
+    font-size: 0.85rem;
+  }
+  .matrix-add-row-bar select {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.32rem 0.55rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.4rem;
+    background: var(--surface);
+    color: var(--text);
+    min-inline-size: 200px;
+  }
+
+  /* Spreadsheet Grid */
+  .matrix-scroll-wrap {
+    overflow: auto;
+    max-inline-size: 100%;
+    max-block-size: min(72vh, 760px);
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+  .matrix-table {
+    width: max-content;
+    min-inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .matrix-table th,
+  .matrix-table td {
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 0;
+    text-align: center;
+    vertical-align: middle;
+  }
+  .matrix-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 3;
+    background: var(--surface-muted);
+    border-bottom: 2px solid var(--border-strong);
+    padding: 0.35rem 0.2rem;
+    font-weight: 700;
+  }
+  .matrix-table .col-sticky-left {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 4;
+    background: var(--surface);
+    text-align: start;
+    min-inline-size: 215px;
+    max-inline-size: 260px;
+    padding: 0.42rem 0.6rem;
+    border-right: 2px solid var(--border-strong);
+  }
+  .matrix-table thead th.col-sticky-left {
+    z-index: 6;
+    background: var(--surface-muted);
+  }
+  .matrix-table tfoot th.col-sticky-left {
+    z-index: 5;
+    background: var(--surface-muted);
+    font-weight: 800;
+  }
+  .matrix-table .col-sticky-right {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 4;
+    background: #f8fafc;
+    min-inline-size: 74px;
+    padding: 0.35rem 0.45rem;
+    font-weight: 800;
+    border-left: 2px solid var(--border-strong);
+    border-right: 0;
+  }
+  .matrix-table thead th.col-sticky-right {
+    z-index: 6;
+    background: #e2e8f0;
+    color: var(--text);
+  }
+  .matrix-table tfoot td.col-sticky-right {
+    z-index: 5;
+    background: #dbeafe;
+    color: #1e3a8a;
+    font-size: 0.92rem;
+  }
+
+  .matrix-day-col {
+    min-inline-size: 40px;
+    inline-size: 42px;
+  }
+  .matrix-day-num {
+    display: block;
+    font-size: 0.84rem;
+    line-height: 1.15;
+    color: var(--text);
+  }
+  .matrix-day-wd {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    line-height: 1.1;
+  }
+
+  /* Red Weekend / Holiday Highlight */
+  .matrix-table thead th.is-blocked {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .matrix-table thead th.is-blocked .matrix-day-num,
+  .matrix-table thead th.is-blocked .matrix-day-wd {
+    color: #991b1b;
+  }
+  .matrix-table td.is-blocked {
+    background: #fef2f2;
+  }
+  .matrix-table tfoot td.is-blocked {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+
+  .matrix-row-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+  }
+  .matrix-color-bar {
+    inline-size: 4px;
+    min-block-size: 1.55rem;
+    align-self: stretch;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .matrix-row-label {
+    font-weight: 700;
+    font-size: 0.83rem;
+    line-height: 1.25;
+    color: var(--text);
+    word-break: break-word;
+  }
+  .matrix-row-sub {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.25;
+    margin-block-start: 0.1rem;
+  }
+  .matrix-row-assigned {
+    font-size: 0.72rem;
+    color: #475569;
+    line-height: 1.28;
+    margin-block-start: 0.15rem;
+    word-break: break-word;
+  }
+  .matrix-row-hidden {
+    display: none;
+  }
+  .matrix-table.hide-subtitles .matrix-row-assigned {
+    display: none;
+  }
+  .matrix-secondary-select {
+    margin-block-start: 0.25rem;
+    width: 100%;
+    max-inline-size: 225px;
+    font: inherit;
+    font-size: 0.73rem;
+    padding: 0.16rem 0.3rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.3rem;
+    background: var(--surface-muted);
+    color: var(--text);
+  }
+
+  /* Editable Cell Input */
+  .matrix-cell-input {
+    display: block;
+    inline-size: 100%;
+    block-size: 2.35rem;
+    border: 0;
+    background: transparent;
+    text-align: center;
+    font: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text);
+    padding: 0 0.15rem;
+    outline: none;
+    transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  }
+  .matrix-cell-input:focus {
+    background: #eff6ff;
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+  .matrix-cell-td.has-value {
+    background: #eff6ff;
+  }
+  .matrix-cell-td.has-value .matrix-cell-input {
+    color: #1d4ed8;
+  }
+  .matrix-cell-td.is-saving {
+    background: #fef9c3 !important;
+  }
+  .matrix-cell-td.is-saved {
+    background: #dcfce7 !important;
+  }
+  .matrix-cell-td.is-error {
+    background: #fee2e2 !important;
+    box-shadow: inset 0 0 0 2px #dc2626;
+  }
+  .matrix-cell-input:disabled {
+    cursor: not-allowed;
+    color: #b91c1c;
+    opacity: 0.85;
+  }
+  .matrix-table.quickfill-mode .matrix-cell-input:not(:disabled) {
+    cursor: pointer;
+  }
+  .matrix-table.quickfill-mode .matrix-cell-td:not(.is-blocked):hover {
+    background: #e0e7ff;
+  }
+  .matrix-table tfoot td {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 3;
+    background: var(--surface-muted);
+    border-top: 2px solid var(--border-strong);
+    padding: 0.45rem 0.2rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .matrix-table tfoot th {
+    position: sticky;
+    inset-block-end: 0;
+    border-top: 2px solid var(--border-strong);
+  }
+  .matrix-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.15rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    padding: 0.6rem 0.9rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .matrix-legend-swatch {
+    display: inline-block;
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
+    border-radius: 0.2rem;
+    vertical-align: -2px;
+    margin-inline-end: 0.3rem;
+    border: 1px solid var(--border-strong);
+  }
+</style>
+
+<section class="card matrix-header-card">
+  <div class="matrix-header-top">
+    <div>
+      <div style="font-size:0.84rem;margin-block-end:0.3rem;">
+        <a href="{{ calendar_url }}">&larr; {{ tr.t("matrix.back_calendar") }}</a>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
+        <h1 id="matrix-month-heading" style="margin:0;font-size:1.45rem;">
+          {{ course_name }} &mdash; {{ grid.month_title }}
+        </h1>
+        <span class="badge badge-primary">{{ tr.t("matrix.badge") }}</span>
+      </div>
+      <p class="matrix-header-meta">
+        {{ tr.t("matrix.date_range") }}: <strong>{{ start_date_it }} &rarr; {{ projected_end_it }}</strong>
+        &middot; {{ tr.t("common.classroom") }}: <strong>{{ classroom_name }}</strong>
+        &middot; {{ tr.t("cal.default_slot") }}: <strong>{{ daily_start_time }} ({{ daily_hours_compact }}h/d)</strong>
+      </p>
+    </div>
+
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.5rem;">
+      <div class="btn-group">
+        <a href="{{ calendar_url }}" class="btn btn-secondary btn-sm">&#128197; {{ tr.t("matrix.calendar_view") }}</a>
+        <a id="matrix-print-link" href="{{ print_url }}" class="btn btn-primary btn-sm">&#128424; {{ tr.t("matrix.print_btn") }}</a>
+      </div>
+      <div class="stat-pill" style="font-size:0.84rem;">
+        <span>{{ tr.t("common.total") }}: <strong>{{ total_hours_display }}h</strong></span>
+        <span aria-hidden="true">|</span>
+        <span>{{ tr.t("common.scheduled") }}: <strong id="matrix-course-scheduled" style="color:var(--primary);">{{ scheduled_hours_display }}h</strong></span>
+        <span aria-hidden="true">|</span>
+        <span>{{ tr.t("common.remaining") }}: <strong id="matrix-course-remaining" style="color:{% if remaining_is_negative %}var(--danger){% else %}var(--success){% endif %};">{{ remaining_hours_display }}h</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="matrix-controls-bar">
+    <div class="matrix-month-nav">
+      <a id="matrix-prev-link"
+         href="/courses/{{ course_id }}/matrix?year={{ prev_year }}&month={{ prev_month }}&group={{ group }}&hide_empty={{ hide_empty_param }}&show_subject={{ show_subject_param }}&show_teacher={{ show_teacher_param }}"
+         class="btn btn-secondary btn-sm"
+         title="{{ tr.t("cal.prev") }}">&larr; {{ tr.t("cal.prev") }}</a>
+      <form id="matrix-month-form" method="GET" action="/courses/{{ course_id }}/matrix" style="display:inline-flex;gap:0.35rem;align-items:center;margin:0;">
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" id="matrix-form-hide-empty" name="hide_empty" value="{{ hide_empty_param }}">
+        <input type="hidden" id="matrix-form-show-subject" name="show_subject" value="{{ show_subject_param }}">
+        <input type="hidden" id="matrix-form-show-teacher" name="show_teacher" value="{{ show_teacher_param }}">
+        <select name="month" id="matrix-month-select" aria-label="{{ tr.t("cal.month") }}">
+          {% for mo in tr.month_options() %}
+          <option value="{{ mo.num }}" {% if mo.num == grid.month %}selected{% endif %}>{{ mo.name }}</option>
+          {% endfor %}
+        </select>
+        <select name="year" id="matrix-year-select" aria-label="{{ tr.t("cal.year") }}">
+          {% for y in year_options %}
+          <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      <a id="matrix-next-link"
+         href="/courses/{{ course_id }}/matrix?year={{ next_year }}&month={{ next_month }}&group={{ group }}&hide_empty={{ hide_empty_param }}&show_subject={{ show_subject_param }}&show_teacher={{ show_teacher_param }}"
+         class="btn btn-secondary btn-sm"
+         title="{{ tr.t("cal.next") }}">{{ tr.t("cal.next") }} &rarr;</a>
+    </div>
+
+    <div class="matrix-mode-controls">
+      <div style="display:inline-flex;align-items:center;gap:0.45rem;">
+        <span style="font-size:0.82rem;font-weight:600;color:var(--text-muted);">{{ tr.t("matrix.group_by") }}:</span>
+        <div class="matrix-segmented" role="group" aria-label="{{ tr.t("matrix.group_by") }}">
+          <a id="matrix-group-teacher-link"
+             href="/courses/{{ course_id }}/matrix?year={{ grid.year }}&month={{ grid.month }}&group=teacher&hide_empty={{ hide_empty_param }}&show_subject={{ show_subject_param }}&show_teacher={{ show_teacher_param }}"
+             class="{% if group == "teacher" %}active{% endif %}">{{ tr.t("matrix.group_teacher") }}</a>
+          <a id="matrix-group-subject-link"
+             href="/courses/{{ course_id }}/matrix?year={{ grid.year }}&month={{ grid.month }}&group=subject&hide_empty={{ hide_empty_param }}&show_subject={{ show_subject_param }}&show_teacher={{ show_teacher_param }}"
+             class="{% if group == "subject" %}active{% endif %}">{{ tr.t("matrix.group_subject") }}</a>
+        </div>
+      </div>
+
+      <label id="hide-empty-toggle-label" class="matrix-quickfill-toggle {% if hide_empty %}is-on{% endif %}">
+        <input type="checkbox" id="matrix-hide-empty-toggle" {% if hide_empty %}checked{% endif %}>
+        <span>{% if group == "subject" %}{{ tr.t("matrix.hide_empty_subjects") }}{% else %}{{ tr.t("matrix.hide_empty_teachers") }}{% endif %}</span>
+      </label>
+
+      <label id="show-sub-toggle-label" class="matrix-quickfill-toggle {% if active_show_sub %}is-on{% endif %}">
+        <input type="checkbox" id="matrix-show-sub-toggle" {% if active_show_sub %}checked{% endif %}>
+        <span>{% if group == "subject" %}{{ tr.t("matrix.show_sub_teacher") }}{% else %}{{ tr.t("matrix.show_sub_subject") }}{% endif %}</span>
+      </label>
+
+      <label id="quickfill-toggle-label" class="matrix-quickfill-toggle" title="{{ tr.t("matrix.quickfill_hint") }}">
+        <input type="checkbox" id="matrix-quickfill-toggle">
+        <span>{{ tr.t("matrix.quickfill_label") }} ({{ daily_hours_compact }}h)</span>
+      </label>
+    </div>
+  </div>
+</section>
+
+<div id="matrix-alert" class="alert" role="alert" aria-live="polite" style="margin-block-end:0.85rem;"></div>
+
+<section class="card" style="padding:0;overflow:hidden;">
+  <div class="matrix-legend">
+    <span><span class="matrix-legend-swatch" style="background:#eff6ff;border-color:#93c5fd;"></span>{{ tr.t("matrix.legend_filled") }}</span>
+    <span><span class="matrix-legend-swatch" style="background:#fee2e2;border-color:#fca5a5;"></span>{{ tr.t("matrix.legend_blocked") }}</span>
+    <span>{{ tr.t("matrix.legend_hint") }}</span>
+  </div>
+
+  <div tabindex="0" role="region" aria-labelledby="matrix-month-heading" class="matrix-scroll-wrap">
+    <table id="course-matrix-table"
+           class="matrix-table {% if !active_show_sub %}hide-subtitles{% endif %}"
+           data-course-id="{{ course_id }}"
+           data-year="{{ grid.year }}"
+           data-month="{{ grid.month }}"
+           data-group="{{ group }}"
+           data-show-subject="{{ show_subject_param }}"
+           data-show-teacher="{{ show_teacher_param }}"
+           data-daily-hours="{{ daily_hours_compact }}">
+      <thead>
+        <tr>
+          <th scope="col" class="col-sticky-left">
+            {% if group == "subject" %}
+              {{ tr.t("matrix.col_subject") }}
+            {% else %}
+              {{ tr.t("matrix.col_teacher") }}
+            {% endif %}
+          </th>
+          {% for col in grid.days %}
+          <th scope="col"
+              class="matrix-day-col {% if col.is_blocked %}is-blocked{% endif %}"
+              title="{% if col.is_holiday %}{{ col.date_it }} — {{ col.holiday_name }}{% else if col.is_blocked %}{{ col.date_it }} — {{ tr.t("matrix.inactive_day") }}{% else %}{{ col.date_it }} ({{ col.weekday_short }}){% endif %}">
+            <span class="matrix-day-num">{{ col.day }}</span>
+            <span class="matrix-day-wd">{{ col.weekday_short }}</span>
+          </th>
+          {% endfor %}
+          <th scope="col" class="col-sticky-right">{{ tr.t("matrix.tot_hours") }}</th>
+        </tr>
+      </thead>
+      <tbody id="matrix-tbody">
+        {% if grid.rows.is_empty() %}
+        <tr id="matrix-empty-row">
+          <td colspan="{{ grid.days.len() + 2 }}" style="padding:1.5rem;color:var(--text-muted);text-align:center;">
+            {{ tr.t("matrix.empty_rows") }}
+          </td>
+        </tr>
+        {% else %}
+        {% for row in grid.rows %}
+        <tr data-row-id="{{ row.row_id }}"
+            data-has-hours="{% if row.has_hours %}1{% else %}0{% endif %}"
+            class="{% if hide_empty && !row.has_hours %}matrix-row-hidden{% endif %}">
+          <th scope="row" class="col-sticky-left">
+            <div class="matrix-row-head">
+              <span class="matrix-color-bar" style="background:{{ row.color_code }};"></span>
+              <div style="min-width:0;flex:1;">
+                <div class="matrix-row-label">{{ row.label }}</div>
+                {% if !row.subtitle.is_empty() %}
+                <div class="matrix-row-sub" data-row-subtitle="{{ row.row_id }}">{{ row.subtitle }}</div>
+                {% endif %}
+                {% if !row.secondary_summary.is_empty() && (group == "subject" || row.secondary_options.len() <= 1) %}
+                <div class="matrix-row-assigned">{{ row.secondary_summary }}</div>
+                {% endif %}
+                {% if row.secondary_options.len() > 1 %}
+                <select class="matrix-secondary-select"
+                        data-secondary-for="{{ row.row_id }}"
+                        aria-label="{% if group == "subject" %}{{ tr.t("matrix.col_teacher") }}{% else %}{{ tr.t("matrix.col_subject") }}{% endif %}">
+                  {% for opt in row.secondary_options %}
+                  <option value="{{ opt.id }}" {% if opt.id == row.default_secondary_id %}selected{% endif %}>{{ opt.label }}</option>
+                  {% endfor %}
+                </select>
+                {% else if row.secondary_options.len() == 1 %}
+                <input type="hidden" data-secondary-for="{{ row.row_id }}" value="{{ row.default_secondary_id }}">
+                {% endif %}
+              </div>
+            </div>
+          </th>
+          {% for cell in row.cells %}
+          <td class="matrix-cell-td {% if cell.is_blocked %}is-blocked{% endif %} {% if cell.has_value %}has-value{% endif %}"
+              data-date="{{ cell.date_iso }}"
+              title="{{ cell.tooltip }}">
+            <input type="text"
+                   class="matrix-cell-input"
+                   inputmode="decimal"
+                   autocomplete="off"
+                   value="{{ cell.hours_value }}"
+                   data-prev="{{ cell.hours_value }}"
+                   data-row-id="{{ row.row_id }}"
+                   data-date="{{ cell.date_iso }}"
+                   data-day="{{ cell.day }}"
+                   aria-label="{{ row.label }} — {{ cell.date_iso }}"
+                   {% if cell.is_blocked %}disabled{% endif %}>
+          </td>
+          {% endfor %}
+          <td class="col-sticky-right" data-row-total="{{ row.row_id }}">{{ row.row_total_display }}</td>
+        </tr>
+        {% endfor %}
+        <tr id="matrix-filter-empty-row" class="matrix-row-hidden">
+          <td colspan="{{ grid.days.len() + 2 }}" style="padding:1.25rem;color:var(--text-muted);text-align:center;">
+            {{ tr.t("matrix.empty_filtered") }}
+          </td>
+        </tr>
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" class="col-sticky-left">{{ tr.t("matrix.tot_hours") }}</th>
+          {% for col in grid.days %}
+          <td class="{% if col.is_blocked %}is-blocked{% endif %}" data-day-total="{{ col.date_iso }}">{{ grid.day_totals[loop.index0] }}</td>
+          {% endfor %}
+          <td class="col-sticky-right" id="matrix-grand-total">{{ grid.grand_total_display }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {% if group == "teacher" && !extra_employees.is_empty() %}
+  <div class="matrix-add-row-bar">
+    <label for="matrix-add-employee-select" style="font-weight:600;">{{ tr.t("matrix.add_row_label") }}:</label>
+    <select id="matrix-add-employee-select">
+      <option value="">{{ tr.t("matrix.add_row_placeholder") }}</option>
+      {% for emp in extra_employees %}
+      <option value="{{ emp.id }}">{{ emp.label }}</option>
+      {% endfor %}
+    </select>
+    <button type="button" id="matrix-add-row-btn" class="btn btn-secondary btn-sm">+ {{ tr.t("matrix.add_row_btn") }}</button>
+  </div>
+  {% endif %}
+</section>
+
+<template id="matrix-day-meta-json">[{% for col in grid.days %}{"day":{{ col.day }},"date_iso":"{{ col.date_iso }}","date_it":"{{ col.date_it }}","is_blocked":{{ col.is_blocked }},"holiday_name":"{{ col.holiday_name|e }}"}{% if !loop.last %},{% endif %}{% endfor %}]</template>
+<template id="matrix-subjects-meta-json">[{% for s in course_subject_options %}{"id":{{ s.id }},"label":"{{ s.label|e }}"}{% if !loop.last %},{% endif %}{% endfor %}]</template>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function initCourseMatrix() {
+    const table = document.getElementById('course-matrix-table');
+    if (!table) return;
+
+    const courseId = Number(table.dataset.courseId);
+    const prefsKey = `matrix_prefs_${courseId}`;
+    const currentYear = String(table.dataset.year || '');
+    const currentMonth = String(table.dataset.month || '');
+    const group = table.dataset.group;
+    const dailyHours = table.dataset.dailyHours || '5';
+    const tbody = document.getElementById('matrix-tbody');
+    const quickFillCb = document.getElementById('matrix-quickfill-toggle');
+    const quickFillLbl = document.getElementById('quickfill-toggle-label');
+    const hideEmptyCb = document.getElementById('matrix-hide-empty-toggle');
+    const hideEmptyLbl = document.getElementById('hide-empty-toggle-label');
+    const showSubCb = document.getElementById('matrix-show-sub-toggle');
+    const showSubLbl = document.getElementById('show-sub-toggle-label');
+    const alertEl = document.getElementById('matrix-alert');
+
+    function readSavedPrefs() {
+      try {
+        const raw = localStorage.getItem(prefsKey);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function saveMatrixPrefs(overrides = {}) {
+      try {
+        const showSubjectEl = document.getElementById('matrix-form-show-subject');
+        const showTeacherEl = document.getElementById('matrix-form-show-teacher');
+        const prefs = {
+          year: overrides.year || currentYear,
+          month: overrides.month || currentMonth,
+          group: overrides.group || group,
+          hide_empty: overrides.hide_empty ?? (hideEmptyCb?.checked ? '1' : '0'),
+          show_subject: overrides.show_subject ?? (showSubjectEl?.value || table.dataset.showSubject || '1'),
+          show_teacher: overrides.show_teacher ?? (showTeacherEl?.value || table.dataset.showTeacher || '1'),
+          quick_fill: overrides.quick_fill ?? (quickFillCb?.checked ? '1' : '0'),
+        };
+        localStorage.setItem(prefsKey, JSON.stringify(prefs));
+      } catch (_) {}
+    }
+
+    // Restore client-side quick_fill from explicit URL param or saved localStorage
+    (function restoreQuickFill() {
+      if (!quickFillCb) return;
+      const urlParams = new URLSearchParams(window.location.search);
+      let qf = urlParams.get('quick_fill');
+      if (qf !== '1' && qf !== '0') {
+        const saved = readSavedPrefs();
+        if (saved && (saved.quick_fill === '1' || saved.quick_fill === '0')) {
+          qf = saved.quick_fill;
+        }
+      }
+      const on = qf === '1';
+      quickFillCb.checked = on;
+      table.classList.toggle('quickfill-mode', on);
+      quickFillLbl?.classList.toggle('is-on', on);
+    })();
+
+    const printPrefsKey = `matrix_print_prefs_${courseId}`;
+
+    function buildSavedPrintUrl() {
+      try {
+        const raw = localStorage.getItem(printPrefsKey);
+        if (!raw) return null;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return null;
+        const params = new URLSearchParams();
+        if (p.from_year && /^\d{4}$/.test(String(p.from_year)) && p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
+          params.set('from', `${p.from_year}-${String(p.from_month).padStart(2, '0')}`);
+        }
+        if (p.to_month === 'last_course_month') {
+          params.set('to', 'last_course_month');
+        } else if (p.to_year && /^\d{4}$/.test(String(p.to_year)) && p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
+          params.set('to', `${p.to_year}-${String(p.to_month).padStart(2, '0')}`);
+        }
+        if (p.group === 'teacher' || p.group === 'subject') params.set('group', p.group);
+        if (p.page_break === 'true' || p.page_break === 'false') params.set('page_break', p.page_break);
+        if (p.hide_empty === '1' || p.hide_empty === '0') params.set('hide_empty', p.hide_empty);
+        if (p.show_subject === '1' || p.show_subject === '0') params.set('show_subject', p.show_subject);
+        if (p.show_teacher === '1' || p.show_teacher === '0') params.set('show_teacher', p.show_teacher);
+        if (p.orientation === 'landscape' || p.orientation === 'portrait') params.set('orientation', p.orientation);
+        const qs = params.toString();
+        return qs ? `/courses/${courseId}/matrix/print?${qs}` : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function hydratePrintMatrixLink() {
+      const printLink = document.getElementById('matrix-print-link');
+      if (!printLink) return;
+      const savedUrl = buildSavedPrintUrl();
+      if (savedUrl) {
+        printLink.setAttribute('href', savedUrl);
+      }
+    }
+
+    function setQueryParamOnLink(el, key, val) {
+      if (!el || !el.getAttribute('href')) return;
+      const url = new URL(el.getAttribute('href'), window.location.origin);
+      url.searchParams.set(key, val);
+      el.setAttribute('href', url.pathname + url.search);
+    }
+
+    function applyShowSubToggle(syncUrl) {
+      const show = !!showSubCb?.checked;
+      const flag = show ? '1' : '0';
+      const paramKey = group === 'subject' ? 'show_teacher' : 'show_subject';
+      const formHiddenId = group === 'subject' ? 'matrix-form-show-teacher' : 'matrix-form-show-subject';
+      showSubLbl?.classList.toggle('is-on', show);
+      table.classList.toggle('hide-subtitles', !show);
+
+      const formHidden = document.getElementById(formHiddenId);
+      if (formHidden) formHidden.value = flag;
+      setQueryParamOnLink(document.getElementById('matrix-prev-link'), paramKey, flag);
+      setQueryParamOnLink(document.getElementById('matrix-next-link'), paramKey, flag);
+      setQueryParamOnLink(document.getElementById('matrix-group-teacher-link'), paramKey, flag);
+      setQueryParamOnLink(document.getElementById('matrix-group-subject-link'), paramKey, flag);
+      if (!buildSavedPrintUrl()) {
+        setQueryParamOnLink(document.getElementById('matrix-print-link'), paramKey, flag);
+      }
+
+      if (syncUrl && window.history?.replaceState) {
+        const cur = new URL(window.location.href);
+        cur.searchParams.set(paramKey, flag);
+        window.history.replaceState(null, '', cur.pathname + cur.search);
+      }
+      saveMatrixPrefs();
+    }
+
+    showSubCb?.addEventListener('change', () => applyShowSubToggle(true));
+    applyShowSubToggle(false);
+
+    function applyHideEmptyFilter(syncUrl) {
+      const hide = !!hideEmptyCb?.checked;
+      const flag = hide ? '1' : '0';
+      hideEmptyLbl?.classList.toggle('is-on', hide);
+
+      let visibleCount = 0;
+      const dataRows = tbody.querySelectorAll('tr[data-row-id]');
+      for (const tr of dataRows) {
+        const hasHours = tr.dataset.hasHours === '1';
+        const manuallyAdded = tr.dataset.manualAdd === '1';
+        const shouldHide = hide && !hasHours && !manuallyAdded;
+        tr.classList.toggle('matrix-row-hidden', shouldHide);
+        if (!shouldHide) visibleCount++;
+      }
+
+      const emptyFilterRow = document.getElementById('matrix-filter-empty-row');
+      if (emptyFilterRow) {
+        emptyFilterRow.classList.toggle('matrix-row-hidden', !(dataRows.length > 0 && visibleCount === 0));
+      }
+
+      const formHidden = document.getElementById('matrix-form-hide-empty');
+      if (formHidden) formHidden.value = flag;
+      setQueryParamOnLink(document.getElementById('matrix-prev-link'), 'hide_empty', flag);
+      setQueryParamOnLink(document.getElementById('matrix-next-link'), 'hide_empty', flag);
+      setQueryParamOnLink(document.getElementById('matrix-group-teacher-link'), 'hide_empty', flag);
+      setQueryParamOnLink(document.getElementById('matrix-group-subject-link'), 'hide_empty', flag);
+      if (!buildSavedPrintUrl()) {
+        setQueryParamOnLink(document.getElementById('matrix-print-link'), 'hide_empty', flag);
+      }
+
+      if (syncUrl && window.history?.replaceState) {
+        const cur = new URL(window.location.href);
+        cur.searchParams.set('hide_empty', flag);
+        window.history.replaceState(null, '', cur.pathname + cur.search);
+      }
+      saveMatrixPrefs();
+    }
+
+    hideEmptyCb?.addEventListener('change', () => applyHideEmptyFilter(true));
+    applyHideEmptyFilter(false);
+
+    const printLinkEl = document.getElementById('matrix-print-link');
+    hydratePrintMatrixLink();
+    printLinkEl?.addEventListener('pointerdown', hydratePrintMatrixLink);
+    printLinkEl?.addEventListener('click', hydratePrintMatrixLink);
+    window.addEventListener('focus', hydratePrintMatrixLink);
+
+    // Auto-submit month/year dropdowns (saving chosen month/year right away)
+    document.getElementById('matrix-month-select')?.addEventListener('change', (e) => {
+      saveMatrixPrefs({ month: String(e.target.value) });
+      document.getElementById('matrix-month-form')?.submit();
+    });
+    document.getElementById('matrix-year-select')?.addEventListener('change', (e) => {
+      saveMatrixPrefs({ year: String(e.target.value) });
+      document.getElementById('matrix-month-form')?.submit();
+    });
+
+    // Quick-fill checkbox mode
+    quickFillCb?.addEventListener('change', () => {
+      const on = quickFillCb.checked;
+      table.classList.toggle('quickfill-mode', on);
+      quickFillLbl?.classList.toggle('is-on', on);
+      saveMatrixPrefs({ quick_fill: on ? '1' : '0' });
+    });
+
+    // Save current resolved settings on load (explicit query params always win)
+    saveMatrixPrefs();
+
+    function clearMatrixAlert() {
+      if (!alertEl) return;
+      alertEl.className = 'alert';
+      alertEl.textContent = '';
+    }
+
+    function showMatrixError(msg) {
+      showAlert('matrix-alert', msg, 'error');
+    }
+
+    function parseHoursInput(raw) {
+      const s = String(raw || '').trim().replace(',', '.');
+      if (s === '') return 0;
+      if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+      const num = Number(s);
+      if (!Number.isFinite(num) || num < 0 || num > 24) return null;
+      return num;
+    }
+
+    function getSecondaryId(rowId) {
+      const el = table.querySelector(`[data-secondary-for="${rowId}"]`);
+      if (!el || !el.value) return null;
+      const n = Number(el.value);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+
+    async function saveCell(input, explicitHours) {
+      if (input.disabled) return;
+      const td = input.closest('td');
+      const rowId = Number(input.dataset.rowId);
+      const lessonDate = input.dataset.date;
+      const prevVal = input.dataset.prev ?? '';
+
+      let parsed;
+      if (explicitHours !== undefined) {
+        parsed = explicitHours;
+      } else {
+        parsed = parseHoursInput(input.value);
+      }
+
+      if (parsed === null) {
+        td?.classList.add('is-error');
+        const errMsg = '{{ tr.t("matrix.err_invalid_hours") }}';
+        if (td) td.title = errMsg;
+        showMatrixError(errMsg);
+        input.value = prevVal;
+        return;
+      }
+
+      const normalizedNext = parsed === 0 ? '' : String(parsed);
+      if (normalizedNext === prevVal && explicitHours === undefined) {
+        td?.classList.remove('is-error');
+        return;
+      }
+
+      clearMatrixAlert();
+      td?.classList.remove('is-error', 'is-saved');
+      td?.classList.add('is-saving');
+
+      const payload = {
+        group,
+        row_id: rowId,
+        lesson_date: lessonDate,
+        hours: parsed,
+      };
+      const secId = getSecondaryId(rowId);
+      if (secId) {
+        if (group === 'teacher') payload.subject_id = secId;
+        else payload.employee_id = secId;
+      }
+
+      try {
+        const res = await apiRequest(`/api/courses/${courseId}/matrix/cell`, 'POST', payload);
+        input.value = res.cell_hours;
+        input.dataset.prev = res.cell_hours;
+        if (td) {
+          td.classList.remove('is-saving', 'is-error');
+          td.classList.toggle('has-value', !!res.has_value);
+          td.classList.add('is-saved');
+          td.title = res.tooltip || '';
+          setTimeout(() => td.classList.remove('is-saved'), 650);
+        }
+
+        // Update live row total, column total, grand total, and header stats
+        const rowTotEl = table.querySelector(`[data-row-total="${rowId}"]`);
+        if (rowTotEl) rowTotEl.textContent = res.row_total;
+        const rowTr = table.querySelector(`tr[data-row-id="${rowId}"]`);
+        if (rowTr) {
+          rowTr.dataset.hasHours = res.row_total !== '0' ? '1' : '0';
+          applyHideEmptyFilter(false);
+        }
+
+        const dayTotEl = table.querySelector(`[data-day-total="${lessonDate}"]`);
+        if (dayTotEl) dayTotEl.textContent = res.day_total;
+
+        const grandEl = document.getElementById('matrix-grand-total');
+        if (grandEl) grandEl.textContent = res.grand_total;
+
+        const schedEl = document.getElementById('matrix-course-scheduled');
+        if (schedEl) schedEl.textContent = `${res.course_scheduled_hours}h`;
+
+        const remEl = document.getElementById('matrix-course-remaining');
+        if (remEl) {
+          remEl.textContent = `${res.course_remaining_hours}h`;
+          remEl.style.color = res.remaining_is_negative ? 'var(--danger)' : 'var(--success)';
+        }
+
+        if (res.row_subtitle) {
+          const subEl = table.querySelector(`[data-row-subtitle="${rowId}"]`);
+          if (subEl) subEl.textContent = res.row_subtitle;
+        }
+      } catch (err) {
+        input.value = prevVal;
+        if (td) {
+          td.classList.remove('is-saving', 'is-saved');
+          td.classList.add('is-error');
+          td.title = err.message;
+        }
+        showMatrixError(err.message);
+      }
+    }
+
+    // Event delegation for keyboard, blur, and Quick-Fill click
+    tbody.addEventListener('click', (e) => {
+      const input = e.target.closest('.matrix-cell-input');
+      if (!input || input.disabled) return;
+      if (!quickFillCb?.checked) return;
+      e.preventDefault();
+      const hasVal = (input.dataset.prev || '') !== '';
+      const targetHours = hasVal ? 0 : Number(dailyHours);
+      saveCell(input, targetHours);
+    });
+
+    tbody.addEventListener('keydown', (e) => {
+      const input = e.target.closest('.matrix-cell-input');
+      if (!input || input.disabled) return;
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveCell(input);
+        // Move focus down to same day in next row if available
+        const tr = input.closest('tr');
+        const nextTr = tr?.nextElementSibling;
+        const day = input.dataset.day;
+        const nextInput = nextTr?.querySelector(`.matrix-cell-input[data-day="${day}"]:not(:disabled)`);
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.select();
+        } else {
+          input.blur();
+        }
+      } else if (e.key === 'Escape') {
+        input.value = input.dataset.prev ?? '';
+        input.closest('td')?.classList.remove('is-error');
+        input.blur();
+      }
+    });
+
+    tbody.addEventListener('focusout', (e) => {
+      const input = e.target.closest('.matrix-cell-input');
+      if (!input || input.disabled) return;
+      if (quickFillCb?.checked) return;
+      saveCell(input);
+    });
+
+    // "+ Add Row" for extra active employees in Teacher mode
+    const addSelect = document.getElementById('matrix-add-employee-select');
+    const addBtn = document.getElementById('matrix-add-row-btn');
+    addBtn?.addEventListener('click', () => {
+      if (!addSelect || !addSelect.value) return;
+      const empId = Number(addSelect.value);
+      const empLabel = addSelect.options[addSelect.selectedIndex]?.textContent || '';
+      if (!empId || table.querySelector(`tr[data-row-id="${empId}"]`)) return;
+
+      const daysMeta = JSON.parse(document.getElementById('matrix-day-meta-json')?.innerHTML || '[]');
+      const subjectsMeta = JSON.parse(document.getElementById('matrix-subjects-meta-json')?.innerHTML || '[]');
+
+      document.getElementById('matrix-empty-row')?.remove();
+
+      const tr = document.createElement('tr');
+      tr.dataset.rowId = String(empId);
+      tr.dataset.hasHours = '0';
+      tr.dataset.manualAdd = '1';
+
+      const th = document.createElement('th');
+      th.scope = 'row';
+      th.className = 'col-sticky-left';
+
+      let secHtml = '';
+      if (subjectsMeta.length > 1) {
+        const opts = subjectsMeta.map(s => `<option value="${s.id}">${s.label}</option>`).join('');
+        secHtml = `<select class="matrix-secondary-select" data-secondary-for="${empId}">${opts}</select>`;
+      } else if (subjectsMeta.length === 1) {
+        secHtml = `<input type="hidden" data-secondary-for="${empId}" value="${subjectsMeta[0].id}">`;
+      }
+
+      th.innerHTML = `
+        <div class="matrix-row-head">
+          <span class="matrix-color-bar" style="background:#4F46E5;"></span>
+          <div style="min-width:0;flex:1;">
+            <div class="matrix-row-label"></div>
+            ${secHtml}
+          </div>
+        </div>
+      `;
+      th.querySelector('.matrix-row-label').textContent = empLabel;
+      tr.appendChild(th);
+
+      for (const col of daysMeta) {
+        const td = document.createElement('td');
+        td.className = 'matrix-cell-td' + (col.is_blocked ? ' is-blocked' : '');
+        td.dataset.date = col.date_iso;
+        td.title = col.holiday_name ? `${col.date_it} — ${col.holiday_name}` : col.date_it;
+
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'matrix-cell-input';
+        inp.inputMode = 'decimal';
+        inp.autocomplete = 'off';
+        inp.value = '';
+        inp.dataset.prev = '';
+        inp.dataset.rowId = String(empId);
+        inp.dataset.date = col.date_iso;
+        inp.dataset.day = String(col.day);
+        inp.setAttribute('aria-label', `${empLabel} — ${col.date_iso}`);
+        if (col.is_blocked) inp.disabled = true;
+
+        td.appendChild(inp);
+        tr.appendChild(td);
+      }
+
+      const totTd = document.createElement('td');
+      totTd.className = 'col-sticky-right';
+      totTd.dataset.rowTotal = String(empId);
+      totTd.textContent = '0';
+      tr.appendChild(totTd);
+
+      tbody.appendChild(tr);
+
+      // Remove chosen employee from add-row dropdown
+      addSelect.options[addSelect.selectedIndex]?.remove();
+      addSelect.value = '';
+      tr.querySelector('.matrix-cell-input:not(:disabled)')?.focus();
+    });
+  })();
+</script>
+{% endblock %}

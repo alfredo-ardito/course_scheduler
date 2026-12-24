@@ -3,6 +3,198 @@
 {% block title %}{{ tr.t("nav.calendar") }}{% endblock %}
 
 {% block content %}
+<script>
+  // Restore saved Master Calendar display preferences (layout & entry_order) when not explicitly set in URL
+  (function restoreMasterCalendarPrefs() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('layout') || params.has('entry_order')) return;
+      const raw = localStorage.getItem('master_calendar_prefs');
+      if (!raw) return;
+      const prefs = JSON.parse(raw);
+      if (!prefs || typeof prefs !== 'object') return;
+      const savedLayout = prefs.layout === 'holland' ? 'holland' : 'grid';
+      const savedOrder = prefs.entry_order === 'staff_first' ? 'staff_first' : 'subject_first';
+      if (savedLayout !== 'grid' || savedOrder !== 'subject_first') {
+        params.set('layout', savedLayout);
+        params.set('entry_order', savedOrder);
+        window.location.replace(`${window.location.pathname}?${params.toString()}`);
+      }
+    } catch (_) {}
+  })();
+</script>
+<style>
+  .holland-calendar {
+    border: 1px solid var(--border-strong);
+    border-top: 5px solid #dc2626;
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .holland-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.9rem 1.2rem;
+    border-bottom: 2px solid #dc2626;
+    background: linear-gradient(180deg, #fff5f5 0%, #ffffff 100%);
+  }
+  .holland-banner-title {
+    margin: 0;
+    font-size: 1.65rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #b91c1c;
+  }
+  .holland-banner-meta {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .holland-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .holland-col {
+    min-width: 0;
+  }
+  .holland-col:first-child {
+    border-right: 2px solid var(--border-strong);
+  }
+  .holland-day-row {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    align-items: stretch;
+    border-bottom: 1px solid var(--border);
+    min-block-size: 3.1rem;
+    background: var(--surface);
+  }
+  .holland-day-row:last-child {
+    border-bottom: 0;
+  }
+  .holland-day-row.is-red-day {
+    background: #fef2f2;
+  }
+  .holland-day-row.is-today {
+    box-shadow: inset 3px 0 0 var(--primary);
+  }
+  .holland-day-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0.35rem 0.45rem;
+    border-right: 1px solid var(--border);
+    background: var(--surface-muted);
+    line-height: 1.05;
+  }
+  .holland-day-row.is-red-day .holland-day-badge {
+    background: #fee2e2;
+  }
+  .holland-day-num {
+    font-size: 1.3rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #0f172a;
+  }
+  .holland-day-wd {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-block-start: 0.1rem;
+  }
+  .holland-day-row.is-red-day .holland-day-num,
+  .holland-day-row.is-red-day .holland-day-wd {
+    color: #dc2626;
+  }
+  .holland-day-content {
+    padding: 0.32rem 0.55rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .holland-holiday-pill {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+  .holland-lesson {
+    display: block;
+    text-decoration: none;
+    color: var(--text);
+    background: color-mix(in srgb, var(--chip-color, #2563eb) 8%, white);
+    border: 1px solid color-mix(in srgb, var(--chip-color, #2563eb) 28%, white);
+    border-inline-start: 3.5px solid var(--chip-color, #2563eb);
+    border-radius: 0.38rem;
+    padding: 0.24rem 0.45rem;
+    transition: transform 0.1s ease, filter 0.1s ease;
+  }
+  .holland-lesson:hover {
+    filter: brightness(0.97);
+    text-decoration: none;
+  }
+  .holland-lesson-course {
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .holland-lesson-row1 {
+    font-size: 0.81rem;
+    font-weight: 600;
+    line-height: 1.22;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .holland-lesson-time {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: color-mix(in srgb, var(--chip-color, var(--primary)) 82%, black);
+  }
+  .holland-lesson-row2 {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calendar-grid .lesson-chip-time {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  @media (max-width: 820px) {
+    .holland-columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .holland-col:first-child {
+      border-right: 0;
+      border-bottom: 2px solid var(--border-strong);
+    }
+    .holland-banner-title {
+      font-size: 1.3rem;
+    }
+  }
+</style>
 <div class="page-header">
   <div>
     <h1>{{ tr.t("master.title") }}</h1>
@@ -10,8 +202,6 @@
   </div>
   <a id="mc-print-poster-btn"
      href="/calendar/print?month={{ cal.month_ym }}"
-     target="_blank"
-     rel="noopener"
      class="btn btn-primary">
     {{ tr.t("master.print_poster") }}
   </a>
@@ -66,6 +256,22 @@
         </select>
       </div>
 
+      <div class="field">
+        <label for="mc-layout">{{ tr.t("master.layout_label") }}</label>
+        <select id="mc-layout" name="layout" class="mc-filter">
+          <option value="grid" {% if selected_layout == "grid" %}selected{% endif %}>{{ tr.t("master.layout_grid") }}</option>
+          <option value="holland" {% if selected_layout == "holland" %}selected{% endif %}>{{ tr.t("master.layout_holland") }}</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="mc-entry-order">{{ tr.t("master.entry_order_label") }}</label>
+        <select id="mc-entry-order" name="entry_order" class="mc-filter">
+          <option value="subject_first" {% if selected_entry_order == "subject_first" %}selected{% endif %}>{{ tr.t("master.order_subject_first") }}</option>
+          <option value="staff_first" {% if selected_entry_order == "staff_first" %}selected{% endif %}>{{ tr.t("master.order_staff_first") }}</option>
+        </select>
+      </div>
+
       <div style="display:flex;gap:0.5rem;align-items:center;">
         <button type="button" id="mc-clear-filters" class="btn btn-secondary" style="inline-size:100%;">{{ tr.t("master.clear_filters") }}</button>
       </div>
@@ -84,35 +290,77 @@
 <script>
   const filterForm = document.getElementById('master-filter-form');
   const monthInput = document.getElementById('mc-month-input');
+  const layoutSel = document.getElementById('mc-layout');
+  const orderSel = document.getElementById('mc-entry-order');
   const printPosterBtn = document.getElementById('mc-print-poster-btn');
 
-  function syncPrintPosterHref() {
-    if (!printPosterBtn) return;
+  function readMasterPrefs() {
+    try {
+      const raw = localStorage.getItem('master_calendar_prefs');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveMasterPrefs() {
+    try {
+      const existing = readMasterPrefs();
+      const prefs = {
+        ...existing,
+        layout: layoutSel?.value === 'holland' ? 'holland' : 'grid',
+        entry_order: orderSel?.value === 'staff_first' ? 'staff_first' : 'subject_first',
+      };
+      localStorage.setItem('master_calendar_prefs', JSON.stringify(prefs));
+    } catch (_) {}
+  }
+
+  function syncUrlAndPrintHref(updateBrowserUrl) {
     const params = new URLSearchParams();
     const m = (monthInput.value || '').trim();
     const courseId = (document.getElementById('mc-course').value || '').trim();
     const roomId = (document.getElementById('mc-classroom').value || '').trim();
     const empId = (document.getElementById('mc-employee').value || '').trim();
     const sess = (document.getElementById('mc-session').value || '').trim();
+    const layout = layoutSel?.value === 'holland' ? 'holland' : 'grid';
+    const entryOrder = orderSel?.value === 'staff_first' ? 'staff_first' : 'subject_first';
+
     if (m) params.set('month', m);
     if (courseId) params.set('course_id', courseId);
     if (roomId) params.set('classroom_id', roomId);
     if (empId) params.set('employee_id', empId);
     if (sess && sess !== 'ALL') params.set('session', sess);
-    params.set('paper', 'A3');
-    params.set('orientation', 'landscape');
-    printPosterBtn.href = `/calendar/print?${params.toString()}`;
+    params.set('layout', layout);
+    params.set('entry_order', entryOrder);
+
+    if (updateBrowserUrl && window.history?.replaceState) {
+      window.history.replaceState(null, '', `/calendar?${params.toString()}`);
+    }
+
+    if (printPosterBtn) {
+      const saved = readMasterPrefs();
+      const pParams = new URLSearchParams(params.toString());
+      pParams.set('orientation', layout === 'holland' ? 'portrait' : 'landscape');
+      if (saved.compact === '1') pParams.set('compact', '1');
+      if (!courseId && saved.page_per_course === '1') pParams.set('page_per_course', '1');
+      printPosterBtn.href = `/calendar/print?${pParams.toString()}`;
+    }
   }
 
-  syncPrintPosterHref();
-  filterForm.addEventListener('change', syncPrintPosterHref);
+  saveMasterPrefs();
+  syncUrlAndPrintHref(false);
+  filterForm.addEventListener('change', () => {
+    saveMasterPrefs();
+    syncUrlAndPrintHref(true);
+  });
 
   document.getElementById('mc-clear-filters').addEventListener('click', () => {
     document.getElementById('mc-course').value = '';
     document.getElementById('mc-classroom').value = '';
     document.getElementById('mc-employee').value = '';
     document.getElementById('mc-session').value = 'ALL';
-    syncPrintPosterHref();
+    syncUrlAndPrintHref(true);
     if (window.htmx) {
       htmx.trigger(filterForm, 'submit');
     } else {
@@ -126,7 +374,7 @@
       const inner = document.getElementById('master-calendar-inner');
       if (inner && inner.dataset.currentMonth) {
         monthInput.value = inner.dataset.currentMonth;
-        syncPrintPosterHref();
+        syncUrlAndPrintHref(true);
       }
     }
   });

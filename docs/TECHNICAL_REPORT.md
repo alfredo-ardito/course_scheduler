@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-**Course & Timetable Scheduler** is a self-hosted, single-binary web application built in Rust for vocational training centers (aligned with *Regione Puglia — Allegato 4* reporting requirements). It manages multi-course training programs, instructors, classrooms, students, holidays, stage host companies, and live conflict-free scheduling with database-level overlap guarantees, bilingual (`IT` / `EN`) UI and documentation, executive reporting, wall-poster printing (`A4`–`A1`), and built-in compressed PostgreSQL backup and restore.
+**Course & Timetable Scheduler** is a self-hosted, single-binary web application built in Rust for vocational training centers (aligned with *Regione Puglia — Allegato 4* reporting requirements). It manages multi-course training programs, instructors, classrooms, students, holidays, stage host companies, and live conflict-free scheduling with database-level overlap guarantees, bilingual (`IT` / `EN`) UI and documentation, spreadsheet-style Matrix scheduling, executive reporting, clean A4 print & wall-poster layouts (Standard Grid, Holland Calendar, and Matrix Print — scalable cleanly to A3/A2/A1 via printer Fit-to-Page), application-level audit logging, and built-in compressed PostgreSQL backup and restore.
 
 Key architectural goals achieved:
 - **Zero-Node Frontend:** All HTML templates are compiled directly into the Rust binary via Askama; interactivity uses HTMX 2 and lightweight vanilla HTML/CSS/JS (native `<dialog>`, Popover API, CSS Anchor Positioning with fallbacks).
@@ -62,12 +62,14 @@ course-scheduler/
 ├── src/
 │   ├── main.rs                    # AppState, PgPool setup, middleware stack, graceful shutdown
 │   ├── auth.rs                    # Login/logout, Argon2 hashing, sessions, RBAC, /account/password, /users
+│   ├── audit.rs                   # Application-level audit_logs helper, /admin/audit-log UI & CSV export
 │   ├── i18n.rs                    # IT/EN dictionary, dd-mm-yyyy date helpers, /lang/{code} middleware/route
 │   ├── errors.rs                  # AppError -> HTTP status & JSON mapping (incl. PG 23P01, 23505, 23503)
 │   ├── models.rs                  # Domain structs, FromRow models, API request/response DTOs
 │   └── routes/
 │       ├── mod.rs                 # Router aggregation
 │       ├── pages.rs               # SSR pages, HTMX partials, calendars, staffing, employee hours, print views, /help
+│       ├── matrix.rs              # Spreadsheet-style /courses/{id}/matrix, /matrix/print, and /api/.../matrix/cell
 │       ├── reports.rs             # /reports executive dashboard + courses/teachers CSV exports
 │       ├── backup.rs              # Admin-only /admin/backup-restore, /admin/backup (.sql.gz), /admin/restore
 │       ├── courses.rs             # Course CRUD, projections, auto-distribute, bulk/shift/delete/time/replace ops, CSV
@@ -82,14 +84,16 @@ course-scheduler/
     ├── base.html                  # Shared layout, single-row desktop navbar, mobile drawer, global CSS & JS helpers
     ├── index.html                 # Project-grouped, color-coded Courses dashboard
     ├── course_calendar.html       # Interactive course calendar, context menu, and all scheduling modals
-    ├── master_calendar.html       # School-wide calendar with HTMX filters & month/year jump
-    ├── master_calendar_print.html # Full-sheet A4/A3/A2/A1 wall-poster print view
-    ├── course_print.html          # Official course schedule print sheet with organization header & signatures
+    ├── course_matrix.html         # Interactive monthly spreadsheet editor (Staff/Subject rows, Quick-Fill)
+    ├── course_matrix_print.html   # Clean A4 auto-apply two-row toolbar Matrix Print view
+    ├── master_calendar.html       # School-wide calendar (Standard Grid / Holland Calendar, Entry Order, HTMX filters)
+    ├── master_calendar_print.html # Clean A4 Master Calendar print/poster view (Grid/Holland, Compact Mode, 1 page/course)
+    ├── course_print.html          # Clean A4 Course Print Preview (2-row auto-apply filters, All/Group by month, filtered CSV)
     ├── reports.html               # Executive Reports & Overview dashboard
     ├── staffing.html              # Course Staffing & missing-teacher overview
     ├── employee_hours.html        # Employee Assigned / Used / Remaining hours summary
     ├── employees.html / subjects.html / classrooms.html / students.html / holidays.html / school.html
-    ├── users.html / change_password.html / admin_backup.html / login.html / help.html
+    ├── users.html / change_password.html / admin_backup.html / admin_audit_log.html / login.html / help.html
     └── partials/                  # HTMX-swappable header, calendar grids, subjects, enrollments, host companies, edit modal
 ```
 
@@ -120,6 +124,7 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
   - `no_classroom_overlap`: `EXCLUDE USING gist (classroom_id WITH =, lesson_range WITH &&)`
 - **`course_progress` (View)**: Dynamically aggregates `scheduled_hours` and `remaining_hours` (`total_hours - scheduled_hours`) per course.
 - **`users`** & **`sessions`**: Authentication accounts (`role IN ('ADMIN', 'STAFF')`, `is_active`, Argon2 `password_hash`) and expiring session tokens (`ON DELETE CASCADE`).
+- **`audit_logs`**: Application-level activity log (`created_at`, `user_id`, `username`, `action`, `entity_type`, `entity_id`, `summary`, `old_data` / `new_data` JSONB snapshots) indexed by timestamp, user, entity, and action.
 
 ---
 
@@ -157,9 +162,19 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 - **Reports & Analytics**:
   - **Reports & Overview (`/reports`)**: Live KPI cards, clickable Warnings & Health Checks panel, client-side filterable Course Progress table, tabbed **By Teacher** (expandable per-course breakdown) & **By Subject** views, UTF-8 BOM CSV exports (`/reports/export/courses.csv`, `/reports/export/teachers.csv`), and print styles.
   - **Staffing (`/staffing`) & Employee Hours (`/employees/hours`)**: Subject coverage alerts, deduplicated shared-subject KPIs, utilization bars, and CSV/print exports.
-- **Official Print & Wall Posters**:
-  - Course official timetable (`/courses/{id}/print`) with organization header and signature lines.
-  - Master School Calendar Wall Poster (`/calendar/print`) with dynamic `@page` sizing for **A4, A3, A2, A1** (`Landscape` / `Portrait`), live filters, and Month/Year jump.
+- **Spreadsheet Matrix View & Print (`/courses/{id}/matrix`, `/courses/{id}/matrix/print`)**:
+  - Horizontal monthly scheduling grid (`1–31`, sticky `TOT HRS` column and totals footer) built directly on `schedule_entries`, switchable between **Staff** (`Personale`) and **Subject** (`Materia`) rows with independent `show_subject` / `show_teacher` subtitle toggles, `hide_empty` filtering, Quick-Fill mode, and per-course `localStorage` persistence (`matrix_prefs_{id}`, `matrix_print_prefs_{id}`).
+  - **Matrix Print** opens in the **same browser tab** (returning via **← Back to Matrix**), features a standardized **two-row print toolbar** with **auto-apply on change** (no Apply button), a `Last Course Month` shortcut, optional per-month page breaks, and clean fixed **A4** scaling (`Landscape` default / `Portrait` selector).
+- **Master Calendar & Wall Print Poster (`/calendar`, `/calendar/print`)**:
+  - **Two Layouts (`layout=grid|holland`)**: classic 7-column **Standard Grid** (`Griglia Standard`, default `A4 landscape`) and vertical two-column **Holland Calendar** (`Calendario Olandese`, days `1–16` left, `17–31` right, red Sundays/holidays, default `A4 portrait`).
+  - **Entry Display Order (`entry_order=subject_first|staff_first`)**: swaps `Time & Subject / Classroom & Staff` (`Ora e Materia / Aula e Personale`) with `Time & Staff / Classroom & Subject` (`Ora e Personale / Aula e Materia`) consistently across both layouts.
+  - **Adaptive Course Name Cards**: renders 3-row cards (with Course Name on Row 1) under **All Courses**, and compact 2-row cards when filtered to a single course.
+  - **Dense Multi-Course & Single-Course Print Controls**: **Compact Mode** (`compact=1`, tight 1-line color-coded chips), **1 page per course** (`page_per_course=1`, rendering one self-contained A4 sheet per active course with `break-after: page` for classroom-door posting), and **Single-Course Boosted Typography** (`.single-course-boost`, automatically enlarging lesson text and day badges when `page_per_course=1` or single-course scope is active and `compact=0`, fitting cleanly on 1 A4 page in both Holland Portrait and Grid Landscape).
+  - **Unified Print Workflow & Clean A4 Scaling**: **Print Poster** opens in the **same browser tab** (returning via **← Master Calendar**) with a standardized **two-row auto-apply dark toolbar**, unified **Staff** / **Personale** terminology, `localStorage` preference persistence (`master_calendar_prefs`), and clean fixed **A4** `@page` rules (`margin: 8mm`). Because ISO A4/A3/A2/A1 share the identical $1:\sqrt{2}$ aspect ratio, large wall posters print crisply by choosing **A3 / A2 / A1** and **Fit to page** in the browser/OS print dialog.
+- **Course Print Preview & Filtered CSV (`/courses/{id}/print`, `/api/courses/{id}/export/csv`)**:
+  - Opens in the **same browser tab** from the Course Calendar toolbar (returning via **← Back to Calendar**) with clean fixed **A4** `@page` sizing (`margin: 10mm`), organization header, and signature lines.
+  - **Two-Row Auto-Apply Toolbar & Persistence**: Row 1 provides **View Mode** (`All` continuous table with full `dd-mm-yyyy` dates vs. `Group by month` with monthly headings, lesson/hour subtotals, and larger bold day numbers in the `DATE` column), **From / To** Month & Year range (including `Last Course Month`), **Subject**, and **Staff** filters; Row 2 shows the document title and **Print / Save as PDF**, **Download CSV**, and **← Back to Calendar** actions. Every control auto-applies on `change` (no Apply button), persists per course in `localStorage` (`course_print_prefs_{id}`), and keeps URL query params authoritative.
+  - **Terminology & CSV Alignment**: Uses unified **`STAFF`** (`PERSONALE` in `IT`) column headers and passes active `from_month`, `from_year`, `to_month`, `to_year`, `subject_id`, and `staff_id` filters to both displayed lesson counts/totals and the UTF-8 BOM CSV download.
 - **Built-in Bilingual Manual (`/help`)**: Complete `IT` and `EN` operational manual with 12-section TOC, modal deep-link anchors, 6-step Recommended Setup Order, and print-to-PDF layout.
 
 ---
@@ -183,9 +198,9 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 | **Health & Static** | `GET /health`, `GET /static/{*path}`, `GET/POST /lang/{code}` |
 | **Auth & Account** | `GET/POST /login`, `POST /logout`, `GET/POST /account/password` |
 | **Admin Users, Backup & Audit** | `GET /users`, `GET/POST /api/users`, `DELETE /api/users/{id}`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv` |
-| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
+| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
 | **HTMX Partials** | `GET /courses/{id}/partials/{header,calendar,subjects,enrollments,host-companies}`, `GET /calendar/partials/grid` |
-| **Course & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
+| **Course & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
 | **Directory & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
 
 ---

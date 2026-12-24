@@ -36,18 +36,101 @@
       z-index: 20;
       background: #0f172a;
       color: #ffffff;
-      padding: 0.7rem 1.25rem;
+      padding: 0.65rem 1.25rem;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.22);
+    }
+
+    .toolbar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .toolbar-row {
       display: flex;
       flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.55rem 0.75rem;
+    }
+
+    .toolbar-row-secondary {
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+      padding-top: 0.55rem;
+      border-top: 1px solid rgba(148, 163, 184, 0.22);
+    }
+
+    .tb-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.22rem;
+      min-width: 0;
+    }
+
+    .tb-field label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.045em;
+      color: #94a3b8;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .tb-field select {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 0.36rem 0.55rem;
+      font: inherit;
+      font-size: 0.82rem;
+      line-height: 1.25;
+      max-width: 240px;
+    }
+
+    .tb-field select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .tb-field select:focus-visible {
+      outline: 2px solid #60a5fa;
+      outline-offset: 1px;
+    }
+
+    .tb-field-subject {
+      flex: 1 1 165px;
+      min-width: 155px;
+      max-width: 280px;
+    }
+
+    .tb-field-subject select {
+      width: 100%;
+      max-width: none;
+    }
+
+    .tb-field-staff {
+      flex: 0 1 185px;
+      min-width: 150px;
+    }
+
+    .tb-field-staff select {
+      width: 100%;
+      max-width: none;
+    }
+
+    .tb-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
     }
 
     .toolbar-title {
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
+      color: #f8fafc;
       display: flex;
       align-items: center;
       gap: 0.5rem;
@@ -57,8 +140,9 @@
     .toolbar-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
+      gap: 0.45rem;
       align-items: center;
+      margin-left: auto;
     }
 
     .btn {
@@ -245,6 +329,51 @@
       padding-bottom: 0.3rem;
     }
 
+    .month-group-block {
+      margin-bottom: 1.25rem;
+    }
+
+    .month-group-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      margin: 0.95rem 0 0.4rem;
+      padding: 0.38rem 0.65rem;
+      background: #eff6ff;
+      border-left: 4px solid var(--primary);
+      border-radius: 4px;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .month-group-title {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: #1e3a8a;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .month-group-meta {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #334155;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .day-num-cell {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: #0f172a;
+      width: 3.1rem;
+    }
+
     .table-wrap {
       width: 100%;
       overflow-x: auto;
@@ -391,8 +520,8 @@
 
     @media print {
       @page {
-        size: A4 portrait;
-        margin: 12mm;
+        size: A4;
+        margin: 10mm;
       }
 
       body {
@@ -402,6 +531,17 @@
         line-height: 1.35;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+      }
+
+      .month-group-block + .month-group-block {
+        margin-top: 8mm;
+        break-before: auto;
+      }
+
+      .day-num-cell {
+        font-size: 13px;
+        font-weight: 700;
+        width: 12mm;
       }
 
       .no-print {
@@ -468,15 +608,122 @@
   </style>
 </head>
 <body>
+  <script>
+    // Fallback: restore saved per-course Course Print preferences if navigated to bare URL
+    (function restoreCoursePrintPrefs() {
+      if (window.location.search && window.location.search !== '?') return;
+      try {
+        const raw = localStorage.getItem('course_print_prefs_{{ header.id }}');
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return;
+        const params = new URLSearchParams();
+        if (p.group === 'month') params.set('group', 'month');
+        if (p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
+          params.set('from_month', String(p.from_month));
+          if (p.from_year && /^\d{4}$/.test(String(p.from_year))) {
+            params.set('from_year', String(p.from_year));
+          }
+        }
+        if (p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
+          params.set('to_month', String(p.to_month));
+          if (p.to_year && /^\d{4}$/.test(String(p.to_year))) {
+            params.set('to_year', String(p.to_year));
+          }
+        }
+        if (p.subject_id && /^\d+$/.test(String(p.subject_id))) {
+          params.set('subject_id', String(p.subject_id));
+        }
+        if (p.staff_id && /^\d+$/.test(String(p.staff_id))) {
+          params.set('staff_id', String(p.staff_id));
+        }
+        const qs = params.toString();
+        if (qs) {
+          window.location.replace('/courses/{{ header.id }}/print?' + qs);
+        }
+      } catch (_) {}
+    })();
+  </script>
+
   <header class="print-toolbar no-print">
-    <div class="toolbar-title">
-      <span>{{ tr.t("print.preview") }} — {{ header.name }}</span>
-    </div>
-    <div class="toolbar-actions">
-      <button type="button" id="print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
-      <a href="/api/courses/{{ header.id }}/export/csv" class="btn btn-light">{{ tr.t("print.download_csv") }}</a>
-      <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; {{ tr.t("print.back_calendar") }}</a>
-    </div>
+    <form id="course-print-form" class="toolbar-inner" method="GET" action="/courses/{{ header.id }}/print">
+      <!-- Row 1: Filters & Grouping -->
+      <div class="toolbar-row toolbar-row-primary">
+        <div class="tb-field">
+          <label for="cp-group">{{ tr.t("print.view_mode") }}</label>
+          <select id="cp-group" name="group">
+            <option value="all" {% if group_mode == "all" %}selected{% endif %}>{{ tr.t("print.view_all") }}</option>
+            <option value="month" {% if group_mode == "month" %}selected{% endif %}>{{ tr.t("print.view_by_month") }}</option>
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="cp-from-month">{{ tr.t("matrix.print_from") }}</label>
+          <div class="tb-pair">
+            <select id="cp-from-month" name="from_month">
+              <option value="all" {% if use_from_all %}selected{% endif %}>{{ tr.t("common.all") }}</option>
+              {% for mo in tr.month_options() %}
+              <option value="{{ mo.num }}" {% if selected_from_month == mo.num.to_string() %}selected{% endif %}>{{ mo.name }}</option>
+              {% endfor %}
+            </select>
+            <select id="cp-from-year" name="from_year" aria-label="{{ tr.t("matrix.print_from") }} {{ tr.t("cal.year_label") }}" {% if use_from_all %}disabled{% endif %}>
+              {% for y in from_year_options %}
+              <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="tb-field">
+          <label for="cp-to-month">{{ tr.t("matrix.print_to") }}</label>
+          <div class="tb-pair">
+            <select id="cp-to-month" name="to_month">
+              <option value="last_course_month" {% if use_last_course_month %}selected{% endif %}>{{ tr.t("matrix.last_course_month") }}</option>
+              {% for mo in tr.month_options() %}
+              <option value="{{ mo.num }}" {% if selected_to_month == mo.num.to_string() %}selected{% endif %}>{{ mo.name }}</option>
+              {% endfor %}
+            </select>
+            <select id="cp-to-year" name="to_year" aria-label="{{ tr.t("matrix.print_to") }} {{ tr.t("cal.year_label") }}" {% if use_last_course_month %}disabled{% endif %}>
+              {% for y in to_year_options %}
+              <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="tb-field tb-field-subject">
+          <label for="cp-subject">{{ tr.t("print.col_subject") }}</label>
+          <select id="cp-subject" name="subject_id">
+            <option value="">{{ tr.t("print.all_subjects") }}</option>
+            {% for s in subject_options %}
+            <option value="{{ s.id }}" {% if selected_subject_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="tb-field tb-field-staff">
+          <label for="cp-staff">{{ tr.t("poster.staff") }}</label>
+          <select id="cp-staff" name="staff_id">
+            <option value="">{{ tr.t("poster.all_staff") }}</option>
+            {% for st in staff_options %}
+            <option value="{{ st.id }}" {% if selected_staff_id == st.id %}selected{% endif %}>{{ st.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <!-- Row 2: Title & Actions -->
+      <div class="toolbar-row toolbar-row-secondary">
+        <div class="toolbar-title">
+          <span>{{ tr.t("print.preview") }} — {{ header.name }}</span>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" id="print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
+          <a href="{{ csv_download_url }}" class="btn btn-light">{{ tr.t("print.download_csv") }}</a>
+          <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; {{ tr.t("print.back_calendar") }}</a>
+        </div>
+      </div>
+    </form>
   </header>
 
   <main class="doc-sheet">
@@ -569,7 +816,68 @@
     <section>
       <h3 class="section-heading">{{ tr.t("print.scheduled_lessons") }} ({{ lessons.len() }})</h3>
       {% if lessons.is_empty() %}
-      <div class="empty-state">{{ tr.t("print.no_lessons") }}</div>
+      <div class="empty-state">
+        {% if has_active_filters %}{{ tr.t("print.no_lessons_filtered") }}{% else %}{{ tr.t("print.no_lessons") }}{% endif %}
+      </div>
+      {% else if group_mode == "month" %}
+        {% for grp in month_groups %}
+        <div class="month-group-block">
+          <div class="month-group-heading">
+            <span class="month-group-title">{{ grp.month_label }}</span>
+            <span class="month-group-meta">{{ grp.lesson_count }} {{ tr.t("master.lessons_word") }} · {{ grp.subtotal_hours }}h</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="num">#</th>
+                  <th>{{ tr.t("print.col_date") }}</th>
+                  <th>{{ tr.t("print.col_day") }}</th>
+                  <th>{{ tr.t("print.col_time") }}</th>
+                  <th class="num">{{ tr.t("print.col_hours") }}</th>
+                  <th>{{ tr.t("print.col_subject") }}</th>
+                  <th>{{ tr.t("common.category") }}</th>
+                  <th>{{ tr.t("print.col_employee") }}</th>
+                  <th>{{ tr.t("common.classroom") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in grp.lessons %}
+                <tr>
+                  <td class="num">{{ row.index }}</td>
+                  <td class="day-num-cell">{{ row.day_num }}</td>
+                  <td class="nowrap">{{ row.weekday }}</td>
+                  <td class="nowrap">{{ row.time_window }}</td>
+                  <td class="num">{{ row.hours }}</td>
+                  <td>{{ row.subject_name }}</td>
+                  <td><span class="cat-tag">{{ row.category }}</span></td>
+                  <td>{{ row.employee_name }}</td>
+                  <td class="nowrap">{{ row.classroom_name }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="4">{{ tr.t("print.month_subtotal") }} ({{ grp.lesson_count }})</td>
+                  <td class="num">{{ grp.subtotal_hours }}</td>
+                  <td colspan="4"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+        {% endfor %}
+        <div class="table-wrap">
+          <table>
+            <tfoot>
+              <tr>
+                <td colspan="4">{{ tr.t("print.total_lessons") }}: {{ lessons.len() }}</td>
+                <td class="num">{{ filtered_scheduled_hours }}</td>
+                <td colspan="4"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       {% else %}
       <div class="table-wrap">
         <table>
@@ -604,7 +912,7 @@
           <tfoot>
             <tr>
               <td colspan="4">{{ tr.t("print.total_lessons") }}: {{ lessons.len() }}</td>
-              <td class="num">{{ header.scheduled_hours }}</td>
+              <td class="num">{{ filtered_scheduled_hours }}</td>
               <td colspan="4"></td>
             </tr>
           </tfoot>
@@ -681,10 +989,88 @@
   </main>
 
   <script>
-    const printBtn = document.getElementById("print-btn");
-    if (printBtn) {
-      printBtn.addEventListener("click", () => window.print());
-    }
+    (function initCoursePrintToolbar() {
+      const courseId = '{{ header.id }}';
+      const prefsKey = `course_print_prefs_${courseId}`;
+      const form = document.getElementById('course-print-form');
+      const groupSel = document.getElementById('cp-group');
+      const fromMonthSel = document.getElementById('cp-from-month');
+      const fromYearSel = document.getElementById('cp-from-year');
+      const toMonthSel = document.getElementById('cp-to-month');
+      const toYearSel = document.getElementById('cp-to-year');
+      const subjectSel = document.getElementById('cp-subject');
+      const staffSel = document.getElementById('cp-staff');
+      const printBtn = document.getElementById('print-btn');
+
+      function syncYearDisabled() {
+        if (fromMonthSel && fromYearSel) {
+          fromYearSel.disabled = fromMonthSel.value === 'all';
+        }
+        if (toMonthSel && toYearSel) {
+          toYearSel.disabled = toMonthSel.value === 'last_course_month';
+        }
+      }
+
+      function savePrefs() {
+        try {
+          const fm = String(fromMonthSel?.value || 'all');
+          const tm = String(toMonthSel?.value || 'last_course_month');
+          const prefs = {
+            group: groupSel?.value === 'month' ? 'month' : 'all',
+            from_month: fm,
+            from_year: fm === 'all' ? '' : String(fromYearSel?.value || ''),
+            to_month: tm,
+            to_year: tm === 'last_course_month' ? '' : String(toYearSel?.value || ''),
+            subject_id: String(subjectSel?.value || ''),
+            staff_id: String(staffSel?.value || ''),
+          };
+          localStorage.setItem(prefsKey, JSON.stringify(prefs));
+        } catch (_) {}
+      }
+
+      function navigateWithFilters() {
+        syncYearDisabled();
+        savePrefs();
+        const params = new URLSearchParams();
+        const grp = groupSel?.value === 'month' ? 'month' : 'all';
+        const fm = String(fromMonthSel?.value || 'all').trim();
+        const fy = String(fromYearSel?.value || '').trim();
+        const tm = String(toMonthSel?.value || 'last_course_month').trim();
+        const ty = String(toYearSel?.value || '').trim();
+        const subj = String(subjectSel?.value || '').trim();
+        const staff = String(staffSel?.value || '').trim();
+
+        params.set('group', grp);
+        if (fm && fm !== 'all') {
+          params.set('from_month', fm);
+          if (fy) params.set('from_year', fy);
+        }
+        if (tm && tm !== 'last_course_month') {
+          params.set('to_month', tm);
+          if (ty) params.set('to_year', ty);
+        }
+        if (subj) params.set('subject_id', subj);
+        if (staff) params.set('staff_id', staff);
+
+        window.location.href = `/courses/${courseId}/print?${params.toString()}`;
+      }
+
+      syncYearDisabled();
+      if (window.location.search && window.location.search !== '?') {
+        savePrefs();
+      }
+
+      for (const el of [groupSel, fromMonthSel, fromYearSel, toMonthSel, toYearSel, subjectSel, staffSel]) {
+        el?.addEventListener('change', navigateWithFilters);
+      }
+
+      form?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        navigateWithFilters();
+      });
+
+      printBtn?.addEventListener('click', () => window.print());
+    })();
   </script>
 </body>
 </html>

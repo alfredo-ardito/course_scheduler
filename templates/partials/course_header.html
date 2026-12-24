@@ -84,6 +84,12 @@
       {{ tr.t("cal.auto_distribute") }}
     </button>
 
+    <a href="/courses/{{ header.id }}/matrix"
+       data-matrix-view-link="{{ header.id }}"
+       class="btn btn-secondary btn-sm">
+      &#9638; {{ tr.t("matrix.view_btn") }}
+    </a>
+
     <div class="toolbar-dropdown">
       <button type="button"
               id="toolbar-tools-trigger"
@@ -149,11 +155,16 @@
       <div id="toolbar-export-menu" popover="auto" class="toolbar-dropdown-menu" data-toolbar-menu="1">
         <div class="toolbar-dropdown-list">
           <a href="/courses/{{ header.id }}/print"
-             target="_blank"
-             rel="noopener"
+             data-course-print-link="{{ header.id }}"
              class="toolbar-dropdown-item">
             <span aria-hidden="true">&#128424;</span>
             <span>{{ tr.t("cal.print_pdf") }}</span>
+          </a>
+          <a href="/courses/{{ header.id }}/matrix/print"
+             data-matrix-print-link="{{ header.id }}"
+             class="toolbar-dropdown-item">
+            <span aria-hidden="true">&#9638;</span>
+            <span>{{ tr.t("matrix.print_btn") }}</span>
           </a>
           <a href="/api/courses/{{ header.id }}/export/csv"
              class="toolbar-dropdown-item">

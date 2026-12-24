@@ -3,6 +3,7 @@ pub mod classrooms;
 pub mod courses;
 pub mod employees;
 pub mod holidays;
+pub mod matrix;
 pub mod pages;
 pub mod reports;
 pub mod schedule;

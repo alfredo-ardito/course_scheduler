@@ -3866,5 +3866,139 @@
       showAlert('edit-course-modal-alert', err.message, 'error');
     }
   });
+
+  // Restore saved Matrix View preferences from localStorage when clicking Matrix View
+  (function wireMatrixPrefsLink() {
+    function buildMatrixUrlWithPrefs(courseId) {
+      const base = `/courses/${courseId}/matrix`;
+      try {
+        const raw = localStorage.getItem(`matrix_prefs_${courseId}`);
+        if (!raw) return base;
+        const prefs = JSON.parse(raw);
+        if (!prefs || typeof prefs !== 'object') return base;
+        const params = new URLSearchParams();
+        if (prefs.year && /^\d{4}$/.test(String(prefs.year))) params.set('year', String(prefs.year));
+        if (prefs.month && /^(?:[1-9]|1[0-2])$/.test(String(prefs.month))) params.set('month', String(prefs.month));
+        if (prefs.group === 'teacher' || prefs.group === 'subject') params.set('group', prefs.group);
+        if (prefs.hide_empty === '1' || prefs.hide_empty === '0') params.set('hide_empty', prefs.hide_empty);
+        if (prefs.show_subject === '1' || prefs.show_subject === '0') params.set('show_subject', prefs.show_subject);
+        if (prefs.show_teacher === '1' || prefs.show_teacher === '0') params.set('show_teacher', prefs.show_teacher);
+        if (prefs.quick_fill === '1' || prefs.quick_fill === '0') params.set('quick_fill', prefs.quick_fill);
+        const qs = params.toString();
+        return qs ? `${base}?${qs}` : base;
+      } catch (_) {
+        return base;
+      }
+    }
+
+    function buildMatrixPrintUrlWithPrefs(courseId) {
+      const base = `/courses/${courseId}/matrix/print`;
+      try {
+        const raw = localStorage.getItem(`matrix_print_prefs_${courseId}`);
+        if (!raw) return base;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return base;
+        const params = new URLSearchParams();
+        if (p.from_year && /^\d{4}$/.test(String(p.from_year)) && p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
+          params.set('from', `${p.from_year}-${String(p.from_month).padStart(2, '0')}`);
+        }
+        if (p.to_month === 'last_course_month') {
+          params.set('to', 'last_course_month');
+        } else if (p.to_year && /^\d{4}$/.test(String(p.to_year)) && p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
+          params.set('to', `${p.to_year}-${String(p.to_month).padStart(2, '0')}`);
+        }
+        if (p.group === 'teacher' || p.group === 'subject') params.set('group', p.group);
+        if (p.page_break === 'true' || p.page_break === 'false') params.set('page_break', p.page_break);
+        if (p.hide_empty === '1' || p.hide_empty === '0') params.set('hide_empty', p.hide_empty);
+        if (p.show_subject === '1' || p.show_subject === '0') params.set('show_subject', p.show_subject);
+        if (p.show_teacher === '1' || p.show_teacher === '0') params.set('show_teacher', p.show_teacher);
+        if (p.orientation === 'landscape' || p.orientation === 'portrait') params.set('orientation', p.orientation);
+        const qs = params.toString();
+        return qs ? `${base}?${qs}` : base;
+      } catch (_) {
+        return base;
+      }
+    }
+
+    function buildCoursePrintUrlWithPrefs(courseId) {
+      const base = `/courses/${courseId}/print`;
+      try {
+        const raw = localStorage.getItem(`course_print_prefs_${courseId}`);
+        if (!raw) return base;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return base;
+        const params = new URLSearchParams();
+        if (p.group === 'month') params.set('group', 'month');
+        if (p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
+          params.set('from_month', String(p.from_month));
+          if (p.from_year && /^\d{4}$/.test(String(p.from_year))) {
+            params.set('from_year', String(p.from_year));
+          }
+        }
+        if (p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
+          params.set('to_month', String(p.to_month));
+          if (p.to_year && /^\d{4}$/.test(String(p.to_year))) {
+            params.set('to_year', String(p.to_year));
+          }
+        }
+        if (p.subject_id && /^\d+$/.test(String(p.subject_id))) {
+          params.set('subject_id', String(p.subject_id));
+        }
+        if (p.staff_id && /^\d+$/.test(String(p.staff_id))) {
+          params.set('staff_id', String(p.staff_id));
+        }
+        const qs = params.toString();
+        return qs ? `${base}?${qs}` : base;
+      } catch (_) {
+        return base;
+      }
+    }
+
+    function hydrateMatrixLinks(root = document) {
+      for (const link of root.querySelectorAll('a[data-matrix-view-link]')) {
+        const cid = link.dataset.matrixViewLink;
+        if (cid) link.setAttribute('href', buildMatrixUrlWithPrefs(cid));
+      }
+      for (const link of root.querySelectorAll('a[data-matrix-print-link]')) {
+        const cid = link.dataset.matrixPrintLink;
+        if (cid) link.setAttribute('href', buildMatrixPrintUrlWithPrefs(cid));
+      }
+      for (const link of root.querySelectorAll('a[data-course-print-link]')) {
+        const cid = link.dataset.coursePrintLink;
+        if (cid) link.setAttribute('href', buildCoursePrintUrlWithPrefs(cid));
+      }
+    }
+
+    hydrateMatrixLinks();
+    document.body.addEventListener('htmx:afterSwap', (e) => hydrateMatrixLinks(e.target || document));
+    document.addEventListener('pointerdown', (e) => {
+      const link = e.target.closest('a[data-matrix-view-link]');
+      if (link && link.dataset.matrixViewLink) {
+        link.setAttribute('href', buildMatrixUrlWithPrefs(link.dataset.matrixViewLink));
+      }
+      const pLink = e.target.closest('a[data-matrix-print-link]');
+      if (pLink && pLink.dataset.matrixPrintLink) {
+        pLink.setAttribute('href', buildMatrixPrintUrlWithPrefs(pLink.dataset.matrixPrintLink));
+      }
+      const cLink = e.target.closest('a[data-course-print-link]');
+      if (cLink && cLink.dataset.coursePrintLink) {
+        cLink.setAttribute('href', buildCoursePrintUrlWithPrefs(cLink.dataset.coursePrintLink));
+      }
+    });
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest('a[data-matrix-view-link]');
+      if (link && link.dataset.matrixViewLink) {
+        link.setAttribute('href', buildMatrixUrlWithPrefs(link.dataset.matrixViewLink));
+      }
+      const pLink = e.target.closest('a[data-matrix-print-link]');
+      if (pLink && pLink.dataset.matrixPrintLink) {
+        pLink.setAttribute('href', buildMatrixPrintUrlWithPrefs(pLink.dataset.matrixPrintLink));
+      }
+      const cLink = e.target.closest('a[data-course-print-link]');
+      if (cLink && cLink.dataset.coursePrintLink) {
+        cLink.setAttribute('href', buildCoursePrintUrlWithPrefs(cLink.dataset.coursePrintLink));
+      }
+    });
+  })();
 </script>
 {% endblock %}

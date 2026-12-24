@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     routing::{delete, get, post},
@@ -9,6 +9,7 @@ use axum::{
 };
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
@@ -2041,9 +2042,20 @@ fn weekday_name(date: NaiveDate) -> &'static str {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct ExportCourseCsvQuery {
+    from_month: Option<String>,
+    from_year: Option<String>,
+    to_month: Option<String>,
+    to_year: Option<String>,
+    subject_id: Option<String>,
+    staff_id: Option<String>,
+}
+
 async fn export_course_csv(
     State(state): State<AppState>,
     Path(course_id): Path<i32>,
+    Query(query): Query<ExportCourseCsvQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course_name: Option<String> = sqlx::query_scalar("SELECT name FROM courses WHERE id = $1")
         .bind(course_id)
@@ -2054,7 +2066,55 @@ async fn export_course_csv(
         return Err(AppError::NotFound(format!("Course {course_id} not found.")));
     };
 
-    let rows = sqlx::query_as::<_, CsvScheduleRow>(
+    let subject_filter: Option<i32> = query
+        .subject_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i32>().ok());
+    let staff_filter: Option<i32> = query
+        .staff_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i32>().ok());
+
+    let parsed_from_month: Option<u32> = query
+        .from_month
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .parse::<u32>()
+        .ok()
+        .filter(|m| (1..=12).contains(m));
+    let parsed_from_year: Option<i32> = query
+        .from_year
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|y| (1970..=2200).contains(y));
+
+    let to_month_raw = query.to_month.as_deref().map(str::trim).unwrap_or("");
+    let parsed_to_month: Option<u32> = if to_month_raw.is_empty()
+        || to_month_raw.eq_ignore_ascii_case("last_course_month")
+    {
+        None
+    } else {
+        to_month_raw
+            .parse::<u32>()
+            .ok()
+            .filter(|m| (1..=12).contains(m))
+    };
+    let parsed_to_year: Option<i32> = query
+        .to_year
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|y| (1970..=2200).contains(y));
+
+    let mut rows = sqlx::query_as::<_, CsvScheduleRow>(
         "SELECT
              se.lesson_date,
              se.start_time,
@@ -2070,16 +2130,33 @@ async fn export_course_csv(
          JOIN employees e ON e.id = se.employee_id
          JOIN classrooms cl ON cl.id = se.classroom_id
          WHERE se.course_id = $1
+           AND ($2::INT IS NULL OR se.subject_id = $2)
+           AND ($3::INT IS NULL OR se.employee_id = $3)
          ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
     )
     .bind(course_id)
+    .bind(subject_filter)
+    .bind(staff_filter)
     .fetch_all(&state.pool)
     .await?;
+
+    if let Some(fm) = parsed_from_month {
+        let fy = parsed_from_year.unwrap_or_else(|| {
+            rows.first().map(|r| r.lesson_date.year()).unwrap_or(2027)
+        });
+        rows.retain(|r| (r.lesson_date.year(), r.lesson_date.month()) >= (fy, fm));
+    }
+    if let Some(tm) = parsed_to_month {
+        let ty = parsed_to_year.unwrap_or_else(|| {
+            rows.last().map(|r| r.lesson_date.year()).unwrap_or(2027)
+        });
+        rows.retain(|r| (r.lesson_date.year(), r.lesson_date.month()) <= (ty, tm));
+    }
 
     let mut csv = String::with_capacity(256 + rows.len() * 120);
     // UTF-8 BOM for Microsoft Excel / LibreOffice Calc accented character compatibility
     csv.push('\u{FEFF}');
-    csv.push_str("Date,Weekday,Start Time,End Time,Hours,Category,Subject,Employee,Role,Classroom\r\n");
+    csv.push_str("Date,Weekday,Start Time,End Time,Hours,Category,Subject,Staff,Role,Classroom\r\n");
 
     for row in rows {
         let fields = [

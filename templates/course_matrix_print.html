@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="{{ tr.code() }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ tr.t("matrix.print_title") }} — {{ course_name }}</title>
+  <style id="dynamic-page-style">@page { size: A4 {{ orientation }}; margin: 8mm; }</style>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-size: 12px;
+      line-height: 1.3;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 0.65rem 1.15rem;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.22);
+    }
+    .toolbar-rows {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+    }
+    .toolbar-row-secondary {
+      justify-content: space-between;
+      padding-top: 0.55rem;
+      border-top: 1px solid #1e293b;
+    }
+    .toolbar-group-left,
+    .toolbar-group-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem 0.75rem;
+    }
+    .tb-sep {
+      display: inline-block;
+      width: 1px;
+      height: 1.3rem;
+      background: #334155;
+      margin: 0 0.1rem;
+    }
+    .tb-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.82rem;
+    }
+    .tb-field label {
+      color: #cbd5e1;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tb-field select {
+      font: inherit;
+      font-size: 0.82rem;
+      padding: 0.3rem 0.45rem;
+      border-radius: 5px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #ffffff;
+    }
+    .tb-field select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .tb-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.4rem 0.8rem;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .btn-primary { background: #2563eb; color: #ffffff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-light { background: #ffffff; color: #0f172a; }
+    .btn-outline { background: transparent; color: #e2e8f0; border-color: #475569; }
+    .btn-outline:hover { background: #1e293b; color: #ffffff; }
+
+    .sheets-container {
+      max-width: 1120px;
+      margin: 1rem auto 2rem;
+      padding: 0 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .matrix-print-month {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06);
+    }
+
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 0.75rem;
+      padding-bottom: 0.45rem;
+      margin-bottom: 0.55rem;
+      border-bottom: 2px solid #0f172a;
+    }
+    .sheet-org {
+      font-size: 0.75rem;
+      color: #475569;
+      font-weight: 600;
+    }
+    .sheet-course-title {
+      margin: 0.1rem 0 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .sheet-meta-right {
+      text-align: right;
+      font-size: 0.76rem;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .sheet-month-banner {
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: #1d4ed8;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .print-matrix-table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      font-size: 9.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .print-matrix-table th,
+    .print-matrix-table td {
+      border: 1px solid #94a3b8;
+      padding: 2.5px 1.5px;
+      text-align: center;
+      vertical-align: middle;
+      overflow: hidden;
+    }
+    .print-matrix-table thead th {
+      background: #f1f5f9;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .print-matrix-table .col-label {
+      width: 165px;
+      text-align: left;
+      padding: 3px 5px;
+      font-weight: 700;
+      white-space: normal;
+      line-height: 1.2;
+    }
+    .print-row-sub {
+      display: block;
+      font-size: 7.5px;
+      font-weight: 500;
+      color: #475569;
+      margin-top: 1px;
+    }
+    .print-matrix-table .col-day {
+      width: auto;
+    }
+    .print-matrix-table .col-total {
+      width: 46px;
+      font-weight: 800;
+      background: #f8fafc;
+    }
+    .print-matrix-table thead th.col-total {
+      background: #e2e8f0;
+    }
+    .print-matrix-table .day-n {
+      display: block;
+      font-size: 9.5px;
+      line-height: 1.1;
+    }
+    .print-matrix-table .day-w {
+      display: block;
+      font-size: 7.5px;
+      font-weight: 600;
+      color: #475569;
+      text-transform: uppercase;
+      line-height: 1.1;
+    }
+    .print-matrix-table th.is-blocked {
+      background: #fecaca !important;
+      color: #991b1b !important;
+    }
+    .print-matrix-table th.is-blocked .day-w {
+      color: #991b1b !important;
+    }
+    .print-matrix-table td.is-blocked {
+      background: #fee2e2 !important;
+      color: #991b1b !important;
+    }
+    .print-matrix-table td.has-val {
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: 700;
+    }
+    .print-matrix-table tfoot th,
+    .print-matrix-table tfoot td {
+      background: #e2e8f0;
+      font-weight: 800;
+      border-top: 2px solid #334155;
+    }
+    .print-matrix-table tfoot td.col-total {
+      background: #bfdbfe;
+      color: #1e3a8a;
+      font-size: 10px;
+    }
+    .print-matrix-table tfoot td.is-blocked {
+      background: #fecaca !important;
+    }
+
+    .sheet-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 0.45rem;
+      font-size: 0.72rem;
+      color: #64748b;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .sheets-container {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        gap: 6mm;
+      }
+      .matrix-print-month {
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        box-shadow: none;
+        break-inside: avoid;
+      }
+      .matrix-print-month.with-page-break:not(:last-child) {
+        break-after: page;
+        page-break-after: always;
+      }
+      .print-matrix-table {
+        font-size: 8.5px;
+      }
+      .print-matrix-table .col-label {
+        width: 44mm;
+      }
+      .print-matrix-table .col-total {
+        width: 13mm;
+      }
+      body[data-orientation="portrait"] .print-matrix-table {
+        font-size: 6.8px;
+      }
+      body[data-orientation="portrait"] .print-matrix-table th,
+      body[data-orientation="portrait"] .print-matrix-table td {
+        padding: 2px 0.5px;
+      }
+      body[data-orientation="portrait"] .print-matrix-table .col-label {
+        width: 28mm;
+      }
+      body[data-orientation="portrait"] .print-matrix-table .col-total {
+        width: 9.5mm;
+      }
+      body[data-orientation="portrait"] .print-matrix-table .day-n {
+        font-size: 7px;
+      }
+      body[data-orientation="portrait"] .print-matrix-table .day-w {
+        font-size: 5.5px;
+      }
+    }
+  </style>
+</head>
+<body data-orientation="{{ orientation }}">
+  <script>
+    // Fallback: if navigating directly to bare /courses/{{ course_id }}/matrix/print without query params,
+    // immediately restore saved per-course Print Matrix preferences from localStorage.
+    (function restoreBareMatrixPrintUrl() {
+      if (window.location.search && window.location.search !== '?') return;
+      try {
+        const raw = localStorage.getItem('matrix_print_prefs_{{ course_id }}');
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return;
+        const params = new URLSearchParams();
+        if (p.from_year && /^\d{4}$/.test(String(p.from_year)) && p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
+          params.set('from', `${p.from_year}-${String(p.from_month).padStart(2, '0')}`);
+        }
+        if (p.to_month === 'last_course_month') {
+          params.set('to', 'last_course_month');
+        } else if (p.to_year && /^\d{4}$/.test(String(p.to_year)) && p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
+          params.set('to', `${p.to_year}-${String(p.to_month).padStart(2, '0')}`);
+        }
+        if (p.group === 'teacher' || p.group === 'subject') params.set('group', p.group);
+        if (p.page_break === 'true' || p.page_break === 'false') params.set('page_break', p.page_break);
+        if (p.hide_empty === '1' || p.hide_empty === '0') params.set('hide_empty', p.hide_empty);
+        if (p.show_subject === '1' || p.show_subject === '0') params.set('show_subject', p.show_subject);
+        if (p.show_teacher === '1' || p.show_teacher === '0') params.set('show_teacher', p.show_teacher);
+        if (p.orientation === 'landscape' || p.orientation === 'portrait') params.set('orientation', p.orientation);
+        const qs = params.toString();
+        if (qs) {
+          window.location.replace('/courses/{{ course_id }}/matrix/print?' + qs);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <div class="print-toolbar no-print">
+    <form id="matrix-print-form"
+          class="toolbar-rows"
+          method="GET"
+          action="/courses/{{ course_id }}/matrix/print"
+          data-group="{{ group }}"
+          data-show-subject="{{ show_subject_param }}"
+          data-show-teacher="{{ show_teacher_param }}">
+      <div class="toolbar-row toolbar-row-primary">
+        <div class="tb-field">
+          <label for="mp-course">{{ tr.t("matrix.print_course") }}:</label>
+          <select id="mp-course">
+            {% for c in all_courses %}
+            <option value="{{ c.id }}" {% if c.id == course_id %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <span class="tb-sep" aria-hidden="true"></span>
+
+        <div class="tb-field">
+          <label for="mp-from-m">{{ tr.t("matrix.print_from") }}:</label>
+          <select id="mp-from-m" name="from_month">
+            {% for mo in tr.month_options() %}
+            <option value="{{ mo.num }}" {% if mo.num == from_month %}selected{% endif %}>{{ mo.name }}</option>
+            {% endfor %}
+          </select>
+          <select id="mp-from-y" name="from_year">
+            {% for y in from_year_options %}
+            <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="tb-field">
+          <label for="mp-to-m">{{ tr.t("matrix.print_to") }}:</label>
+          <select id="mp-to-m" name="to_month">
+            {% for mo in tr.month_options() %}
+            <option value="{{ mo.num }}" {% if !use_last_course_month && mo.num == to_month %}selected{% endif %}>{{ mo.name }}</option>
+            {% endfor %}
+            <option value="last_course_month" {% if use_last_course_month %}selected{% endif %}>{{ tr.t("matrix.last_course_month") }}</option>
+          </select>
+          <select id="mp-to-y" name="to_year" {% if use_last_course_month %}disabled{% endif %}>
+            {% for y in to_year_options %}
+            <option value="{{ y.value }}" {% if y.selected %}selected{% endif %}>{{ y.value }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <span class="tb-sep" aria-hidden="true"></span>
+
+        <div class="tb-field">
+          <label for="mp-orientation">{{ tr.t("poster.orientation") }}:</label>
+          <select id="mp-orientation" name="orientation">
+            <option value="landscape" {% if orientation == "landscape" %}selected{% endif %}>{{ tr.t("poster.landscape") }}</option>
+            <option value="portrait" {% if orientation == "portrait" %}selected{% endif %}>{{ tr.t("poster.portrait") }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toolbar-row toolbar-row-secondary">
+        <div class="toolbar-group-left">
+          <div class="tb-field">
+            <label for="mp-group">{{ tr.t("matrix.print_axis") }}:</label>
+            <select id="mp-group" name="group">
+              <option value="teacher" {% if group == "teacher" %}selected{% endif %}>{{ tr.t("matrix.group_teachers_plural") }}</option>
+              <option value="subject" {% if group == "subject" %}selected{% endif %}>{{ tr.t("matrix.group_subjects_plural") }}</option>
+            </select>
+          </div>
+
+          <span class="tb-sep" aria-hidden="true"></span>
+
+          <label class="tb-check">
+            <input type="checkbox" id="mp-page-break" {% if page_break %}checked{% endif %}>
+            <span>{{ tr.t("matrix.print_page_break") }}</span>
+          </label>
+
+          <label class="tb-check">
+            <input type="checkbox" id="mp-hide-empty" {% if hide_empty %}checked{% endif %}>
+            <span id="mp-hide-empty-label">{% if group == "subject" %}{{ tr.t("matrix.hide_empty_subjects") }}{% else %}{{ tr.t("matrix.hide_empty_teachers") }}{% endif %}</span>
+          </label>
+
+          <label class="tb-check">
+            <input type="checkbox" id="mp-show-sub" {% if active_show_sub %}checked{% endif %}>
+            <span id="mp-show-sub-label">{% if group == "subject" %}{{ tr.t("matrix.show_sub_teacher") }}{% else %}{{ tr.t("matrix.show_sub_subject") }}{% endif %}</span>
+          </label>
+        </div>
+
+        <div class="toolbar-group-right">
+          <button type="button" class="btn btn-primary" onclick="window.print()">&#128424; {{ tr.t("cal.print_pdf") }}</button>
+          <a href="{{ back_matrix_url }}" class="btn btn-outline">&larr; {{ tr.t("matrix.back_matrix") }}</a>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <main class="sheets-container">
+    {% for grid in months %}
+    <section class="matrix-print-month {% if page_break %}with-page-break{% endif %}">
+      <header class="sheet-header">
+        <div>
+          <div class="sheet-org">
+            {{ school_name }}{% if !school_accreditation.is_empty() %} &middot; {{ school_accreditation }}{% endif %}{% if !school_address.is_empty() %} &middot; {{ school_address }}{% endif %}
+          </div>
+          <h1 class="sheet-course-title">{{ course_name }}</h1>
+        </div>
+        <div class="sheet-meta-right">
+          <div class="sheet-month-banner">{{ grid.month_title }}</div>
+          <div>
+            {{ start_date_it }} &rarr; {{ projected_end_it }} &middot; {{ classroom_name }} &middot; {{ scheduled_hours_display }}/{{ total_hours_display }}h
+          </div>
+        </div>
+      </header>
+
+      <table class="print-matrix-table">
+        <thead>
+          <tr>
+            <th scope="col" class="col-label">
+              {% if group == "subject" %}
+                {{ tr.t("matrix.col_subject") }}
+              {% else %}
+                {{ tr.t("matrix.col_teacher") }}
+              {% endif %}
+            </th>
+            {% for col in grid.days %}
+            <th scope="col" class="col-day {% if col.is_blocked %}is-blocked{% endif %}">
+              <span class="day-n">{{ col.day }}</span>
+              <span class="day-w">{{ col.weekday_short }}</span>
+            </th>
+            {% endfor %}
+            <th scope="col" class="col-total">{{ tr.t("matrix.tot_hours") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if grid.rows.is_empty() %}
+          <tr>
+            <td colspan="{{ grid.days.len() + 2 }}" style="padding:10px;color:#64748b;">
+              {{ tr.t("matrix.empty_rows") }}
+            </td>
+          </tr>
+          {% else %}
+          {% for row in grid.rows %}
+          <tr>
+            <th scope="row" class="col-label" title="{{ row.label }}">
+              <div>{{ row.label }}</div>
+              {% if active_show_sub && !row.secondary_summary.is_empty() %}
+              <span class="print-row-sub">{{ row.secondary_summary }}</span>
+              {% endif %}
+            </th>
+            {% for cell in row.cells %}
+            <td class="{% if cell.is_blocked %}is-blocked{% endif %} {% if cell.has_value %}has-val{% endif %}">{{ cell.hours_display }}</td>
+            {% endfor %}
+            <td class="col-total">{{ row.row_total_display }}</td>
+          </tr>
+          {% endfor %}
+          {% endif %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" class="col-label">{{ tr.t("matrix.tot_hours") }}</th>
+            {% for col in grid.days %}
+            <td class="{% if col.is_blocked %}is-blocked{% endif %}">{{ grid.day_totals[loop.index0] }}</td>
+            {% endfor %}
+            <td class="col-total">{{ grid.grand_total_display }}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <footer class="sheet-footer">
+        <span>{{ tr.t("matrix.print_legend_red") }}</span>
+        <span>{{ tr.t("matrix.print_printed") }}: {{ generated_at_it }}</span>
+      </footer>
+    </section>
+    {% endfor %}
+  </main>
+
+  <script>
+    (function initPrintToolbar() {
+      const form = document.getElementById('matrix-print-form');
+      const courseSel = document.getElementById('mp-course');
+      const fromM = document.getElementById('mp-from-m');
+      const fromY = document.getElementById('mp-from-y');
+      const toM = document.getElementById('mp-to-m');
+      const toY = document.getElementById('mp-to-y');
+      const orientSel = document.getElementById('mp-orientation');
+      const dynamicPageStyle = document.getElementById('dynamic-page-style');
+      const groupSel = document.getElementById('mp-group');
+      const pbCb = document.getElementById('mp-page-break');
+      const hideCb = document.getElementById('mp-hide-empty');
+      const hideLbl = document.getElementById('mp-hide-empty-label');
+      const showSubCb = document.getElementById('mp-show-sub');
+      const showSubLbl = document.getElementById('mp-show-sub-label');
+
+      const currentCourseId = '{{ course_id }}';
+      let showSubjectState = form?.dataset.showSubject !== '0';
+      let showTeacherState = form?.dataset.showTeacher !== '0';
+      let currentGroup = groupSel?.value || form?.dataset.group || 'teacher';
+
+      function applyDynamicPageStyle() {
+        const orientVal = orientSel?.value === 'portrait' ? 'portrait' : 'landscape';
+        if (dynamicPageStyle) {
+          dynamicPageStyle.textContent = `@page { size: A4 ${orientVal}; margin: 8mm; }`;
+        }
+        document.body.dataset.orientation = orientVal;
+      }
+
+      function savePrintPrefs(targetCourseId) {
+        try {
+          const cid = String(targetCourseId || currentCourseId);
+          const grp = groupSel?.value || currentGroup || 'teacher';
+          const prefs = {
+            from_month: String(fromM?.value || ''),
+            from_year: String(fromY?.value || ''),
+            to_month: String(toM?.value || ''),
+            to_year: String(toY?.value || ''),
+            orientation: orientSel?.value === 'portrait' ? 'portrait' : 'landscape',
+            group: grp,
+            page_break: pbCb?.checked ? 'true' : 'false',
+            hide_empty: hideCb?.checked ? '1' : '0',
+            show_subject: showSubjectState ? '1' : '0',
+            show_teacher: showTeacherState ? '1' : '0',
+          };
+          localStorage.setItem(`matrix_print_prefs_${cid}`, JSON.stringify(prefs));
+        } catch (_) {}
+      }
+
+      function navigateWithCurrentSettings() {
+        const cid = courseSel?.value || currentCourseId;
+        const fYm = `${fromY.value}-${String(fromM.value).padStart(2, '0')}`;
+        const tParam = toM.value === 'last_course_month'
+          ? 'last_course_month'
+          : `${toY.value}-${String(toM.value).padStart(2, '0')}`;
+        const pb = pbCb?.checked ? 'true' : 'false';
+        const hide = hideCb?.checked ? '1' : '0';
+        const grp = groupSel?.value || 'teacher';
+        const ss = showSubjectState ? '1' : '0';
+        const st = showTeacherState ? '1' : '0';
+        const orientVal = orientSel?.value === 'portrait' ? 'portrait' : 'landscape';
+        savePrintPrefs(cid);
+        window.location.href = `/courses/${cid}/matrix/print?from=${encodeURIComponent(fYm)}&to=${encodeURIComponent(tParam)}&group=${encodeURIComponent(grp)}&page_break=${pb}&hide_empty=${hide}&show_subject=${ss}&show_teacher=${st}&orientation=${encodeURIComponent(orientVal)}`;
+      }
+
+      applyDynamicPageStyle();
+
+      function syncToYearState() {
+        if (!toM || !toY) return;
+        toY.disabled = toM.value === 'last_course_month';
+      }
+      syncToYearState();
+
+      courseSel?.addEventListener('change', navigateWithCurrentSettings);
+      fromM?.addEventListener('change', navigateWithCurrentSettings);
+      fromY?.addEventListener('change', navigateWithCurrentSettings);
+      toM?.addEventListener('change', () => {
+        syncToYearState();
+        navigateWithCurrentSettings();
+      });
+      toY?.addEventListener('change', navigateWithCurrentSettings);
+      orientSel?.addEventListener('change', () => {
+        applyDynamicPageStyle();
+        navigateWithCurrentSettings();
+      });
+      pbCb?.addEventListener('change', navigateWithCurrentSettings);
+      hideCb?.addEventListener('change', navigateWithCurrentSettings);
+
+      showSubCb?.addEventListener('change', () => {
+        if (currentGroup === 'subject') {
+          showTeacherState = showSubCb.checked;
+        } else {
+          showSubjectState = showSubCb.checked;
+        }
+        navigateWithCurrentSettings();
+      });
+
+      groupSel?.addEventListener('change', () => {
+        currentGroup = groupSel.value || 'teacher';
+        const isSubj = currentGroup === 'subject';
+        if (hideLbl) {
+          hideLbl.textContent = isSubj
+            ? '{{ tr.t("matrix.hide_empty_subjects") }}'
+            : '{{ tr.t("matrix.hide_empty_teachers") }}';
+        }
+        if (showSubLbl) {
+          showSubLbl.textContent = isSubj
+            ? '{{ tr.t("matrix.show_sub_teacher") }}'
+            : '{{ tr.t("matrix.show_sub_subject") }}';
+        }
+        if (showSubCb) {
+          showSubCb.checked = isSubj ? showTeacherState : showSubjectState;
+        }
+        navigateWithCurrentSettings();
+      });
+
+      // Persist explicit URL query params immediately on page load
+      if (window.location.search && window.location.search !== '?') {
+        savePrintPrefs(currentCourseId);
+      }
+
+      form?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        navigateWithCurrentSettings();
+      });
+    })();
+  </script>
+</body>
+</html>

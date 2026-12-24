@@ -186,6 +186,7 @@ pub struct CalendarDayView {
     pub entries: Vec<CalendarEntryChip>,
 }
 
+#[derive(Clone)]
 pub struct YearOption {
     pub value: i32,
     pub selected: bool,
@@ -378,6 +379,7 @@ struct HolidaysPageTemplate {
     holidays: Vec<HolidayRowView>,
 }
 
+#[derive(Clone)]
 pub struct MasterEntryChip {
     pub course_id: i32,
     pub course_name: String,
@@ -389,12 +391,16 @@ pub struct MasterEntryChip {
     pub employee_color: String,
     pub start_time: String,
     pub end_time: String,
+    pub hours_count: Decimal,
 }
 
+#[derive(Clone)]
 pub struct MasterCalendarDayView {
     pub day_number: u32,
+    pub weekday_short: &'static str,
     pub in_current_month: bool,
     pub is_weekend: bool,
+    pub is_sunday: bool,
     pub is_today: bool,
     pub holiday_name: String,
     pub entries: Vec<MasterEntryChip>,
@@ -412,6 +418,11 @@ pub struct MasterCalendarMonthView {
     pub active_days: usize,
     pub year_options: Vec<YearOption>,
     pub days: Vec<MasterCalendarDayView>,
+    pub holland_left: Vec<MasterCalendarDayView>,
+    pub holland_right: Vec<MasterCalendarDayView>,
+    pub layout: &'static str,
+    pub entry_order: &'static str,
+    pub is_single_course: bool,
 }
 
 #[derive(Debug, FromRow)]
@@ -434,6 +445,8 @@ struct MasterCalendarPageTemplate {
     selected_classroom_id: i32,
     selected_employee_id: i32,
     selected_session: String,
+    selected_layout: &'static str,
+    selected_entry_order: &'static str,
 }
 
 #[derive(Template)]
@@ -443,9 +456,11 @@ struct MasterCalendarGridPartialTemplate {
     cal: MasterCalendarMonthView,
 }
 
+#[derive(Clone)]
 pub struct PrintLessonRow {
     pub index: usize,
     pub date: String,
+    pub day_num: String,
     pub weekday: &'static str,
     pub time_window: String,
     pub hours: Decimal,
@@ -455,6 +470,29 @@ pub struct PrintLessonRow {
     pub classroom_name: String,
 }
 
+pub struct PrintMonthGroup {
+    pub month_label: String,
+    pub lesson_count: usize,
+    pub subtotal_hours: Decimal,
+    pub lessons: Vec<PrintLessonRow>,
+}
+
+pub struct PrintFilterOption {
+    pub id: i32,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CoursePrintQuery {
+    group: Option<String>,
+    from_month: Option<String>,
+    from_year: Option<String>,
+    to_month: Option<String>,
+    to_year: Option<String>,
+    subject_id: Option<String>,
+    staff_id: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "course_print.html")]
 struct CoursePrintTemplate {
@@ -462,7 +500,22 @@ struct CoursePrintTemplate {
     school: SchoolSettings,
     school_full_address: String,
     header: CourseHeaderView,
+    group_mode: &'static str,
+    selected_from_month: String,
+    use_from_all: bool,
+    from_year_options: Vec<YearOption>,
+    selected_to_month: String,
+    use_last_course_month: bool,
+    to_year_options: Vec<YearOption>,
+    subject_options: Vec<PrintFilterOption>,
+    staff_options: Vec<PrintFilterOption>,
+    selected_subject_id: i32,
+    selected_staff_id: i32,
+    has_active_filters: bool,
     lessons: Vec<PrintLessonRow>,
+    month_groups: Vec<PrintMonthGroup>,
+    filtered_scheduled_hours: Decimal,
+    csv_download_url: String,
     subjects_summary: Vec<CourseSubjectProgress>,
     total_required_hours: Decimal,
     total_subject_scheduled_hours: Decimal,
@@ -580,6 +633,8 @@ struct MasterCalendarQuery {
     classroom_id: Option<String>,
     employee_id: Option<String>,
     session: Option<String>,
+    layout: Option<String>,
+    entry_order: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -589,13 +644,22 @@ struct MasterCalendarPrintQuery {
     classroom_id: Option<String>,
     employee_id: Option<String>,
     session: Option<String>,
-    paper: Option<String>,
     orientation: Option<String>,
+    layout: Option<String>,
+    entry_order: Option<String>,
+    compact: Option<String>,
+    page_per_course: Option<String>,
 }
 
 pub struct PosterLegendItem {
     pub name: String,
     pub color_code: String,
+}
+
+struct PosterSheetView {
+    scope_title: String,
+    cal: MasterCalendarMonthView,
+    legend_courses: Vec<PosterLegendItem>,
 }
 
 #[derive(Template)]
@@ -604,7 +668,15 @@ struct MasterCalendarPrintTemplate {
     tr: I18n,
     school: SchoolSettings,
     school_full_address: String,
-    cal: MasterCalendarMonthView,
+    year: i32,
+    month: u32,
+    month_ym: String,
+    prev_ym: String,
+    next_ym: String,
+    month_label: String,
+    year_options: Vec<YearOption>,
+    layout: &'static str,
+    entry_order: &'static str,
     week_rows: usize,
     courses: Vec<CourseOption>,
     classrooms: Vec<Classroom>,
@@ -613,13 +685,13 @@ struct MasterCalendarPrintTemplate {
     selected_classroom_id: i32,
     selected_employee_id: i32,
     selected_session: String,
-    paper: &'static str,
-    paper_lower: &'static str,
     orientation: &'static str,
+    compact: bool,
+    page_per_course: bool,
+    is_all_courses: bool,
     scope_title: String,
     filter_subtitle: String,
-    is_single_course: bool,
-    legend_courses: Vec<PosterLegendItem>,
+    sheets: Vec<PosterSheetView>,
     back_url: String,
     generated_at: String,
 }
@@ -1944,19 +2016,6 @@ fn normalize_session_filter(val: &Option<String>) -> (&'static str, Option<&'sta
     }
 }
 
-fn shorten_course_name(name: &str) -> String {
-    let compact = name
-        .replace("Sportello Orientamento - ", "Orient. - ")
-        .replace("Laboratorio Start-Up Aziendale - ", "Start-Up - ");
-    let chars: Vec<char> = compact.chars().collect();
-    if chars.len() > 26 {
-        let truncated: String = chars[..24].iter().collect();
-        format!("{}…", truncated.trim_end())
-    } else {
-        compact
-    }
-}
-
 async fn resolve_master_month(
     pool: &PgPool,
     month_param: Option<&str>,
@@ -2117,7 +2176,7 @@ async fn build_master_calendar(
             total_hours += r.hours_count;
             active_day_set.insert(r.lesson_date);
         }
-        let course_short = shorten_course_name(&r.course_name);
+        let course_short = abbreviate_course_name(&r.course_name);
         let course_color =
             resolve_course_color(r.course_color.as_deref(), r.course_session_type);
         entries_by_date
@@ -2134,11 +2193,14 @@ async fn build_master_calendar(
                 employee_color: r.employee_color,
                 start_time: r.start_time.format("%H:%M").to_string(),
                 end_time: r.end_time.format("%H:%M").to_string(),
+                hours_count: r.hours_count,
             });
     }
 
     let today = Local::now().date_naive();
     let mut days = Vec::new();
+    let mut holland_left = Vec::new();
+    let mut holland_right = Vec::new();
     let mut cur = grid_start;
     while cur <= grid_end {
         let iso_weekday = cur.weekday().number_from_monday();
@@ -2148,14 +2210,25 @@ async fn build_master_calendar(
             .map(|h| h.name.as_str())
             .collect();
 
-        days.push(MasterCalendarDayView {
+        let in_current_month = cur.year() == year && cur.month() == month;
+        let day_view = MasterCalendarDayView {
             day_number: cur.day(),
-            in_current_month: cur.year() == year && cur.month() == month,
+            weekday_short: tr.weekday_short(cur.weekday()),
+            in_current_month,
             is_weekend: iso_weekday >= 6,
+            is_sunday: iso_weekday == 7,
             is_today: cur == today,
             holiday_name: matching_holidays.join(" / "),
             entries: entries_by_date.remove(&cur).unwrap_or_default(),
-        });
+        };
+        if in_current_month {
+            if day_view.day_number <= 16 {
+                holland_left.push(day_view.clone());
+            } else {
+                holland_right.push(day_view.clone());
+            }
+        }
+        days.push(day_view);
         cur += Duration::days(1);
     }
 
@@ -2167,6 +2240,9 @@ async fn build_master_calendar(
             selected: value == year,
         })
         .collect();
+
+    let layout = normalize_master_layout(query.layout.as_deref());
+    let entry_order = normalize_entry_order(query.entry_order.as_deref());
 
     Ok(MasterCalendarMonthView {
         year,
@@ -2180,7 +2256,26 @@ async fn build_master_calendar(
         active_days: active_day_set.len(),
         year_options,
         days,
+        holland_left,
+        holland_right,
+        layout,
+        entry_order,
+        is_single_course: course_id.is_some(),
     })
+}
+
+fn normalize_master_layout(val: Option<&str>) -> &'static str {
+    match val.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("holland") => "holland",
+        _ => "grid",
+    }
+}
+
+fn normalize_entry_order(val: Option<&str>) -> &'static str {
+    match val.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("staff_first") => "staff_first",
+        _ => "subject_first",
+    }
 }
 
 async fn master_calendar_page(
@@ -2214,6 +2309,8 @@ async fn master_calendar_page(
     .await?;
 
     let (selected_session, _) = normalize_session_filter(&query.session);
+    let selected_layout = cal.layout;
+    let selected_entry_order = cal.entry_order;
 
     Ok(HtmlTemplate(MasterCalendarPageTemplate {
         active_nav: "calendar",
@@ -2227,6 +2324,8 @@ async fn master_calendar_page(
         selected_classroom_id: parse_opt_i32(&query.classroom_id).unwrap_or(0),
         selected_employee_id: parse_opt_i32(&query.employee_id).unwrap_or(0),
         selected_session: selected_session.to_string(),
+        selected_layout,
+        selected_entry_order,
     }))
 }
 
@@ -2239,18 +2338,95 @@ async fn master_calendar_grid_partial(
     Ok(HtmlTemplate(MasterCalendarGridPartialTemplate { tr, cal }))
 }
 
-fn normalize_paper_size(val: Option<&str>) -> (&'static str, &'static str) {
-    match val.map(str::trim).map(str::to_uppercase).as_deref() {
-        Some("A4") => ("A4", "a4"),
-        Some("A2") => ("A2", "a2"),
-        Some("A1") => ("A1", "a1"),
-        _ => ("A3", "a3"),
+fn abbreviate_course_name(name: &str) -> String {
+    let compact = name
+        .replace("Sportello Orientamento - ", "Orient. - ")
+        .replace("Laboratorio Start-Up Aziendale - ", "Start-Up - ");
+    let chars: Vec<char> = compact.chars().collect();
+    if chars.len() > 16 {
+        let truncated: String = chars[..15].iter().collect();
+        format!(
+            "{}.",
+            truncated.trim_end_matches(|c: char| c.is_whitespace() || c == '.' || c == '-')
+        )
+    } else {
+        compact
     }
 }
 
-fn normalize_orientation(val: Option<&str>) -> &'static str {
+fn filter_master_calendar_for_course(
+    base: &MasterCalendarMonthView,
+    course_id: i32,
+) -> MasterCalendarMonthView {
+    let mut total_lessons: usize = 0;
+    let mut total_hours = Decimal::ZERO;
+    let mut active_days: usize = 0;
+
+    let filter_day = |d: &MasterCalendarDayView| -> MasterCalendarDayView {
+        let entries: Vec<MasterEntryChip> = d
+            .entries
+            .iter()
+            .filter(|e| e.course_id == course_id)
+            .cloned()
+            .collect();
+        MasterCalendarDayView {
+            day_number: d.day_number,
+            weekday_short: d.weekday_short,
+            in_current_month: d.in_current_month,
+            is_weekend: d.is_weekend,
+            is_sunday: d.is_sunday,
+            is_today: d.is_today,
+            holiday_name: d.holiday_name.clone(),
+            entries,
+        }
+    };
+
+    let days: Vec<MasterCalendarDayView> = base
+        .days
+        .iter()
+        .map(|d| {
+            let fd = filter_day(d);
+            if fd.in_current_month && !fd.entries.is_empty() {
+                active_days += 1;
+                for e in &fd.entries {
+                    total_lessons += 1;
+                    total_hours += e.hours_count;
+                }
+            }
+            fd
+        })
+        .collect();
+
+    let holland_left: Vec<MasterCalendarDayView> =
+        base.holland_left.iter().map(filter_day).collect();
+    let holland_right: Vec<MasterCalendarDayView> =
+        base.holland_right.iter().map(filter_day).collect();
+
+    MasterCalendarMonthView {
+        year: base.year,
+        month: base.month,
+        month_ym: base.month_ym.clone(),
+        prev_ym: base.prev_ym.clone(),
+        next_ym: base.next_ym.clone(),
+        month_label: base.month_label.clone(),
+        total_lessons,
+        total_hours,
+        active_days,
+        year_options: Vec::new(),
+        days,
+        holland_left,
+        holland_right,
+        layout: base.layout,
+        entry_order: base.entry_order,
+        is_single_course: true,
+    }
+}
+
+fn normalize_orientation(val: Option<&str>, default_portrait: bool) -> &'static str {
     match val.map(str::trim).map(str::to_lowercase).as_deref() {
         Some("portrait") => "portrait",
+        Some("landscape") => "landscape",
+        _ if default_portrait => "portrait",
         _ => "landscape",
     }
 }
@@ -2268,6 +2444,9 @@ async fn master_calendar_print_page(
     Extension(tr): Extension<I18n>,
     Query(query): Query<MasterCalendarPrintQuery>,
 ) -> Result<impl IntoResponse, AppError> {
+    let layout = normalize_master_layout(query.layout.as_deref());
+    let entry_order = normalize_entry_order(query.entry_order.as_deref());
+
     let mc_query = MasterCalendarQuery {
         month: query.month.clone(),
         jump_year: None,
@@ -2276,13 +2455,17 @@ async fn master_calendar_print_page(
         classroom_id: query.classroom_id.clone(),
         employee_id: query.employee_id.clone(),
         session: query.session.clone(),
+        layout: Some(layout.to_string()),
+        entry_order: Some(entry_order.to_string()),
     };
 
     let cal = build_master_calendar(&state.pool, &mc_query, tr).await?;
     let week_rows = (cal.days.len() / 7).max(1);
 
-    let (paper, paper_lower) = normalize_paper_size(query.paper.as_deref());
-    let orientation = normalize_orientation(query.orientation.as_deref());
+    let is_holland = layout == "holland";
+    let orientation = normalize_orientation(query.orientation.as_deref(), is_holland);
+    let compact = parse_bool_flag(&query.compact);
+    let page_per_course_requested = parse_bool_flag(&query.page_per_course);
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
@@ -2348,6 +2531,8 @@ async fn master_calendar_print_page(
     let (selected_session, _) = normalize_session_filter(&query.session);
 
     let is_single_course = selected_course_id > 0;
+    let is_all_courses = !is_single_course;
+    let page_per_course = is_all_courses && page_per_course_requested;
     let scope_title = if is_single_course {
         course_rows
             .iter()
@@ -2434,15 +2619,62 @@ async fn master_calendar_print_page(
     if selected_session != "ALL" {
         back_params.push(format!("session={selected_session}"));
     }
+    if layout != "grid" {
+        back_params.push(format!("layout={layout}"));
+    }
+    if entry_order != "subject_first" {
+        back_params.push(format!("entry_order={entry_order}"));
+    }
     let back_url = format!("/calendar?{}", back_params.join("&"));
 
     let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
+
+    let year = cal.year;
+    let month = cal.month;
+    let month_ym = cal.month_ym.clone();
+    let prev_ym = cal.prev_ym.clone();
+    let next_ym = cal.next_ym.clone();
+    let month_label = cal.month_label.clone();
+    let year_options = cal.year_options.clone();
+
+    let sheets: Vec<PosterSheetView> = if page_per_course && !active_course_ids.is_empty() {
+        course_rows
+            .iter()
+            .filter(|c| active_course_ids.contains(&c.id))
+            .map(|c| {
+                let color_code =
+                    resolve_course_color(c.color_code.as_deref(), c.session_type);
+                PosterSheetView {
+                    scope_title: c.name.clone(),
+                    cal: filter_master_calendar_for_course(&cal, c.id),
+                    legend_courses: vec![PosterLegendItem {
+                        name: c.name.clone(),
+                        color_code,
+                    }],
+                }
+            })
+            .collect()
+    } else {
+        vec![PosterSheetView {
+            scope_title: scope_title.clone(),
+            cal,
+            legend_courses,
+        }]
+    };
 
     Ok(HtmlTemplate(MasterCalendarPrintTemplate {
         tr,
         school,
         school_full_address,
-        cal,
+        year,
+        month,
+        month_ym,
+        prev_ym,
+        next_ym,
+        month_label,
+        year_options,
+        layout,
+        entry_order,
         week_rows,
         courses,
         classrooms,
@@ -2451,13 +2683,13 @@ async fn master_calendar_print_page(
         selected_classroom_id,
         selected_employee_id,
         selected_session: selected_session.to_string(),
-        paper,
-        paper_lower,
         orientation,
+        compact,
+        page_per_course,
+        is_all_courses,
         scope_title,
         filter_subtitle,
-        is_single_course,
-        legend_courses,
+        sheets,
         back_url,
         generated_at,
     }))
@@ -2469,8 +2701,10 @@ struct PrintScheduleDbRow {
     start_time: NaiveTime,
     end_time: NaiveTime,
     hours_count: Decimal,
+    subject_id: i32,
     subject_name: String,
     subject_category: String,
+    employee_id: i32,
     employee_name: String,
     classroom_name: String,
 }
@@ -2524,10 +2758,18 @@ fn format_school_address(school: &SchoolSettings) -> String {
     }
 }
 
+fn normalize_course_print_group(raw: Option<&str>) -> &'static str {
+    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("month") => "month",
+        _ => "all",
+    }
+}
+
 async fn course_print_page(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
+    Query(query): Query<CoursePrintQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
     let header = build_course_header(&state.pool, &course, tr).await?;
@@ -2559,14 +2801,16 @@ async fn course_print_page(
 
     let school_full_address = format_school_address(&school);
 
-    let rows = sqlx::query_as::<_, PrintScheduleDbRow>(
+    let all_rows = sqlx::query_as::<_, PrintScheduleDbRow>(
         "SELECT
              se.lesson_date,
              se.start_time,
              se.end_time,
              se.hours_count,
+             se.subject_id,
              s.name AS subject_name,
              s.category AS subject_category,
+             se.employee_id,
              e.first_name || ' ' || e.last_name AS employee_name,
              cl.name AS classroom_name
          FROM schedule_entries se
@@ -2580,27 +2824,239 @@ async fn course_print_page(
     .fetch_all(&state.pool)
     .await?;
 
-    let lessons: Vec<PrintLessonRow> = rows
+    let (subjects_summary, _, _) = fetch_course_subjects_split(&state.pool, course_id).await?;
+
+    // Collect course active years (from scheduled lessons + course start/projected end)
+    let mut active_years_set: std::collections::BTreeSet<i32> = all_rows
+        .iter()
+        .map(|r| r.lesson_date.year())
+        .collect();
+    if active_years_set.is_empty() {
+        active_years_set.insert(course.start_date.year());
+        if let Ok(end_d) = NaiveDate::parse_from_str(&header.projected_end_date, "%Y-%m-%d") {
+            active_years_set.insert(end_d.year());
+        }
+    }
+
+    // Collect all subjects assigned to this course (course_subjects UNION scheduled subjects)
+    let mut subject_map: HashMap<i32, String> = HashMap::new();
+    for s in &subjects_summary {
+        subject_map.insert(s.subject_id as i32, s.subject_name.clone());
+    }
+    for r in &all_rows {
+        subject_map
+            .entry(r.subject_id)
+            .or_insert_with(|| r.subject_name.clone());
+    }
+    let mut subject_options: Vec<PrintFilterOption> = subject_map
         .into_iter()
-        .enumerate()
-        .map(|(i, row)| PrintLessonRow {
+        .map(|(id, name)| PrintFilterOption { id, name })
+        .collect();
+    subject_options.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+
+    // Collect all staff assigned to this course (scheduled staff UNION qualified staff for course subjects)
+    let qualified_staff: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT DISTINCT e.id, e.first_name || ' ' || e.last_name AS full_name
+         FROM employees e
+         JOIN employee_subjects es ON es.employee_id = e.id
+         JOIN course_subjects cs ON cs.subject_id = es.subject_id
+         WHERE cs.course_id = $1
+         ORDER BY full_name ASC, e.id ASC",
+    )
+    .bind(course_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut staff_map: HashMap<i32, String> = HashMap::new();
+    for (id, name) in qualified_staff {
+        staff_map.insert(id, name);
+    }
+    for r in &all_rows {
+        staff_map
+            .entry(r.employee_id)
+            .or_insert_with(|| r.employee_name.clone());
+    }
+    let mut staff_options: Vec<PrintFilterOption> = staff_map
+        .into_iter()
+        .map(|(id, name)| PrintFilterOption { id, name })
+        .collect();
+    staff_options.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+
+    // Parse filters
+    let group_mode = normalize_course_print_group(query.group.as_deref());
+    let selected_subject_id = parse_opt_i32(&query.subject_id).unwrap_or(0);
+    let selected_staff_id = parse_opt_i32(&query.staff_id).unwrap_or(0);
+
+    // Resolve course first & last scheduled (year, month)
+    let first_course_ym: (i32, u32) = all_rows
+        .first()
+        .map(|r| (r.lesson_date.year(), r.lesson_date.month()))
+        .unwrap_or((course.start_date.year(), course.start_date.month()));
+
+    let last_course_ym: (i32, u32) = all_rows
+        .last()
+        .map(|r| (r.lesson_date.year(), r.lesson_date.month()))
+        .or_else(|| {
+            NaiveDate::parse_from_str(&header.projected_end_date, "%Y-%m-%d")
+                .ok()
+                .map(|d| (d.year(), d.month()))
+        })
+        .unwrap_or((course.start_date.year(), course.start_date.month()));
+
+    // Parse From month & year (default: "all" + course start year)
+    let from_month_raw = query.from_month.as_deref().map(str::trim).unwrap_or("");
+    let parsed_from_month: Option<u32> = from_month_raw
+        .parse::<u32>()
+        .ok()
+        .filter(|m| (1..=12).contains(m));
+    let use_from_all = parsed_from_month.is_none();
+    let selected_from_month = parsed_from_month
+        .map(|m| m.to_string())
+        .unwrap_or_else(|| "all".to_string());
+    let selected_from_year = parse_opt_i32(&query.from_year)
+        .filter(|y| (1970..=2200).contains(y))
+        .unwrap_or(first_course_ym.0);
+
+    // Parse To month & year (default: "last_course_month" + course last year)
+    let to_month_raw = query.to_month.as_deref().map(str::trim).unwrap_or("");
+    let parsed_to_month: Option<u32> = if to_month_raw.is_empty()
+        || to_month_raw.eq_ignore_ascii_case("last_course_month")
+    {
+        None
+    } else {
+        to_month_raw
+            .parse::<u32>()
+            .ok()
+            .filter(|m| (1..=12).contains(m))
+    };
+    let use_last_course_month = parsed_to_month.is_none();
+    let selected_to_month = parsed_to_month
+        .map(|m| m.to_string())
+        .unwrap_or_else(|| "last_course_month".to_string());
+    let selected_to_year = parse_opt_i32(&query.to_year)
+        .filter(|y| (1970..=2200).contains(y))
+        .unwrap_or(last_course_ym.0);
+
+    active_years_set.insert(selected_from_year);
+    active_years_set.insert(selected_to_year);
+
+    let from_year_options: Vec<YearOption> = active_years_set
+        .iter()
+        .copied()
+        .map(|y| YearOption {
+            value: y,
+            selected: y == selected_from_year,
+        })
+        .collect();
+    let to_year_options: Vec<YearOption> = active_years_set
+        .iter()
+        .copied()
+        .map(|y| YearOption {
+            value: y,
+            selected: y == selected_to_year,
+        })
+        .collect();
+
+    let from_bound: Option<(i32, u32)> = parsed_from_month.map(|m| (selected_from_year, m));
+    let to_bound: Option<(i32, u32)> = parsed_to_month.map(|m| (selected_to_year, m));
+
+    let has_active_filters = !use_from_all
+        || !use_last_course_month
+        || selected_subject_id > 0
+        || selected_staff_id > 0;
+
+    let filtered_rows: Vec<&PrintScheduleDbRow> = all_rows
+        .iter()
+        .filter(|r| {
+            if selected_subject_id > 0 && r.subject_id != selected_subject_id {
+                return false;
+            }
+            if selected_staff_id > 0 && r.employee_id != selected_staff_id {
+                return false;
+            }
+            let ym = (r.lesson_date.year(), r.lesson_date.month());
+            if let Some(fb) = from_bound {
+                if ym < fb {
+                    return false;
+                }
+            }
+            if let Some(tb) = to_bound {
+                if ym > tb {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    let mut filtered_scheduled_hours = Decimal::ZERO;
+    let mut lessons: Vec<PrintLessonRow> = Vec::with_capacity(filtered_rows.len());
+    let mut month_groups: Vec<PrintMonthGroup> = Vec::new();
+    let mut cur_ym: Option<(i32, u32)> = None;
+
+    for (i, row) in filtered_rows.iter().enumerate() {
+        let hrs = row.hours_count.normalize();
+        filtered_scheduled_hours += row.hours_count;
+        let item = PrintLessonRow {
             index: i + 1,
             date: row.lesson_date.format("%d-%m-%Y").to_string(),
+            day_num: row.lesson_date.format("%d").to_string(),
             weekday: tr.weekday_short(row.lesson_date.weekday()),
             time_window: format!(
                 "{}–{}",
                 row.start_time.format("%H:%M"),
                 row.end_time.format("%H:%M")
             ),
-            hours: row.hours_count.normalize(),
-            subject_name: row.subject_name,
-            category: row.subject_category,
-            employee_name: row.employee_name,
-            classroom_name: row.classroom_name,
-        })
-        .collect();
+            hours: hrs,
+            subject_name: row.subject_name.clone(),
+            category: row.subject_category.clone(),
+            employee_name: row.employee_name.clone(),
+            classroom_name: row.classroom_name.clone(),
+        };
 
-    let (subjects_summary, _, _) = fetch_course_subjects_split(&state.pool, course_id).await?;
+        if group_mode == "month" {
+            let ym = (row.lesson_date.year(), row.lesson_date.month());
+            if cur_ym != Some(ym) {
+                cur_ym = Some(ym);
+                month_groups.push(PrintMonthGroup {
+                    month_label: format!("{} {}", tr.month_name(ym.1), ym.0),
+                    lesson_count: 0,
+                    subtotal_hours: Decimal::ZERO,
+                    lessons: Vec::new(),
+                });
+            }
+            if let Some(grp) = month_groups.last_mut() {
+                grp.lesson_count += 1;
+                grp.subtotal_hours += row.hours_count;
+                grp.lessons.push(item.clone());
+            }
+        }
+        lessons.push(item);
+    }
+    for grp in &mut month_groups {
+        grp.subtotal_hours = grp.subtotal_hours.normalize();
+    }
+
+    let mut csv_params: Vec<String> = Vec::new();
+    if let Some(fm) = parsed_from_month {
+        csv_params.push(format!("from_month={fm}"));
+        csv_params.push(format!("from_year={selected_from_year}"));
+    }
+    if let Some(tm) = parsed_to_month {
+        csv_params.push(format!("to_month={tm}"));
+        csv_params.push(format!("to_year={selected_to_year}"));
+    }
+    if selected_subject_id > 0 {
+        csv_params.push(format!("subject_id={selected_subject_id}"));
+    }
+    if selected_staff_id > 0 {
+        csv_params.push(format!("staff_id={selected_staff_id}"));
+    }
+    let csv_download_url = if csv_params.is_empty() {
+        format!("/api/courses/{course_id}/export/csv")
+    } else {
+        format!("/api/courses/{course_id}/export/csv?{}", csv_params.join("&"))
+    };
 
     let mut total_required_hours = Decimal::ZERO;
     let mut total_subject_scheduled_hours = Decimal::ZERO;
@@ -2619,7 +3075,22 @@ async fn course_print_page(
         school,
         school_full_address,
         header,
+        group_mode,
+        selected_from_month,
+        use_from_all,
+        from_year_options,
+        selected_to_month,
+        use_last_course_month,
+        to_year_options,
+        subject_options,
+        staff_options,
+        selected_subject_id,
+        selected_staff_id,
+        has_active_filters,
         lessons,
+        month_groups,
+        filtered_scheduled_hours: filtered_scheduled_hours.normalize(),
+        csv_download_url,
         subjects_summary,
         total_required_hours: total_required_hours.normalize(),
         total_subject_scheduled_hours: total_subject_scheduled_hours.normalize(),
@@ -3494,4 +3965,339 @@ async fn help_page(
         school_name,
         generated_at,
     }))
+}
+
+#[cfg(test)]
+mod master_calendar_tests {
+    use super::*;
+    use crate::i18n::Lang;
+
+    fn sample_month(
+        lang: Lang,
+        layout: &'static str,
+        entry_order: &'static str,
+        is_single_course: bool,
+    ) -> MasterCalendarMonthView {
+        let tr = I18n::new(lang);
+        let mut days = Vec::new();
+        let mut holland_left = Vec::new();
+        let mut holland_right = Vec::new();
+
+        for d in 1..=31u32 {
+            let date = NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+            let iso_wd = date.weekday().number_from_monday();
+            let holiday_name = match d {
+                1 => "Capodanno".to_string(),
+                6 => "Epifania".to_string(),
+                _ => String::new(),
+            };
+            let entries = if d == 11 {
+                vec![MasterEntryChip {
+                    course_id: 1,
+                    course_name: "Addetto Amministrativo".to_string(),
+                    course_short: abbreviate_course_name("Addetto Amministrativo"),
+                    course_color: "#2563eb".to_string(),
+                    subject_name: "Contabilità Generale".to_string(),
+                    classroom_name: "Aula Magna".to_string(),
+                    employee_name: "Maria Rossi".to_string(),
+                    employee_color: "#16a34a".to_string(),
+                    start_time: "08:30".to_string(),
+                    end_time: "12:30".to_string(),
+                    hours_count: Decimal::from(4),
+                }]
+            } else {
+                Vec::new()
+            };
+            let day_view = MasterCalendarDayView {
+                day_number: d,
+                weekday_short: tr.weekday_short(date.weekday()),
+                in_current_month: true,
+                is_weekend: iso_wd >= 6,
+                is_sunday: iso_wd == 7,
+                is_today: false,
+                holiday_name,
+                entries,
+            };
+            if d <= 16 {
+                holland_left.push(day_view.clone());
+            } else {
+                holland_right.push(day_view.clone());
+            }
+            days.push(day_view);
+        }
+
+        MasterCalendarMonthView {
+            year: 2027,
+            month: 1,
+            month_ym: "2027-01".to_string(),
+            prev_ym: "2026-12".to_string(),
+            next_ym: "2027-02".to_string(),
+            month_label: format!("{} 2027", tr.month_name(1)),
+            total_lessons: 1,
+            total_hours: Decimal::from(4),
+            active_days: 1,
+            year_options: vec![YearOption { value: 2027, selected: true }],
+            days,
+            holland_left,
+            holland_right,
+            layout,
+            entry_order,
+            is_single_course,
+        }
+    }
+
+    #[test]
+    fn normalizers_respect_defaults_and_options() {
+        assert_eq!(normalize_master_layout(None), "grid");
+        assert_eq!(normalize_master_layout(Some("holland")), "holland");
+        assert_eq!(normalize_master_layout(Some("HOLLAND")), "holland");
+        assert_eq!(normalize_master_layout(Some("invalid")), "grid");
+
+        assert_eq!(normalize_entry_order(None), "subject_first");
+        assert_eq!(normalize_entry_order(Some("staff_first")), "staff_first");
+        assert_eq!(normalize_entry_order(Some("other")), "subject_first");
+
+        assert_eq!(normalize_orientation(None, false), "landscape");
+        assert_eq!(normalize_orientation(None, true), "portrait");
+    }
+
+    #[test]
+    fn grid_and_holland_render_expected_order_columns_and_red_days() {
+        // All Courses (3-row cards: Row 1 time + course, Row 2 subject/staff, Row 3 room + staff/subject)
+        let grid_all_subj = MasterCalendarGridPartialTemplate {
+            tr: I18n::new(Lang::En),
+            cal: sample_month(Lang::En, "grid", "subject_first", false),
+        }
+        .render()
+        .unwrap();
+        assert!(grid_all_subj.contains("class=\"calendar-grid\""));
+        assert!(!grid_all_subj.contains("class=\"holland-calendar\""));
+        assert!(grid_all_subj.contains("<div class=\"lesson-chip-time\">08:30–12:30 · Addetto Amministrativo</div>"));
+        assert!(grid_all_subj.contains("<div class=\"lesson-chip-subject\">Contabilità Generale</div>"));
+        assert!(grid_all_subj.contains("<div class=\"lesson-chip-meta\">Aula Magna · Maria Rossi</div>"));
+
+        let grid_all_staff = MasterCalendarGridPartialTemplate {
+            tr: I18n::new(Lang::En),
+            cal: sample_month(Lang::En, "grid", "staff_first", false),
+        }
+        .render()
+        .unwrap();
+        assert!(grid_all_staff.contains("<div class=\"lesson-chip-time\">08:30–12:30 · Addetto Amministrativo</div>"));
+        assert!(grid_all_staff.contains("<div class=\"lesson-chip-subject\">Maria Rossi</div>"));
+        assert!(grid_all_staff.contains("<div class=\"lesson-chip-meta\">Aula Magna · Contabilità Generale</div>"));
+
+        // Single Course (compact 2-row cards: no course row repeated)
+        let grid_single = MasterCalendarGridPartialTemplate {
+            tr: I18n::new(Lang::En),
+            cal: sample_month(Lang::En, "grid", "subject_first", true),
+        }
+        .render()
+        .unwrap();
+        assert!(!grid_single.contains("class=\"lesson-chip-time\""));
+        assert!(grid_single.contains("<div class=\"lesson-chip-subject\">08:30–12:30 · Contabilità Generale</div>"));
+        assert!(grid_single.contains("<div class=\"lesson-chip-meta\">Aula Magna · Maria Rossi</div>"));
+
+        let holland_all_it = MasterCalendarGridPartialTemplate {
+            tr: I18n::new(Lang::It),
+            cal: sample_month(Lang::It, "holland", "staff_first", false),
+        }
+        .render()
+        .unwrap();
+        assert!(holland_all_it.contains("class=\"holland-calendar\""));
+        assert!(!holland_all_it.contains("class=\"calendar-grid\""));
+        assert!(holland_all_it.contains("<span class=\"holland-day-wd\">Dom</span>"));
+        assert!(holland_all_it.contains("is-red-day"));
+        let cols: Vec<&str> = holland_all_it.split("<div class=\"holland-col\">").collect();
+        assert_eq!(cols.len(), 3);
+        assert!(cols[1].contains("<span class=\"holland-day-num\">16</span>"));
+        assert!(!cols[1].contains("<span class=\"holland-day-num\">17</span>"));
+        assert!(cols[2].contains("<span class=\"holland-day-num\">17</span>"));
+        assert!(cols[2].contains("<span class=\"holland-day-num\">31</span>"));
+        assert!(cols[1].contains("class=\"holland-lesson-course\""));
+        assert!(cols[1].contains("Addetto Amministrativo"));
+        let row1_idx = cols[1].find("class=\"holland-lesson-row1\"").unwrap();
+        let row_slice = &cols[1][row1_idx..];
+        let h_staff = row_slice.find("Maria Rossi").unwrap();
+        let h_subj = row_slice.find("Contabilità Generale").unwrap();
+        assert!(h_staff < h_subj, "holland staff_first should render staff before subject");
+
+        let holland_single = MasterCalendarGridPartialTemplate {
+            tr: I18n::new(Lang::En),
+            cal: sample_month(Lang::En, "holland", "subject_first", true),
+        }
+        .render()
+        .unwrap();
+        assert!(!holland_single.contains("class=\"holland-lesson-course\""));
+    }
+
+    #[test]
+    fn print_template_defaults_and_holland_rendering() {
+        let school = SchoolSettings {
+            id: 1,
+            name: "Test Academy".to_string(),
+            legal_representative: None,
+            accreditation_code: Some("ACC1".to_string()),
+            accreditation_details: None,
+            address: Some("Via Roma 1".to_string()),
+            city: Some("Corato".to_string()),
+            postal_code: Some("70033".to_string()),
+            province: Some("BA".to_string()),
+            phone: None,
+            fax: None,
+            email: None,
+            default_language: "it".to_string(),
+        };
+        // All Courses print Holland (3-row chip with course name)
+        let cal_all = sample_month(Lang::It, "holland", "staff_first", false);
+        let html_all = MasterCalendarPrintTemplate {
+            tr: I18n::new(Lang::It),
+            school: school.clone(),
+            school_full_address: "Via Roma 1".to_string(),
+            year: 2027,
+            month: 1,
+            month_ym: "2027-01".to_string(),
+            prev_ym: "2026-12".to_string(),
+            next_ym: "2027-02".to_string(),
+            month_label: "Gennaio 2027".to_string(),
+            year_options: vec![YearOption { value: 2027, selected: true }],
+            layout: "holland",
+            entry_order: "staff_first",
+            week_rows: 5,
+            courses: vec![],
+            classrooms: vec![],
+            employees: vec![],
+            selected_course_id: 0,
+            selected_classroom_id: 0,
+            selected_employee_id: 0,
+            selected_session: "ALL".to_string(),
+            orientation: "portrait",
+            compact: false,
+            page_per_course: false,
+            is_all_courses: true,
+            scope_title: "Tutti i corsi".to_string(),
+            filter_subtitle: String::new(),
+            sheets: vec![PosterSheetView {
+                scope_title: "Tutti i corsi".to_string(),
+                cal: cal_all,
+                legend_courses: vec![],
+            }],
+            back_url: "/calendar?month=2027-01&layout=holland&entry_order=staff_first".to_string(),
+            generated_at: "23-12-2026 19:00".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(html_all.contains("size: A4 portrait;"));
+        assert!(!html_all.contains("id=\"pt-paper\""));
+        assert!(!html_all.contains("layout-holland single-course-boost"));
+        assert!(html_all.contains("id=\"pt-compact\""));
+        assert!(html_all.contains("id=\"pt-page-per-course\""));
+        assert!(html_all.contains("layout-holland"));
+        assert!(html_all.contains("class=\"poster-holland\""));
+        assert!(html_all.contains("class=\"poster-holland-top\""));
+        assert!(html_all.contains("Addetto Amministrativo"));
+        assert!(html_all.contains("Calendario Olandese"));
+        assert!(html_all.contains("Ora e Personale / Aula e Materia"));
+        assert!(html_all.contains("toolbar-row-primary"));
+        assert!(html_all.contains("toolbar-row-secondary"));
+        assert!(html_all.contains("tb-field-course"));
+        assert!(html_all.contains("tb-field-order"));
+        assert!(html_all.contains("<label for=\"pt-employee\">Personale</label>"));
+
+        // Compact mode + 1 page per course rendering check
+        let cal_course_1 = filter_master_calendar_for_course(
+            &sample_month(Lang::En, "grid", "subject_first", false),
+            1,
+        );
+        assert_eq!(cal_course_1.total_lessons, 1);
+        assert_eq!(cal_course_1.total_hours, Decimal::from(4));
+        assert!(cal_course_1.is_single_course);
+
+        let cal_compact_all = sample_month(Lang::En, "grid", "subject_first", false);
+        let html_compact = MasterCalendarPrintTemplate {
+            tr: I18n::new(Lang::En),
+            school: school.clone(),
+            school_full_address: "Via Roma 1".to_string(),
+            year: 2027,
+            month: 1,
+            month_ym: "2027-01".to_string(),
+            prev_ym: "2026-12".to_string(),
+            next_ym: "2027-02".to_string(),
+            month_label: "January 2027".to_string(),
+            year_options: vec![YearOption { value: 2027, selected: true }],
+            layout: "grid",
+            entry_order: "subject_first",
+            week_rows: 5,
+            courses: vec![],
+            classrooms: vec![],
+            employees: vec![],
+            selected_course_id: 0,
+            selected_classroom_id: 0,
+            selected_employee_id: 0,
+            selected_session: "ALL".to_string(),
+            orientation: "landscape",
+            compact: true,
+            page_per_course: false,
+            is_all_courses: true,
+            scope_title: "All Courses".to_string(),
+            filter_subtitle: String::new(),
+            sheets: vec![PosterSheetView {
+                scope_title: "All Courses".to_string(),
+                cal: cal_compact_all,
+                legend_courses: vec![],
+            }],
+            back_url: "/calendar?month=2027-01".to_string(),
+            generated_at: "23-12-2026 19:00".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(html_compact.contains("layout-grid is-compact\""));
+        assert!(!html_compact.contains("layout-grid single-course-boost"));
+        assert!(html_compact.contains("class=\"poster-chip-compact\""));
+        assert!(!html_compact.contains("class=\"poster-chip-top\""));
+
+        // Single Course print Grid (compact 2-row chip without poster-chip-top, no page_per_course checkbox)
+        let cal_single = sample_month(Lang::En, "grid", "subject_first", true);
+        let html_single_grid = MasterCalendarPrintTemplate {
+            tr: I18n::new(Lang::En),
+            school,
+            school_full_address: "Via Roma 1".to_string(),
+            year: 2027,
+            month: 1,
+            month_ym: "2027-01".to_string(),
+            prev_ym: "2026-12".to_string(),
+            next_ym: "2027-02".to_string(),
+            month_label: "January 2027".to_string(),
+            year_options: vec![YearOption { value: 2027, selected: true }],
+            layout: "grid",
+            entry_order: "subject_first",
+            week_rows: 5,
+            courses: vec![],
+            classrooms: vec![],
+            employees: vec![],
+            selected_course_id: 1,
+            selected_classroom_id: 0,
+            selected_employee_id: 0,
+            selected_session: "ALL".to_string(),
+            orientation: "landscape",
+            compact: false,
+            page_per_course: false,
+            is_all_courses: false,
+            scope_title: "Addetto Amministrativo".to_string(),
+            filter_subtitle: String::new(),
+            sheets: vec![PosterSheetView {
+                scope_title: "Addetto Amministrativo".to_string(),
+                cal: cal_single,
+                legend_courses: vec![],
+            }],
+            back_url: "/calendar?month=2027-01&course_id=1".to_string(),
+            generated_at: "23-12-2026 19:00".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(html_single_grid.contains("size: A4 landscape;"));
+        assert!(html_single_grid.contains("layout-grid single-course-boost\""));
+        assert!(!html_single_grid.contains("class=\"poster-chip-top\""));
+        assert!(!html_single_grid.contains("id=\"pt-page-per-course\""));
+        assert!(html_single_grid.contains("Contabilità Generale"));
+    }
 }

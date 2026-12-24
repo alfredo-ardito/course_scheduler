@@ -63,6 +63,77 @@
     <span><strong>{{ cal.total_hours }}</strong> {{ tr.t("master.total_hours_across") }} <strong>{{ cal.active_days }}</strong> {{ tr.t("master.active_days") }}</span>
   </div>
 
+  {% if cal.layout == "holland" %}
+  <div class="holland-calendar" aria-label="{{ cal.month_label }}">
+    <div class="holland-banner">
+      <h3 class="holland-banner-title">{{ cal.month_label }}</h3>
+      <span class="holland-banner-meta">{{ cal.total_lessons }} {{ tr.t("master.lessons_word") }} · {{ cal.total_hours }}h</span>
+    </div>
+    <div class="holland-columns">
+      <div class="holland-col">
+        {% for day in cal.holland_left %}
+        <div class="holland-day-row {% if day.is_sunday || !day.holiday_name.is_empty() %}is-red-day{% endif %} {% if day.is_today %}is-today{% endif %}">
+          <div class="holland-day-badge">
+            <span class="holland-day-num">{{ day.day_number }}</span>
+            <span class="holland-day-wd">{{ day.weekday_short }}</span>
+          </div>
+          <div class="holland-day-content">
+            {% if !day.holiday_name.is_empty() %}
+            <span class="holland-holiday-pill" title="{{ day.holiday_name }}">{{ day.holiday_name }}</span>
+            {% endif %}
+            {% for e in day.entries %}
+            <a class="holland-lesson"
+               href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
+               style="--chip-color: {{ e.course_color }};"
+               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
+              {% if !cal.is_single_course %}
+              <div class="holland-lesson-course"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {{ e.course_name }}</div>
+              <div class="holland-lesson-row1">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+              <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% else %}
+              <div class="holland-lesson-row1"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+              <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% endif %}
+            </a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="holland-col">
+        {% for day in cal.holland_right %}
+        <div class="holland-day-row {% if day.is_sunday || !day.holiday_name.is_empty() %}is-red-day{% endif %} {% if day.is_today %}is-today{% endif %}">
+          <div class="holland-day-badge">
+            <span class="holland-day-num">{{ day.day_number }}</span>
+            <span class="holland-day-wd">{{ day.weekday_short }}</span>
+          </div>
+          <div class="holland-day-content">
+            {% if !day.holiday_name.is_empty() %}
+            <span class="holland-holiday-pill" title="{{ day.holiday_name }}">{{ day.holiday_name }}</span>
+            {% endif %}
+            {% for e in day.entries %}
+            <a class="holland-lesson"
+               href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
+               style="--chip-color: {{ e.course_color }};"
+               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
+              {% if !cal.is_single_course %}
+              <div class="holland-lesson-course"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {{ e.course_name }}</div>
+              <div class="holland-lesson-row1">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+              <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% else %}
+              <div class="holland-lesson-row1"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+              <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% endif %}
+            </a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% else %}
   <div class="calendar-grid" role="grid" aria-label="{{ cal.month_label }}">
     <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.mon") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.mon") }}</span></div>
     <div class="calendar-weekday" role="columnheader"><span class="wd-full">{{ tr.t("wd.tue") }}</span><span class="wd-short" aria-hidden="true">{{ tr.t("wd_n.tue") }}</span></div>
@@ -86,14 +157,20 @@
       {% for e in day.entries %}
       <a class="lesson-chip"
          href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
-         style="--chip-color: {{ e.employee_color }};"
+         style="--chip-color: {% if cal.is_single_course %}{{ e.employee_color }}{% else %}{{ e.course_color }}{% endif %};"
          title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
-        <div class="lesson-chip-subject">{{ e.start_time }} · {{ e.course_short }}</div>
-        <div class="lesson-chip-meta"><em>{{ e.subject_name }}</em></div>
-        <div class="lesson-chip-meta">{{ e.classroom_name }} · {{ e.employee_name }}</div>
+        {% if !cal.is_single_course %}
+        <div class="lesson-chip-time">{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }}</div>
+        <div class="lesson-chip-subject">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+        <div class="lesson-chip-meta">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+        {% else %}
+        <div class="lesson-chip-subject">{{ e.start_time }}–{{ e.end_time }} · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
+        <div class="lesson-chip-meta">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+        {% endif %}
       </a>
       {% endfor %}
     </div>
     {% endfor %}
   </div>
+  {% endif %}
 </div>

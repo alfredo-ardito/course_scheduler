@@ -80,6 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let protected = Router::new()
         .merge(routes::pages::router())
+        .merge(routes::matrix::router())
         .merge(routes::reports::router())
         .merge(routes::backup::router())
         .merge(audit::router())
