@@ -5,7 +5,7 @@
 {% block content %}
 <div id="course-header-container"
      hx-get="/courses/{{ course_id }}/partials/header"
-     hx-trigger="scheduleChanged from:body, courseSubjectsChanged from:body"
+     hx-trigger="scheduleChanged from:body, courseSubjectsChanged from:body, enrollmentsChanged from:body"
      hx-swap="innerHTML">
   {% include "partials/course_header.html" %}
 </div>

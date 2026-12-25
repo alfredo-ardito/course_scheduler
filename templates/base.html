@@ -793,6 +793,43 @@
       border-radius: var(--radius);
       box-shadow: var(--shadow-sm);
     }
+    .emp-table th.emp-actions-col,
+    .emp-table td.emp-actions-col {
+      position: sticky;
+      right: 0;
+      white-space: nowrap;
+      box-shadow: -4px 0 6px -4px rgba(15, 23, 42, 0.08);
+    }
+    .emp-table thead th.emp-actions-col {
+      background: var(--surface-alt, #f8fafc);
+      z-index: 2;
+    }
+    .emp-table tbody td.emp-actions-col {
+      background: var(--surface, #ffffff);
+      z-index: 1;
+    }
+    .emp-table tbody tr.row-no-email,
+    .emp-table tbody tr.row-no-email td.emp-actions-col {
+      background: #fffbeb;
+    }
+    .emp-actions-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .emp-subjects-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .emp-subjects-pills .badge {
+      white-space: normal;
+      line-height: 1.25;
+      font-size: 0.72rem;
+      padding: 0.16rem 0.45rem;
+    }
     table {
       inline-size: 100%;
       border-collapse: separate;
@@ -2790,7 +2827,7 @@
           <li class="nav-dropdown">
             <button type="button"
                     id="nav-settings-trigger"
-                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" || active_nav == "audit_log" %}is-active{% endif %}"
+                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" || active_nav == "audit_log" || active_nav == "email_logs" %}is-active{% endif %}"
                     popovertarget="nav-settings-menu"
                     aria-expanded="false"
                     aria-controls="nav-settings-menu">
@@ -2806,6 +2843,7 @@
               <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
               <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
               <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
+              <li><a href="/admin/email-logs" {% if active_nav == "email_logs" %}aria-current="page"{% endif %}>{{ tr.t("nav.email_logs") }}</a></li>
               {% endif %}
             </ul>
           </li>
@@ -2870,6 +2908,7 @@
           <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
           <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
           <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
+          <li><a href="/admin/email-logs" {% if active_nav == "email_logs" %}aria-current="page"{% endif %}>{{ tr.t("nav.email_logs") }}</a></li>
           {% endif %}
         </ul>
       </div>

@@ -58,6 +58,26 @@ async fn create_student(
     Extension(user): Extension<AuthUser>,
     Json(payload): Json<CreateStudent>,
 ) -> Result<(StatusCode, Json<Student>), AppError> {
+    let first_name = payload.first_name.trim();
+    let last_name = payload.last_name.trim();
+    if first_name.is_empty() || last_name.is_empty() {
+        return Err(AppError::BadRequest(
+            "First name and last name are required.".to_string(),
+        ));
+    }
+    let email = payload
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let phone = payload
+        .phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
     let mut tx = state.pool.begin().await?;
 
     let student = sqlx::query_as::<_, Student>(
@@ -65,10 +85,10 @@ async fn create_student(
          VALUES ($1, $2, $3, $4)
          RETURNING id, first_name, last_name, email, phone",
     )
-    .bind(&payload.first_name)
-    .bind(&payload.last_name)
-    .bind(&payload.email)
-    .bind(&payload.phone)
+    .bind(first_name)
+    .bind(last_name)
+    .bind(&email)
+    .bind(&phone)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -96,6 +116,19 @@ async fn update_student(
     Path(id): Path<i32>,
     Json(payload): Json<UpdateStudent>,
 ) -> Result<Json<Student>, AppError> {
+    let first_name = payload
+        .first_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let last_name = payload
+        .last_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
     let mut tx = state.pool.begin().await?;
 
     let old_student = sqlx::query_as::<_, Student>(
@@ -112,13 +145,13 @@ async fn update_student(
         "UPDATE students
          SET first_name = COALESCE($1, first_name),
              last_name  = COALESCE($2, last_name),
-             email      = COALESCE($3, email),
-             phone      = COALESCE($4, phone)
+             email      = CASE WHEN $3::TEXT IS NULL THEN email ELSE NULLIF(BTRIM($3), '') END,
+             phone      = CASE WHEN $4::TEXT IS NULL THEN phone ELSE NULLIF(BTRIM($4), '') END
          WHERE id = $5
          RETURNING id, first_name, last_name, email, phone",
     )
-    .bind(&payload.first_name)
-    .bind(&payload.last_name)
+    .bind(&first_name)
+    .bind(&last_name)
     .bind(&payload.email)
     .bind(&payload.phone)
     .bind(id)

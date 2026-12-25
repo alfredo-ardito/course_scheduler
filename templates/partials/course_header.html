@@ -90,6 +90,11 @@
       &#9638; {{ tr.t("matrix.view_btn") }}
     </a>
 
+    <a href="/courses/{{ header.id }}/students"
+       class="btn btn-secondary btn-sm">
+      &#127891; {{ tr.t("cstud.nav_btn") }} ({{ header.course_students_count }})
+    </a>
+
     <div class="toolbar-dropdown">
       <button type="button"
               id="toolbar-tools-trigger"

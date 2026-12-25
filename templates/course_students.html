@@ -1,0 +1,544 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("cstud.title") }} — {{ course_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("cstud.title") }} — {{ course_name }}</h1>
+    <p class="page-subtitle">{{ tr.t("cstud.subtitle") }}</p>
+  </div>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+    <button type="button" id="open-add-cstud-btn" class="btn btn-primary btn-sm">{{ tr.t("stud.add_modal_btn") }}</button>
+    {% if !available_directory_students.is_empty() %}
+    <button type="button" id="open-enroll-dir-btn" class="btn btn-secondary btn-sm">{{ tr.t("cstud.enroll_dir_btn") }}</button>
+    {% endif %}
+    <button type="button" id="open-import-csv-btn" class="btn btn-secondary btn-sm">{{ tr.t("cstud.csv_heading") }}</button>
+    <a href="/courses/{{ course_id }}/print" class="btn btn-secondary btn-sm">&#9993; {{ tr.t("cal.print_pdf") }}</a>
+    <a href="/courses/{{ course_id }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("print.back_calendar") }}</a>
+  </div>
+</div>
+
+<div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-block-end:1rem;">
+  <span class="badge badge-neutral">{{ tr.t("common.total") }}: {{ total_count }}</span>
+  <span class="badge badge-success">{{ tr.t("cstud.with_email") }}: {{ with_email_count }}</span>
+  {% if missing_email_count > 0 %}
+  <span class="badge badge-warning">&#9888; {{ tr.t("cstud.missing_email") }}: {{ missing_email_count }}</span>
+  {% else %}
+  <span class="badge badge-neutral">{{ tr.t("cstud.missing_email") }}: 0</span>
+  {% endif %}
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div tabindex="0" role="region" aria-labelledby="cstud-table-caption" class="table-wrap table-wrapper">
+  <table class="emp-table">
+    <caption id="cstud-table-caption">{{ tr.t("cstud.roster_caption") }} ({{ students.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("cstud.full_name") }}</th>
+        <th>{{ tr.t("common.email") }}</th>
+        <th>{{ tr.t("emp.mobile_phone") }}</th>
+        <th>{{ tr.t("cstud.col_added") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if students.is_empty() %}
+      <tr><td colspan="5" class="empty-state">{{ tr.t("cstud.empty") }}</td></tr>
+      {% else %}
+      {% for s in students %}
+      <tr{% if !s.has_email %} class="row-no-email"{% endif %}>
+        <th style="font-weight:600;">
+          <span>{{ s.full_name }}</span>
+          {% if s.source == "enrolled" %}
+          <span class="badge badge-primary" style="margin-inline-start:0.35rem;font-size:0.72rem;">{{ tr.t("cstud.source_enrolled") }}</span>
+          {% endif %}
+        </th>
+        <td>
+          {% match s.email %}
+          {% when Some with (em) %}
+            {% if !em.trim().is_empty() %}
+              <span style="word-break:break-word;">&#9993; {{ em }}</span>
+            {% else %}
+              <span class="badge badge-warning">&#9888; {{ tr.t("cstud.no_email_skipped") }}</span>
+            {% endif %}
+          {% when None %}
+            <span class="badge badge-warning">&#9888; {{ tr.t("cstud.no_email_skipped") }}</span>
+          {% endmatch %}
+        </td>
+        <td style="white-space:nowrap;">
+          {% match s.phone %}
+          {% when Some with (ph) %}{{ ph }}
+          {% when None %}<span style="color:var(--text-muted);">—</span>
+          {% endmatch %}
+        </td>
+        <td style="white-space:nowrap;color:var(--text-muted);font-size:0.82rem;">{{ s.created_at_it }}</td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            {% if s.has_email %}
+            <button type="button"
+                    class="btn btn-sm email-cstud-btn"
+                    style="background:#0f766e;color:#fff;border-color:#0d9488;"
+                    data-key="{{ s.source }}:{{ s.id }}"
+                    data-name="{{ s.full_name }}"
+                    data-email="{% match s.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    title="{{ tr.t("stud.email_modal_title") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% else %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled
+                    style="opacity:0.45;cursor:not-allowed;"
+                    title="{{ tr.t("stud.no_email_tip") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% endif %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-cstud-btn"
+                    data-id="{{ s.id }}"
+                    data-source="{{ s.source }}"
+                    data-first-name="{{ s.first_name }}"
+                    data-last-name="{{ s.last_name }}"
+                    data-name="{{ s.full_name }}"
+                    data-email="{% match s.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-phone="{% match s.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm del-cstud-btn"
+                    data-id="{{ s.id }}"
+                    data-source="{{ s.source }}">
+              {% if s.source == "enrolled" %}{{ tr.t("common.remove") }}{% else %}{{ tr.t("common.delete") }}{% endif %}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-cstud-dialog" closedby="any" aria-labelledby="add-cstud-heading">
+  <div class="dialog-header">
+    <h1 id="add-cstud-heading">{{ tr.t("cstud.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-cstud-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="add-cstud-form" class="form-grid">
+      <div class="field">
+        <label for="cs-name">{{ tr.t("cstud.full_name") }} <span aria-hidden="true">*</span></label>
+        <input id="cs-name" name="full_name" type="text" required placeholder="Mario Rossi" autofocus>
+      </div>
+      <div class="field">
+        <label for="cs-email">{{ tr.t("common.email") }}</label>
+        <input id="cs-email" name="email" type="email" autocapitalize="none" spellcheck="false" placeholder="studente@esempio.it">
+      </div>
+      <div class="field">
+        <label for="cs-phone">{{ tr.t("emp.mobile_phone") }}</label>
+        <input id="cs-phone" name="phone" type="tel" placeholder="+39 3...">
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-cstud" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="add-cstud-form" class="btn btn-primary">{{ tr.t("cstud.add_btn") }}</button>
+  </div>
+</dialog>
+
+{% if !available_directory_students.is_empty() %}
+<dialog id="enroll-dir-dialog" closedby="any" aria-labelledby="enroll-dir-heading">
+  <div class="dialog-header">
+    <h1 id="enroll-dir-heading">{{ tr.t("cstud.enroll_dir_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="font-size:0.86rem;color:var(--text-muted);margin-top:0;">{{ tr.t("cstud.enroll_dir_hint") }}</p>
+    <div id="enroll-dir-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="enroll-dir-form" class="form-grid">
+      <div class="field">
+        <label for="enroll-dir-select">{{ tr.t("enr.add_student") }}</label>
+        <select id="enroll-dir-select" name="student_id" required>
+          <option value="">{{ tr.t("enr.select_student") }}</option>
+          {% for st in available_directory_students %}
+          <option value="{{ st.id }}">{{ st.first_name }} {{ st.last_name }}{% match st.email %}{% when Some with (em) %}{% if !em.trim().is_empty() %} ({{ em }}){% endif %}{% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-enroll-dir" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="enroll-dir-form" class="btn btn-primary">{{ tr.t("enr.enroll_btn") }}</button>
+  </div>
+</dialog>
+{% endif %}
+
+<dialog id="import-csv-dialog" closedby="any" aria-labelledby="import-csv-heading">
+  <div class="dialog-header">
+    <h1 id="import-csv-heading">{{ tr.t("cstud.csv_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="font-size:0.84rem;color:var(--text-muted);margin-top:0;">{{ tr.t("cstud.csv_hint") }}</p>
+    <div id="import-csv-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="import-csv-form" class="form-grid">
+      <div class="field">
+        <label for="cs-csv-file">{{ tr.t("cstud.csv_file_label") }}</label>
+        <input id="cs-csv-file" type="file" accept=".csv,text/csv,text/plain">
+      </div>
+      <div class="field">
+        <label for="cs-csv-text">{{ tr.t("cstud.csv_paste_label") }}</label>
+        <textarea id="cs-csv-text" rows="6" placeholder="full_name,email,phone&#10;Mario Rossi,mario@esempio.it,+39 3331234567&#10;Anna Bianchi,,+39 3409876543"></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-import-csv" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="import-csv-form" id="import-csv-btn" class="btn btn-primary">{{ tr.t("cstud.csv_import_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="email-cstud-dialog" closedby="any" aria-labelledby="email-cstud-title">
+  <div class="dialog-header">
+    <h1 id="email-cstud-title">&#9993; {{ tr.t("stud.email_modal_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="email-cstud-recipient-box" style="padding:0.55rem 0.75rem;border-radius:6px;background:var(--surface-muted,#f8fafc);border:1px solid var(--border);font-size:0.86rem;margin-block-end:0.75rem;"></div>
+    {% if !smtp_configured %}
+    <div class="alert alert-warning" style="display:block;margin-block-end:0.75rem;" role="note">
+      &#9888; {{ tr.t("print.email_smtp_missing_hint") }}
+    </div>
+    {% endif %}
+    <div id="email-cstud-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="email-cstud-form" class="form-grid">
+      <input type="hidden" id="emc-student-key">
+      <label class="choice-item">
+        <input id="emc-attach-pdf" type="checkbox" checked>
+        <span>{{ tr.t("cstud.email_attach_pdf_cb") }} (<strong>{{ course_name }}</strong>)</span>
+      </label>
+      <div class="field">
+        <label for="emc-subject">{{ tr.t("print.email_subject") }} <span aria-hidden="true">*</span></label>
+        <input id="emc-subject" type="text" required>
+      </div>
+      <div class="field">
+        <label for="emc-body">{{ tr.t("print.email_message") }} <span aria-hidden="true">*</span></label>
+        <textarea id="emc-body" rows="5" required></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-email-cstud" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="email-cstud-form" id="submit-email-cstud" class="btn btn-primary" style="background:#0f766e;border-color:#0d9488;">&#9993; {{ tr.t("print.send_email_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="edit-cstud-dialog" closedby="any" aria-labelledby="edit-cstud-title">
+  <div class="dialog-header">
+    <h1 id="edit-cstud-title">{{ tr.t("cstud.edit_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-cstud-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-cstud-form" class="form-grid">
+      <input type="hidden" id="ecs-id">
+      <input type="hidden" id="ecs-source" value="course">
+      <div id="ecs-fullname-wrap" class="field">
+        <label for="ecs-name">{{ tr.t("cstud.full_name") }} <span aria-hidden="true">*</span></label>
+        <input id="ecs-name" type="text" required autofocus>
+      </div>
+      <div id="ecs-splitname-wrap" class="form-row" hidden>
+        <div class="field">
+          <label for="ecs-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
+          <input id="ecs-first" type="text">
+        </div>
+        <div class="field">
+          <label for="ecs-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
+          <input id="ecs-last" type="text">
+        </div>
+      </div>
+      <div class="field">
+        <label for="ecs-email">{{ tr.t("common.email") }}</label>
+        <input id="ecs-email" type="email" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="ecs-phone">{{ tr.t("emp.mobile_phone") }}</label>
+        <input id="ecs-phone" type="tel">
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-cstud" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-cstud-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const courseId = '{{ course_id }}';
+  const courseName = '{{ course_name }}';
+
+  const addCstudDialog = document.getElementById('add-cstud-dialog');
+  const addCstudForm = document.getElementById('add-cstud-form');
+  document.getElementById('open-add-cstud-btn')?.addEventListener('click', () => {
+    showAlert('add-cstud-alert', '');
+    addCstudForm?.reset();
+    addCstudDialog?.showModal();
+  });
+  document.getElementById('cancel-add-cstud')?.addEventListener('click', () => addCstudDialog?.close());
+
+  addCstudForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('add-cstud-alert', '');
+    const payload = {
+      full_name: (document.getElementById('cs-name').value || '').trim(),
+      email: (document.getElementById('cs-email').value || '').trim() || null,
+      phone: (document.getElementById('cs-phone').value || '').trim() || null,
+    };
+    try {
+      await apiRequest(`/api/courses/${courseId}/students`, 'POST', payload);
+      addCstudDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('add-cstud-alert', err.message, 'error');
+    }
+  });
+
+  const enrollDirDialog = document.getElementById('enroll-dir-dialog');
+  const enrollDirForm = document.getElementById('enroll-dir-form');
+  document.getElementById('open-enroll-dir-btn')?.addEventListener('click', () => {
+    showAlert('enroll-dir-alert', '');
+    enrollDirForm?.reset();
+    enrollDirDialog?.showModal();
+  });
+  document.getElementById('cancel-enroll-dir')?.addEventListener('click', () => enrollDirDialog?.close());
+
+  enrollDirForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('enroll-dir-alert', '');
+    const studentId = parseInt(document.getElementById('enroll-dir-select')?.value || '', 10);
+    if (!studentId) return;
+    try {
+      await apiRequest(`/api/courses/${courseId}/enrollments`, 'POST', { student_id: studentId });
+      enrollDirDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('enroll-dir-alert', err.message, 'error');
+    }
+  });
+
+  const importCsvDialog = document.getElementById('import-csv-dialog');
+  const importCsvForm = document.getElementById('import-csv-form');
+  document.getElementById('open-import-csv-btn')?.addEventListener('click', () => {
+    showAlert('import-csv-alert', '');
+    importCsvForm?.reset();
+    importCsvDialog?.showModal();
+  });
+  document.getElementById('cancel-import-csv')?.addEventListener('click', () => importCsvDialog?.close());
+
+  document.getElementById('cs-csv-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    document.getElementById('cs-csv-text').value = text;
+  });
+
+  importCsvForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('import-csv-alert', '');
+    const csvText = (document.getElementById('cs-csv-text').value || '').trim();
+    if (!csvText) {
+      showAlert('import-csv-alert', '{{ tr.t("cstud.csv_empty_err") }}', 'error');
+      return;
+    }
+    const btn = document.getElementById('import-csv-btn');
+    if (btn) btn.disabled = true;
+    try {
+      await apiRequest(`/api/courses/${courseId}/students/import-csv`, 'POST', { csv_text: csvText });
+      importCsvDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('import-csv-alert', err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.querySelectorAll('.del-cstud-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      showAlert('page-alert', '');
+      const isEnrolled = btn.dataset.source === 'enrolled';
+      const url = isEnrolled
+        ? `/api/courses/${courseId}/enrollments/${btn.dataset.id}`
+        : `/api/courses/${courseId}/students/${btn.dataset.id}`;
+      try {
+        await apiRequest(url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  // Email single course student modal
+  const emailCstudDialog = document.getElementById('email-cstud-dialog');
+  const emcAttachCb = document.getElementById('emc-attach-pdf');
+  const emcSubject = document.getElementById('emc-subject');
+  const emcBody = document.getElementById('emc-body');
+  const emcSubmitBtn = document.getElementById('submit-email-cstud');
+  const docLabel = '{{ tr.t("print.doc_label") }}';
+  const pdfDefaultBody = '{{ tr.t("print.email_default_body") }}';
+  const directDefaultSubject = '{{ tr.t("stud.email_default_subject") }}';
+  const directDefaultBody = '{{ tr.t("stud.email_default_body") }}';
+  const sendBtnLabel = '{{ tr.t("print.send_email_btn") }}';
+  const sendingBtnLabel = '{{ tr.t("print.email_sending") }}';
+
+  function syncCourseEmailDefaults() {
+    if (emcAttachCb?.checked) {
+      emcSubject.value = `${docLabel} — ${courseName}`;
+      emcBody.value = pdfDefaultBody;
+    } else {
+      emcSubject.value = directDefaultSubject;
+      emcBody.value = directDefaultBody;
+    }
+  }
+
+  emcAttachCb?.addEventListener('change', syncCourseEmailDefaults);
+  document.getElementById('cancel-email-cstud')?.addEventListener('click', () => emailCstudDialog?.close());
+
+  document.querySelectorAll('.email-cstud-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('email-cstud-alert', '');
+      document.getElementById('emc-student-key').value = btn.dataset.key || '';
+      const box = document.getElementById('email-cstud-recipient-box');
+      if (box) box.textContent = `${btn.dataset.name || ''} <${btn.dataset.email || ''}>`;
+      if (emcAttachCb) emcAttachCb.checked = true;
+      syncCourseEmailDefaults();
+      emailCstudDialog?.showModal();
+    });
+  });
+
+  document.getElementById('email-cstud-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('email-cstud-alert', '');
+    const key = document.getElementById('emc-student-key').value;
+    const payload = {
+      student_ids: key ? [key] : [],
+      staff_ids: [],
+      extra_emails: '',
+      subject: (emcSubject.value || '').trim(),
+      body: (emcBody.value || '').trim(),
+      attach_pdf: Boolean(emcAttachCb?.checked),
+      group: 'all',
+    };
+    if (emcSubmitBtn) {
+      emcSubmitBtn.disabled = true;
+      emcSubmitBtn.textContent = sendingBtnLabel;
+    }
+    try {
+      const resp = await fetch(`/courses/${courseId}/print/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        showAlert('email-cstud-alert', data.error || `Request failed (${resp.status})`, 'error');
+      } else {
+        emailCstudDialog?.close();
+        showAlert('page-alert', data.message || '{{ tr.t("stud.email_sent_ok") }}', data.failed === 0 ? 'success' : 'error');
+      }
+    } catch (err) {
+      showAlert('email-cstud-alert', err?.message || 'Network error', 'error');
+    } finally {
+      if (emcSubmitBtn) {
+        emcSubmitBtn.disabled = false;
+        emcSubmitBtn.textContent = `✉ ${sendBtnLabel}`;
+      }
+    }
+  });
+
+  const editDialog = document.getElementById('edit-cstud-dialog');
+  const fullWrap = document.getElementById('ecs-fullname-wrap');
+  const splitWrap = document.getElementById('ecs-splitname-wrap');
+  const ecsName = document.getElementById('ecs-name');
+  const ecsFirst = document.getElementById('ecs-first');
+  const ecsLast = document.getElementById('ecs-last');
+
+  document.getElementById('cancel-edit-cstud')?.addEventListener('click', () => editDialog?.close());
+
+  document.querySelectorAll('.edit-cstud-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-cstud-alert', '');
+      const source = btn.dataset.source || 'course';
+      document.getElementById('ecs-id').value = btn.dataset.id || '';
+      document.getElementById('ecs-source').value = source;
+      if (source === 'enrolled') {
+        fullWrap.hidden = true;
+        ecsName.required = false;
+        splitWrap.hidden = false;
+        ecsFirst.required = true;
+        ecsLast.required = true;
+        ecsFirst.value = btn.dataset.firstName || '';
+        ecsLast.value = btn.dataset.lastName || '';
+      } else {
+        fullWrap.hidden = false;
+        ecsName.required = true;
+        splitWrap.hidden = true;
+        ecsFirst.required = false;
+        ecsLast.required = false;
+        ecsName.value = btn.dataset.name || '';
+      }
+      document.getElementById('ecs-email').value = btn.dataset.email || '';
+      document.getElementById('ecs-phone').value = btn.dataset.phone || '';
+      editDialog?.showModal();
+    });
+  });
+
+  document.getElementById('edit-cstud-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-cstud-alert', '');
+    const sid = document.getElementById('ecs-id').value;
+    const source = document.getElementById('ecs-source').value;
+    const emailRaw = (document.getElementById('ecs-email').value || '').trim();
+    const phoneRaw = (document.getElementById('ecs-phone').value || '').trim();
+    try {
+      if (source === 'enrolled') {
+        const payload = {
+          first_name: (ecsFirst.value || '').trim(),
+          last_name: (ecsLast.value || '').trim(),
+          email: emailRaw,
+          phone: phoneRaw,
+        };
+        await apiRequest(`/api/students/${sid}`, 'PUT', payload);
+      } else {
+        const payload = {
+          full_name: (ecsName.value || '').trim(),
+          email: emailRaw || null,
+          phone: phoneRaw || null,
+        };
+        await apiRequest(`/api/courses/${courseId}/students/${sid}`, 'PUT', payload);
+      }
+      editDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-cstud-alert', err.message, 'error');
+    }
+  });
+</script>
+{% endblock %}

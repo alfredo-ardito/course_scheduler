@@ -17,6 +17,18 @@ use crate::{
     AppState,
 };
 
+use sqlx::PgPool;
+
+pub async fn ensure_contact_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("ALTER TABLE employees ADD COLUMN IF NOT EXISTS email VARCHAR(255)")
+        .execute(pool)
+        .await?;
+    sqlx::query("ALTER TABLE employees ADD COLUMN IF NOT EXISTS phone VARCHAR(50)")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/employees", get(list_employees).post(create_employee))

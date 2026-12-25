@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-**Course & Timetable Scheduler** is a self-hosted, single-binary web application built in Rust for vocational training centers (aligned with *Regione Puglia — Allegato 4* reporting requirements). It manages multi-course training programs, instructors, classrooms, students, holidays, stage host companies, and live conflict-free scheduling with database-level overlap guarantees, bilingual (`IT` / `EN`) UI and documentation, spreadsheet-style Matrix scheduling, executive reporting, clean A4 print & wall-poster layouts (Standard Grid, Holland Calendar, and Matrix Print — scalable cleanly to A3/A2/A1 via printer Fit-to-Page), application-level audit logging, and built-in compressed PostgreSQL backup and restore.
+**Course & Timetable Scheduler** is a self-hosted, single-binary web application built in Rust for vocational training centers (aligned with *Regione Puglia — Allegato 4* reporting requirements). It manages multi-course training programs, instructors, classrooms, students, holidays, stage host companies, and live conflict-free scheduling with database-level overlap guarantees, bilingual (`IT` / `EN`) UI and documentation, spreadsheet-style Matrix scheduling, executive reporting, clean A4 print & wall-poster layouts (Standard Grid, Holland Calendar, and Matrix Print — scalable cleanly to A3/A2/A1 via printer Fit-to-Page), built-in pure-Rust in-memory PDF generation and SMTP email delivery for staff and students (with delivery logs), application-level audit logging, and built-in compressed PostgreSQL backup and restore.
 
 Key architectural goals achieved:
 - **Zero-Node Frontend:** All HTML templates are compiled directly into the Rust binary via Askama; interactivity uses HTMX 2 and lightweight vanilla HTML/CSS/JS (native `<dialog>`, Popover API, CSS Anchor Positioning with fallbacks).
@@ -30,6 +30,7 @@ Key architectural goals achieved:
 | **Templating & UI** | `askama 0.12`, HTMX 2, Vanilla CSS/JS | Type-checked SSR templates, partial swaps, native `<dialog>` & `[popover]` controls |
 | **Authentication** | `argon2 0.5`, DB-backed `sessions` table | Argon2 password hashing, `HttpOnly; SameSite=Lax; Secure` session cookies, RBAC (`ADMIN` / `STAFF`) |
 | **Localization** | Custom `src/i18n.rs` (`Lang::It` / `Lang::En`) | Per-request language resolution (cookie → `school_settings.default_language` → `it`) |
+| **Email & Pure-Rust PDF** | `lettre 0.11` (`tokio1-rustls-tls`), `printpdf 0.7` | Native in-memory A4 PDF generation and async SMTP delivery with zero external binaries (no Chromium, `weasyprint`, or `wkhtmltopdf`) |
 | **Observability** | `tracing` + `tracing-subscriber` | Structured logging (`RUST_LOG=course_scheduler=info`) |
 | **Containerization** | Multi-stage `Dockerfile` (`rust:1-bookworm` → `debian:bookworm-slim`) | Minimal runtime image with `postgresql-client-16` (`pg_dump` / `psql`) and `gzip` |
 
@@ -47,6 +48,7 @@ Combined with post-restore connection recycling (`pg_terminate_backend` on other
 ```text
 course-scheduler/
 ├── Cargo.toml / Cargo.lock        # Rust dependencies & reproducible offline build lockfile
+├── .env.example                   # Environment template (DB, cookie security, admin bootstrap, optional SMTP_*)
 ├── Dockerfile                     # Multi-stage Rust build + Debian Bookworm runtime (pg_dump/psql 16 + gzip)
 ├── docker-compose.yml             # Local dev PostgreSQL 16 container (./persist/pgdata bind mount)
 ├── docker-compose.prod.yml        # Production stack (scheduler_db + scheduler_app behind Nginx Proxy Manager)
@@ -60,24 +62,27 @@ course-scheduler/
 │   ├── DEPLOY.md                  # Production deployment & Nginx Proxy Manager guide
 │   └── TECHNICAL_REPORT.md        # This technical report
 ├── src/
-│   ├── main.rs                    # AppState, PgPool setup, middleware stack, graceful shutdown
+│   ├── main.rs                    # AppState, PgPool setup, optional SmtpConfig, middleware stack, graceful shutdown
 │   ├── auth.rs                    # Login/logout, Argon2 hashing, sessions, RBAC, /account/password, /users
 │   ├── audit.rs                   # Application-level audit_logs helper, /admin/audit-log UI & CSV export
+│   ├── email.rs                   # Optional SMTP config, async lettre PDF mailer, email_logs schema & /admin/email-logs UI
+│   ├── pdf.rs                     # Pure-Rust in-memory A4 PDF generator (printpdf) for course & teacher schedules
 │   ├── i18n.rs                    # IT/EN dictionary, dd-mm-yyyy date helpers, /lang/{code} middleware/route
 │   ├── errors.rs                  # AppError -> HTTP status & JSON mapping (incl. PG 23P01, 23505, 23503)
 │   ├── models.rs                  # Domain structs, FromRow models, API request/response DTOs
 │   └── routes/
 │       ├── mod.rs                 # Router aggregation
-│       ├── pages.rs               # SSR pages, HTMX partials, calendars, staffing, employee hours, print views, /help
+│       ├── pages.rs               # SSR pages, HTMX partials, calendars, staffing, employee hours, print/email routes, /help
 │       ├── matrix.rs              # Spreadsheet-style /courses/{id}/matrix, /matrix/print, and /api/.../matrix/cell
+│       ├── course_students.rs     # /courses/{id}/students UI, unified enrollments+course_students roster, CRUD & CSV import
 │       ├── reports.rs             # /reports executive dashboard + courses/teachers CSV exports
 │       ├── backup.rs              # Admin-only /admin/backup-restore, /admin/backup (.sql.gz), /admin/restore
 │       ├── courses.rs             # Course CRUD, projections, auto-distribute, bulk/shift/delete/time/replace ops, CSV
 │       ├── schedule.rs            # Single-entry creation (with Overwrite/Shift collision modes), swap, ripple shift, availability
-│       ├── employees.rs           # Employee CRUD & employee_subjects qualification links
+│       ├── employees.rs           # Employee CRUD (incl. email/phone) & employee_subjects qualification links
 │       ├── subjects.rs            # Subject CRUD (CLASSROOM / STAGE / ORIENTAMENTO / STARTUP)
 │       ├── classrooms.rs          # Classroom CRUD
-│       ├── students.rs            # Student CRUD
+│       ├── students.rs            # Directory Student CRUD
 │       ├── holidays.rs            # Single-day & date-range recurring/specific holiday CRUD
 │       └── school.rs              # Organization settings & host_companies CRUD
 └── templates/
@@ -86,14 +91,15 @@ course-scheduler/
     ├── course_calendar.html       # Interactive course calendar, context menu, and all scheduling modals
     ├── course_matrix.html         # Interactive monthly spreadsheet editor (Staff/Subject rows, Quick-Fill)
     ├── course_matrix_print.html   # Clean A4 auto-apply two-row toolbar Matrix Print view
+    ├── course_students.html       # Per-course unified student roster (Directory enrollments + course_students + CSV import)
     ├── master_calendar.html       # School-wide calendar (Standard Grid / Holland Calendar, Entry Order, HTMX filters)
-    ├── master_calendar_print.html # Clean A4 Master Calendar print/poster view (Grid/Holland, Compact Mode, 1 page/course)
-    ├── course_print.html          # Clean A4 Course Print Preview (2-row auto-apply filters, All/Group by month, filtered CSV)
+    ├── master_calendar_print.html # Clean A4 Master Calendar print/poster view (Grid/Holland, Compact Mode, 1 page/course, Email Staff)
+    ├── course_print.html          # Clean A4 Course Print Preview (2-row auto-apply filters, All/Group by month, CSV, unified Send Email)
     ├── reports.html               # Executive Reports & Overview dashboard
     ├── staffing.html              # Course Staffing & missing-teacher overview
     ├── employee_hours.html        # Employee Assigned / Used / Remaining hours summary
     ├── employees.html / subjects.html / classrooms.html / students.html / holidays.html / school.html
-    ├── users.html / change_password.html / admin_backup.html / admin_audit_log.html / login.html / help.html
+    ├── users.html / change_password.html / admin_backup.html / admin_audit_log.html / admin_email_logs.html / login.html / help.html
     └── partials/                  # HTMX-swappable header, calendar grids, subjects, enrollments, host companies, edit modal
 ```
 
@@ -105,10 +111,10 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
 
 ### Core Tables & Views
 - **`school_settings`**: Organization identity, accreditation code/details, address, contacts, and `default_language` (`'it' | 'en'`).
-- **`employees`**: Staff/teachers/tutors with `employment_type` (`INTERNO` / `ESTERNO`), `role_function`, `contract_role`, `holds_corporate_office`, `assigned_units`, and hex `color_code`.
+- **`employees`**: Staff/teachers/tutors with optional `email` and mobile `phone` contact columns (ready for future SMS/WhatsApp integration), `employment_type` (`INTERNO` / `ESTERNO`), `role_function`, `contract_role`, `holds_corporate_office`, `assigned_units`, and hex `color_code`.
 - **`subjects`**: Training units with `default_hours` and `category` (`CLASSROOM`, `STAGE`, `ORIENTAMENTO`, `STARTUP`).
 - **`classrooms`**: Rooms and labs with optional `capacity` and `location`.
-- **`students`** & **`enrollments`**: Student registry and many-to-many course enrollments.
+- **`students`**, **`enrollments`**, & **`course_students`**: Global student registry (`students` + many-to-many `enrollments`) plus lightweight per-course roster table `course_students` (`id`, `course_id`, `full_name`, `email`, `phone`, `created_at`). Application queries unify both sources seamlessly and deduplicate email recipients case-insensitively.
 - **`host_companies`** & **`course_host_companies`**: Stage host companies linked many-to-many to courses with optional `max_slots` and `notes`.
 - **`holidays`**: Unified table supporting single-day and *From → To* date ranges, both annual recurring (`is_recurring = TRUE`, including year-wrap ranges such as Dec 20 – Jan 6) and specific-year closures, guarded by check constraints and partial unique indexes.
 - **`courses`**: Course metadata, `total_hours`, `classroom_hours`, `stage_hours`, `start_date`, `session_type` (`MORNING` / `AFTERNOON`), `daily_start_time`, `daily_hours`, `classroom_id`, `active_weekdays INT[]`, `parent_course_id` (grouping main courses with afternoon tracks), and `color_code`.
@@ -125,6 +131,7 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
 - **`course_progress` (View)**: Dynamically aggregates `scheduled_hours` and `remaining_hours` (`total_hours - scheduled_hours`) per course.
 - **`users`** & **`sessions`**: Authentication accounts (`role IN ('ADMIN', 'STAFF')`, `is_active`, Argon2 `password_hash`) and expiring session tokens (`ON DELETE CASCADE`).
 - **`audit_logs`**: Application-level activity log (`created_at`, `user_id`, `username`, `action`, `entity_type`, `entity_id`, `summary`, `old_data` / `new_data` JSONB snapshots) indexed by timestamp, user, entity, and action.
+- **`email_logs`**: Outbound schedule email delivery audit table (`id`, `recipient`, `recipient_type IN ('test', 'staff', 'student')`, `course_id`, `staff_id`, `subject`, `status IN ('sent', 'failed')`, `error_message`, `sent_at`) indexed by `sent_at DESC`, `recipient_type`, and `status`.
 
 ---
 
@@ -157,6 +164,9 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 ## 6. Web Interface, Reporting, Printing & Bilingual UX
 
 - **Responsive Navigation**: Single-row desktop navbar (`Courses`, `Master Calendar`, `Staffing`, `Reports`, `Directory ▾`, `Settings ▾`, `IT | EN`, `?`, user badge, `Logout`) with parent-active highlighting, switching to a clean hamburger (`☰`) slide-down menu on screens `<= 960px`.
+- **Full-Width Directory & Course Student Tables (Modal Forms + Inline Actions)**:
+  - **Employees & Staff (`templates/employees.html`)**: Removed the permanent left-hand Add Employee sidebar so the table spans 100% width with no horizontal scrolling; **`+ Add Employee`** (`+ Aggiungi Dipendente`) in the top header bar opens the add form in a native `<dialog>` modal. `QUALIFIED SUBJECTS` pills wrap compactly (`flex-wrap: wrap; gap: 4px;`), and `ACTIONS` lays out **`Email`**, **`Edit`**, and **`Delete`** inline on a single horizontal row (sticky on the right on narrow viewports via `.emp-actions-col`), matching the Students button palette.
+  - **Directory → Students (`templates/students.html`) & Course → Students (`templates/course_students.html`)**: Removed permanent side-by-side add/enroll form columns so both tables span 100% width; moved **Add Student**, **Enroll from Directory**, and **CSV Import** into top header modal buttons. Both tables use the standardized inline **`Email`**, **`Edit`**, and **`Delete` / `Remove`** action row (sticky on the right on narrow viewports), disabling **Email** when `email` is blank and logging all student sends (`POST /api/students/{id}/email` and `POST /courses/{id}/print/email`) to `email_logs` with `recipient_type = 'student'`.
 - **Course Toolbar & Context Menu**: Grouped 4-control single-row course toolbar (**Auto-Distribute**, **Schedule Tools ▾**, **Export ▾**, **Clear / Delete ▾**), clickable Month/Year jump popovers, 3-line lesson chips (`Time → Subject → Teacher`), persistent non-dismissible over-scheduling alert banner, live missing-instructor warnings, contextual `?` help links in complex modals, and a day/lesson quick-action context menu (`⋯` / right-click).
 - **Consistent `dd-mm-yyyy` Date Handling**: Custom `dd-mm-yyyy` display/parser controls paired with native calendar pickers ensure Italian date formatting even on `en-US` browsers.
 - **Reports & Analytics**:
@@ -173,9 +183,16 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
   - **Unified Print Workflow & Clean A4 Scaling**: **Print Poster** opens in the **same browser tab** (returning via **← Master Calendar**) with a standardized **two-row auto-apply dark toolbar**, unified **Staff** / **Personale** terminology, `localStorage` preference persistence (`master_calendar_prefs`), and clean fixed **A4** `@page` rules (`margin: 8mm`). Because ISO A4/A3/A2/A1 share the identical $1:\sqrt{2}$ aspect ratio, large wall posters print crisply by choosing **A3 / A2 / A1** and **Fit to page** in the browser/OS print dialog.
 - **Course Print Preview & Filtered CSV (`/courses/{id}/print`, `/api/courses/{id}/export/csv`)**:
   - Opens in the **same browser tab** from the Course Calendar toolbar (returning via **← Back to Calendar**) with clean fixed **A4** `@page` sizing (`margin: 10mm`), organization header, and signature lines.
-  - **Two-Row Auto-Apply Toolbar & Persistence**: Row 1 provides **View Mode** (`All` continuous table with full `dd-mm-yyyy` dates vs. `Group by month` with monthly headings, lesson/hour subtotals, and larger bold day numbers in the `DATE` column), **From / To** Month & Year range (including `Last Course Month`), **Subject**, and **Staff** filters; Row 2 shows the document title and **Print / Save as PDF**, **Download CSV**, and **← Back to Calendar** actions. Every control auto-applies on `change` (no Apply button), persists per course in `localStorage` (`course_print_prefs_{id}`), and keeps URL query params authoritative.
+  - **Two-Row Auto-Apply Toolbar & Persistence**: Row 1 provides **View Mode** (`All` continuous table with full `dd-mm-yyyy` dates across multi-month ranges vs. `Group by month` with monthly headings and lesson/hour subtotals), **From / To** Month & Year range (including `Last Course Month`), **Subject**, and **Staff** filters; Row 2 shows the document title and **Send Email**, **Print / Save as PDF**, **Download CSV**, and **← Back to Calendar** actions. Every control auto-applies on `change` (no Apply button), persists per course in `localStorage` (`course_print_prefs_{id}`), and keeps URL query params authoritative.
+  - **Single-Month `All` View & Balanced Day-Number Sizing**: Whenever `From` and `To` resolve to the same month and year (including via `Last Course Month`) while View Mode is **`All`**, both `templates/course_print.html` and `src/pdf.rs` automatically display the selected month/year badge in the Course Header card and print only the standalone **day number** in the `DATE` column instead of the full `DD-MM-YYYY` date. Standalone day numbers across both **`Group by month`** and single-month **`All`** views use a balanced, toned-down font size (`0.96rem` screen / `11px` print / `8.5pt` PDF) so they remain easy to scan without overpowering the row text.
+  - **Dynamic Column Hiding & Header Metadata**: In both `templates/course_print.html` and `src/pdf.rs`, filtering to a specific **Staff** member hides the redundant `STAFF` (`PERSONALE`) column and displays the teacher's name in the Course Header card / PDF header; filtering to a specific **Subject** hides the redundant `SUBJECT` (`MATERIA`) column and displays the subject name in the header; filtering by both hides both columns and displays both in the header. Table `colspan` values (`trailing_colspan` in HTML) and exact `190.0 mm` column widths (`PdfColumnSpec` in `src/pdf.rs`) adapt dynamically so all month subtotal and grand total rows remain crisply aligned.
   - **Terminology & CSV Alignment**: Uses unified **`STAFF`** (`PERSONALE` in `IT`) column headers and passes active `from_month`, `from_year`, `to_month`, `to_year`, `subject_id`, and `staff_id` filters to both displayed lesson counts/totals and the UTF-8 BOM CSV download.
-- **Built-in Bilingual Manual (`/help`)**: Complete `IT` and `EN` operational manual with 12-section TOC, modal deep-link anchors, 6-step Recommended Setup Order, and print-to-PDF layout.
+- **Built-in Email & Pure-Rust PDF Utility (Phases 1–3)**:
+  - **Optional SMTP Configuration (`.env` / `src/email.rs`)**: Reads `SMTP_HOST`, `SMTP_PORT` (default `587`), `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` via `SmtpConfig::from_env()`. The application starts cleanly even if SMTP is unconfigured and surfaces a clear bilingual warning when an email action is attempted.
+  - **Pure-Rust In-Memory PDF Generator (`src/pdf.rs`)**: Built with `printpdf 0.7`, generating multi-page A4 course schedules (`All`, single-month `All`, and `Group by month` modes with balanced `8.5pt` standalone day numbers, dynamic Staff/Subject column hiding, and header filter lines) and monthly teacher schedules directly into `Vec<u8>` in memory with zero temporary files and zero external binaries (no Chromium, no `weasyprint`, no `wkhtmltopdf`), preserving the minimal Docker runtime image.
+  - **Staff Contacts & One-Click Teacher Schedule Email**: Optional `email` and mobile `phone` columns on `employees` (displayed with missing-email indicators and an inline **`✉ Email`** button on `/employees`), paired with **Email Schedule** (`POST /master-calendar/email-staff`) on `/calendar/print` whenever filtered to a single staff member.
+  - **Unified Student Roster, Multi-Recipient `Send Email` Modal & Email Logs**: `/courses/{id}/students` manages `course_students` (`full_name`, `email`, `phone`, add/edit/delete + comma/semicolon CSV import) unified seamlessly with `enrollments JOIN students`. On Row 2 of `/courses/{id}/print`, a single **`Send Email`** (`Invia Email`) button opens a unified modal (`POST /courses/{id}/print/email`) with three recipient sections—**Students** (**Select All / None**, disabled `(no email)` rows), **Staff** (**Select All / None**, automatically pre-checking the currently filtered teacher), and optional **Additional / Test Email** (single or comma-separated addresses)—plus a live **`Send (N)`** counter. On submit, the backend generates the filtered A4 PDF once in memory, sends individual emails via `lettre` (never exposing addresses across recipients and deduplicating repeated addresses), and logs every attempt in `email_logs` with `recipient_type` (`student`, `staff`, or `test`), viewable under the read-only **Email Logs** page (`GET /admin/email-logs`).
+- **Built-in Bilingual Manual (`/help`)**: Complete `IT` and `EN` operational manual with 13-section TOC (including Email & PDF workflows), modal deep-link anchors, 6-step Recommended Setup Order, and print-to-PDF layout.
 
 ---
 
@@ -197,10 +214,10 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 | :--- | :--- |
 | **Health & Static** | `GET /health`, `GET /static/{*path}`, `GET/POST /lang/{code}` |
 | **Auth & Account** | `GET/POST /login`, `POST /logout`, `GET/POST /account/password` |
-| **Admin Users, Backup & Audit** | `GET /users`, `GET/POST /api/users`, `DELETE /api/users/{id}`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv` |
-| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
+| **Admin Users, Backup, Audit & Email Logs** | `GET /users`, `GET/POST /api/users`, `DELETE /api/users/{id}`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv`, `GET /admin/email-logs` |
+| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/students`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
 | **HTMX Partials** | `GET /courses/{id}/partials/{header,calendar,subjects,enrollments,host-companies}`, `GET /calendar/partials/grid` |
-| **Course & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
+| **Course, Email & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, CRUD `/api/courses/{id}/students` + `/import-csv`, `POST /api/students/{id}/email`, `POST /courses/{id}/print/email`, `POST /master-calendar/email-staff`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
 | **Directory & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
 
 ---
@@ -208,6 +225,17 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 ## 9. Deployment & Maintenance
 
 Full production instructions (behind Nginx Proxy Manager with Let's Encrypt HTTPS, loopback-only container binding, `./persist/pgdata` persistence, and 30-day `cron` backup rotation via `./backup.sh`) are documented in [DEPLOY.md](DEPLOY.md).
+
+### Optional SMTP Environment Variables (`.env`)
+To enable built-in PDF emailing (teacher schedules, test PDFs, and bulk student sends), set these optional variables in `.env` (also listed in `.env.example`):
+```env
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=segreteria@didatticaweb.it
+SMTP_PASS=<smtp_password>
+SMTP_FROM=segreteria@didatticaweb.it
+```
+If `SMTP_HOST` or `SMTP_FROM` is omitted, the server still boots cleanly and logs that SMTP is not configured.
 
 ### Local Verification Commands
 ```bash

@@ -5,23 +5,30 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::get,
-    Extension, Router,
+    routing::{get, post},
+    Extension, Json, Router,
 };
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveTime};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::{
+    audit,
     auth::AuthUser,
+    email,
     errors::AppError,
     i18n::I18n,
     models::{
         Classroom, CourseHostCompanyView, CourseSubjectProgress, CourseWithProgress, Employee,
         Holiday, HostCompany, ScheduleEntryView, SchoolSettings, SessionType, Student, Subject,
     },
-    routes::courses::calculate_projected_end_date,
+    pdf::{
+        self, CourseSchedulePdfData, PdfLabels, PdfLessonRow, PdfMonthGroup, TeacherPdfLabels,
+        TeacherPdfLessonRow, TeacherSchedulePdfData,
+    },
+    routes::{course_students, courses::calculate_projected_end_date},
     AppState,
 };
 
@@ -49,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route("/courses", get(dashboard_page))
         .route("/courses/{id}", get(course_calendar_page))
         .route("/courses/{id}/print", get(course_print_page))
+        .route("/courses/{id}/print/email", post(course_print_email))
         .route("/courses/{id}/partials/header", get(course_header_partial))
         .route(
             "/courses/{id}/partials/calendar",
@@ -69,6 +77,10 @@ pub fn router() -> Router<AppState> {
         .route("/school", get(school_page))
         .route("/calendar", get(master_calendar_page))
         .route("/calendar/print", get(master_calendar_print_page))
+        .route(
+            "/master-calendar/email-staff",
+            post(master_calendar_email_staff),
+        )
         .route("/calendar/partials/grid", get(master_calendar_grid_partial))
         .route("/staffing", get(staffing_page))
         .route("/employees", get(employees_page))
@@ -77,6 +89,7 @@ pub fn router() -> Router<AppState> {
         .route("/subjects", get(subjects_page))
         .route("/classrooms", get(classrooms_page))
         .route("/students", get(students_page))
+        .route("/api/students/{id}/email", post(email_directory_student))
         .route("/holidays", get(holidays_page))
         .route("/help", get(help_page))
 }
@@ -152,6 +165,7 @@ pub struct CourseHeaderView {
     pub can_auto_distribute: bool,
     pub auto_distribute_disabled_reason: String,
     pub scheduled_entries_count: i64,
+    pub course_students_count: i64,
     pub parent_course_id_str: String,
     pub color_code: String,
     pub course_warnings: Vec<String>,
@@ -360,13 +374,20 @@ struct ClassroomsPageTemplate {
     classrooms: Vec<Classroom>,
 }
 
+pub struct StudentRowView {
+    pub student: Student,
+    pub has_email: bool,
+    pub enrolled_courses_json: String,
+}
+
 #[derive(Template)]
 #[template(path = "students.html")]
 struct StudentsPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
     tr: I18n,
-    students: Vec<Student>,
+    smtp_configured: bool,
+    students: Vec<StudentRowView>,
 }
 
 #[derive(Template)]
@@ -493,6 +514,37 @@ struct CoursePrintQuery {
     staff_id: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct EmailRecipientOption {
+    pub key: String,
+    pub full_name: String,
+    pub email: String,
+    pub has_email: bool,
+    pub prechecked: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct CoursePrintEmailRequest {
+    #[serde(default)]
+    student_ids: Vec<String>,
+    #[serde(default)]
+    staff_ids: Vec<i32>,
+    #[serde(default)]
+    extra_emails: Option<String>,
+    subject: Option<String>,
+    #[serde(alias = "message")]
+    body: Option<String>,
+    #[serde(default)]
+    attach_pdf: Option<bool>,
+    group: Option<String>,
+    from_month: Option<String>,
+    from_year: Option<String>,
+    to_month: Option<String>,
+    to_year: Option<String>,
+    subject_id: Option<String>,
+    staff_id: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "course_print.html")]
 struct CoursePrintTemplate {
@@ -511,7 +563,23 @@ struct CoursePrintTemplate {
     staff_options: Vec<PrintFilterOption>,
     selected_subject_id: i32,
     selected_staff_id: i32,
+    selected_subject_name: String,
+    selected_staff_name: String,
+    hide_subject_col: bool,
+    hide_staff_col: bool,
+    trailing_colspan: usize,
+    is_single_month: bool,
+    single_month_label: String,
     has_active_filters: bool,
+    date_range_label: String,
+    active_filters_label: String,
+    smtp_configured: bool,
+    email_students: Vec<EmailRecipientOption>,
+    students_with_email_count: usize,
+    email_staff: Vec<EmailRecipientOption>,
+    staff_with_email_count: usize,
+    default_email_subject: String,
+    default_email_body: String,
     lessons: Vec<PrintLessonRow>,
     month_groups: Vec<PrintMonthGroup>,
     filtered_scheduled_hours: Decimal,
@@ -651,6 +719,18 @@ struct MasterCalendarPrintQuery {
     page_per_course: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct MasterCalendarEmailStaffRequest {
+    employee_id: i32,
+    month: Option<String>,
+    course_id: Option<String>,
+    classroom_id: Option<String>,
+    session: Option<String>,
+    to_email: String,
+    subject: Option<String>,
+    message: Option<String>,
+}
+
 pub struct PosterLegendItem {
     pub name: String,
     pub color_code: String,
@@ -684,11 +764,18 @@ struct MasterCalendarPrintTemplate {
     selected_course_id: i32,
     selected_classroom_id: i32,
     selected_employee_id: i32,
+    selected_staff_name: String,
+    selected_staff_email: String,
     selected_session: String,
     orientation: &'static str,
     compact: bool,
     page_per_course: bool,
     is_all_courses: bool,
+    smtp_configured: bool,
+    total_lessons_count: usize,
+    total_hours_display: String,
+    default_email_subject: String,
+    default_email_body: String,
     scope_title: String,
     filter_subtitle: String,
     sheets: Vec<PosterSheetView>,
@@ -955,6 +1042,11 @@ async fn build_course_header(
         chosen.format("%Y-%m-%d").to_string()
     };
 
+    let course_students_count: i64 = course_students::fetch_unified_course_students(pool, course.id)
+        .await
+        .map(|rows| course_students::summarize_course_students(&rows).total_count as i64)
+        .unwrap_or(0);
+
     Ok(CourseHeaderView {
         id: course.id,
         name: course.name.clone(),
@@ -990,6 +1082,7 @@ async fn build_course_header(
         can_auto_distribute,
         auto_distribute_disabled_reason,
         scheduled_entries_count,
+        course_students_count,
         parent_course_id_str: course
             .parent_course_id
             .map(|id| id.to_string())
@@ -1898,7 +1991,7 @@ async fn students_page(
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
-    let students = sqlx::query_as::<_, Student>(
+    let raw_students = sqlx::query_as::<_, Student>(
         "SELECT id, first_name, last_name, email, phone
          FROM students
          ORDER BY last_name, first_name, id",
@@ -1906,12 +1999,340 @@ async fn students_page(
     .fetch_all(&state.pool)
     .await?;
 
+    let enrollment_rows: Vec<(i32, i32, String)> = sqlx::query_as(
+        "SELECT e.student_id, c.id, c.name
+         FROM enrollments e
+         JOIN courses c ON c.id = e.course_id
+         ORDER BY c.name ASC, c.id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut courses_by_student: HashMap<i32, Vec<serde_json::Value>> = HashMap::new();
+    for (sid, cid, cname) in enrollment_rows {
+        courses_by_student
+            .entry(sid)
+            .or_default()
+            .push(json!({ "id": cid, "name": cname }));
+    }
+
+    let students: Vec<StudentRowView> = raw_students
+        .into_iter()
+        .map(|student| {
+            let has_email = course_students::normalize_valid_email(&student.email).is_some();
+            let list = courses_by_student.remove(&student.id).unwrap_or_default();
+            let enrolled_courses_json =
+                serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+            StudentRowView {
+                student,
+                has_email,
+                enrolled_courses_json,
+            }
+        })
+        .collect();
+
     Ok(HtmlTemplate(StudentsPageTemplate {
         active_nav: "students",
         current_user,
         tr,
+        smtp_configured: state.smtp.is_some(),
         students,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct DirectoryStudentEmailRequest {
+    course_id: Option<i32>,
+    subject: Option<String>,
+    #[serde(alias = "message")]
+    body: Option<String>,
+}
+
+async fn email_directory_student(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(student_id): Path<i32>,
+    Json(req): Json<DirectoryStudentEmailRequest>,
+) -> Response {
+    let Some(smtp_cfg) = &state.smtp else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_smtp_not_configured")
+            })),
+        )
+            .into_response();
+    };
+
+    let student = match sqlx::query_as::<_, Student>(
+        "SELECT id, first_name, last_name, email, phone
+         FROM students
+         WHERE id = $1",
+    )
+    .bind(student_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some(s)) => s,
+        Ok(None) => return AppError::NotFound(format!("Student {student_id} not found.")).into_response(),
+        Err(err) => return AppError::from(err).into_response(),
+    };
+
+    let Some(to_email) = course_students::normalize_valid_email(&student.email) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_invalid_recipient")
+            })),
+        )
+            .into_response();
+    };
+
+    let full_name = format!("{} {}", student.first_name.trim(), student.last_name.trim())
+        .trim()
+        .to_string();
+
+    if let Some(cid) = req.course_id.filter(|&id| id > 0) {
+        let query = CoursePrintQuery {
+            group: Some("all".to_string()),
+            from_month: None,
+            from_year: None,
+            to_month: None,
+            to_year: None,
+            subject_id: None,
+            staff_id: None,
+        };
+        let ds = match load_course_print_dataset(&state.pool, cid, &query, tr).await {
+            Ok(d) => d,
+            Err(err) => return err.into_response(),
+        };
+
+        let school_name = if ds.school.name.trim().is_empty() {
+            tr.t("poster.org_fallback").to_string()
+        } else {
+            ds.school.name.clone()
+        };
+        let school_accreditation = ds.school.accreditation_code.clone().unwrap_or_default();
+
+        let to_pdf_row = |r: &PrintLessonRow| PdfLessonRow {
+            index: r.index,
+            date: r.date.clone(),
+            day_num: r.day_num.clone(),
+            weekday: r.weekday.to_string(),
+            time_window: r.time_window.clone(),
+            hours: r.hours.to_string(),
+            subject_name: r.subject_name.clone(),
+            category: r.category.clone(),
+            staff_name: r.employee_name.clone(),
+            classroom_name: r.classroom_name.clone(),
+        };
+
+        let pdf_data = CourseSchedulePdfData {
+            school_name,
+            school_accreditation,
+            school_address: ds.school_full_address.clone(),
+            course_name: ds.header.name.clone(),
+            date_range_label: ds.date_range_label.clone(),
+            active_filters_label: ds.active_filters_label.clone(),
+            filtered_subject_name: ds.selected_subject_name.clone(),
+            filtered_staff_name: ds.selected_staff_name.clone(),
+            hide_subject_col: ds.hide_subject_col,
+            hide_staff_col: ds.hide_staff_col,
+            is_single_month: ds.is_single_month,
+            generated_at: ds.generated_at.clone(),
+            group_by_month: false,
+            lessons: ds.lessons.iter().map(to_pdf_row).collect(),
+            month_groups: vec![],
+            total_lessons: ds.lessons.len(),
+            total_hours: ds.filtered_scheduled_hours.to_string(),
+            labels: PdfLabels {
+                doc_title: tr.t("print.doc_label").to_string(),
+                col_num: "#".to_string(),
+                col_date: tr.t("print.col_date").to_string(),
+                col_day: tr.t("print.col_day").to_string(),
+                col_time: tr.t("print.col_time").to_string(),
+                col_hours: tr.t("print.col_hours").to_string(),
+                col_subject: tr.t("print.col_subject").to_string(),
+                col_category: tr.t("common.category").to_string(),
+                col_staff: tr.t("print.col_employee").to_string(),
+                col_classroom: tr.t("common.classroom").to_string(),
+                date_range: tr.t("print.date_range_label").to_string(),
+                filters: tr.t("print.filters_label").to_string(),
+                month_subtotal: tr.t("print.month_subtotal").to_string(),
+                total_lessons: tr.t("print.total_lessons").to_string(),
+                lessons_word: tr.t("master.lessons_word").to_string(),
+                generated: tr.t("poster.generated").to_string(),
+                page_word: tr.t("print.page_word").to_string(),
+                no_lessons: tr.t("print.no_lessons").to_string(),
+            },
+        };
+
+        let pdf_bytes = match pdf::generate_course_schedule_pdf(&pdf_data) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                tracing::error!("Failed to generate student schedule PDF: {}", err);
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+
+        let course_slug = slugify_filename_part(&ds.header.name);
+        let filename = format!("schedule_{}_{}.pdf", course_slug, ds.range_slug);
+        let email_subject = req
+            .subject
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{} — {}", tr.t("print.doc_label"), ds.header.name));
+        let email_body = req
+            .body
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| tr.t("print.email_default_body").to_string());
+
+        if let Err(err) = email::send_pdf_email(
+            smtp_cfg,
+            &to_email,
+            &email_subject,
+            &email_body,
+            &filename,
+            pdf_bytes,
+        )
+        .await
+        {
+            email::record_email_log(
+                &state.pool,
+                &to_email,
+                "student",
+                Some(i64::from(cid)),
+                None,
+                &email_subject,
+                "failed",
+                Some(&err),
+            )
+            .await;
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+
+        email::record_email_log(
+            &state.pool,
+            &to_email,
+            "student",
+            Some(i64::from(cid)),
+            None,
+            &email_subject,
+            "sent",
+            None,
+        )
+        .await;
+
+        let sid_str = student_id.to_string();
+        let _ = audit::log_event(
+            &state.pool,
+            Some(&current_user),
+            "EMAIL_STUDENT",
+            "student",
+            Some(sid_str.as_str()),
+            &format!("Emailed schedule PDF '{}' to student '{}' ({})", filename, full_name, to_email),
+            None,
+            Some(json!({ "recipient": to_email, "course_id": cid, "filename": filename })),
+            false,
+        )
+        .await;
+
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "message": format!("{} ({} · {})", tr.t("stud.email_sent_ok"), to_email, filename),
+            })),
+        )
+            .into_response();
+    }
+
+    // Direct message without PDF attachment
+    let email_subject = req
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| tr.t("stud.email_default_subject").to_string());
+    let email_body = req
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| tr.t("stud.email_default_body").to_string());
+
+    if let Err(err) = email::send_plain_email(smtp_cfg, &to_email, &email_subject, &email_body).await
+    {
+        email::record_email_log(
+            &state.pool,
+            &to_email,
+            "student",
+            None,
+            None,
+            &email_subject,
+            "failed",
+            Some(&err),
+        )
+        .await;
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response();
+    }
+
+    email::record_email_log(
+        &state.pool,
+        &to_email,
+        "student",
+        None,
+        None,
+        &email_subject,
+        "sent",
+        None,
+    )
+    .await;
+
+    let sid_str = student_id.to_string();
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&current_user),
+        "EMAIL_STUDENT",
+        "student",
+        Some(sid_str.as_str()),
+        &format!("Emailed direct message to student '{}' ({})", full_name, to_email),
+        None,
+        Some(json!({ "recipient": to_email })),
+        false,
+    )
+    .await;
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "message": format!("{} ({})", tr.t("stud.email_sent_ok"), to_email),
+        })),
+    )
+        .into_response()
 }
 
 async fn holidays_page(
@@ -2629,6 +3050,21 @@ async fn master_calendar_print_page(
 
     let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
 
+    let (selected_staff_name, selected_staff_email) = if selected_employee_id > 0 {
+        employees
+            .iter()
+            .find(|e| e.id == selected_employee_id)
+            .map(|e| {
+                (
+                    format!("{} {}", e.first_name, e.last_name),
+                    e.email.clone().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        (String::new(), String::new())
+    };
+
     let year = cal.year;
     let month = cal.month;
     let month_ym = cal.month_ym.clone();
@@ -2636,6 +3072,27 @@ async fn master_calendar_print_page(
     let next_ym = cal.next_ym.clone();
     let month_label = cal.month_label.clone();
     let year_options = cal.year_options.clone();
+    let total_lessons_count = cal.total_lessons;
+    let total_hours_display = cal.total_hours.normalize().to_string();
+
+    let default_email_subject = if !selected_staff_name.is_empty() {
+        format!(
+            "{} — {} ({})",
+            tr.t("poster.email_teacher_doc_title"),
+            selected_staff_name,
+            month_label
+        )
+    } else {
+        format!("{} — {}", tr.t("poster.email_teacher_doc_title"), month_label)
+    };
+    let default_email_body = format!(
+        "{}\n\n{}: {}\n{}: {}",
+        tr.t("poster.email_teacher_default_body"),
+        tr.t("poster.staff"),
+        selected_staff_name,
+        tr.t("poster.month"),
+        month_label
+    );
 
     let sheets: Vec<PosterSheetView> = if page_per_course && !active_course_ids.is_empty() {
         course_rows
@@ -2682,17 +3139,400 @@ async fn master_calendar_print_page(
         selected_course_id,
         selected_classroom_id,
         selected_employee_id,
+        selected_staff_name,
+        selected_staff_email,
         selected_session: selected_session.to_string(),
         orientation,
         compact,
         page_per_course,
         is_all_courses,
+        smtp_configured: state.smtp.is_some(),
+        total_lessons_count,
+        total_hours_display,
+        default_email_subject,
+        default_email_body,
         scope_title,
         filter_subtitle,
         sheets,
         back_url,
         generated_at,
     }))
+}
+
+#[derive(Debug, FromRow)]
+struct TeacherMonthScheduleDbRow {
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+    hours_count: Decimal,
+    course_name: String,
+    subject_name: String,
+    classroom_name: String,
+}
+
+async fn master_calendar_email_staff(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(req): Json<MasterCalendarEmailStaffRequest>,
+) -> Response {
+    if req.employee_id <= 0 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Please select a staff member first." })),
+        )
+            .into_response();
+    }
+
+    let to_email = req.to_email.trim();
+    if to_email.is_empty() || !to_email.contains('@') {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_invalid_recipient")
+            })),
+        )
+            .into_response();
+    }
+
+    let Some(smtp_cfg) = &state.smtp else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_smtp_not_configured")
+            })),
+        )
+            .into_response();
+    };
+
+    let emp: Option<Employee> = match sqlx::query_as::<_, Employee>(
+        "SELECT id, first_name, last_name, email, phone, color_code,
+                employment_type, role_function, contract_role,
+                holds_corporate_office, profile_description, assigned_units
+         FROM employees
+         WHERE id = $1",
+    )
+    .bind(req.employee_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(e) => e,
+        Err(err) => return AppError::from(err).into_response(),
+    };
+
+    let Some(emp) = emp else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "Staff member not found." })),
+        )
+            .into_response();
+    };
+
+    let (year, month) = match resolve_master_month(&state.pool, req.month.as_deref()).await {
+        Ok(ym) => ym,
+        Err(err) => return err.into_response(),
+    };
+
+    let first_of_month = match NaiveDate::from_ymd_opt(year, month, 1) {
+        Some(d) => d,
+        None => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "Invalid calendar month." })),
+            )
+                .into_response();
+        }
+    };
+    let (next_y, next_m) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    let last_of_month = NaiveDate::from_ymd_opt(next_y, next_m, 1)
+        .map(|d| d - Duration::days(1))
+        .unwrap_or(first_of_month);
+
+    let course_id = parse_opt_i32(&req.course_id);
+    let classroom_id = parse_opt_i32(&req.classroom_id);
+    let (selected_session, session_sql) = normalize_session_filter(&req.session);
+
+    let rows = match sqlx::query_as::<_, TeacherMonthScheduleDbRow>(
+        "SELECT
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count,
+             c.name AS course_name,
+             s.name AS subject_name,
+             cl.name AS classroom_name
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.employee_id = $1
+           AND se.lesson_date >= $2
+           AND se.lesson_date <= $3
+           AND ($4::INT IS NULL OR se.course_id = $4)
+           AND ($5::INT IS NULL OR se.classroom_id = $5)
+           AND ($6::TEXT IS NULL OR c.session_type::TEXT = $6)
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(req.employee_id)
+    .bind(first_of_month)
+    .bind(last_of_month)
+    .bind(course_id)
+    .bind(classroom_id)
+    .bind(session_sql)
+    .fetch_all(&state.pool)
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => return AppError::from(err).into_response(),
+    };
+
+    let school = sqlx::query_as::<_, SchoolSettings>(
+        "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
+                address, postal_code, city, province, phone, fax, email, default_language
+         FROM school_settings
+         ORDER BY id ASC
+         LIMIT 1",
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(SchoolSettings {
+        id: 0,
+        name: String::new(),
+        legal_representative: None,
+        accreditation_code: None,
+        accreditation_details: None,
+        address: None,
+        postal_code: None,
+        city: None,
+        province: None,
+        phone: None,
+        fax: None,
+        email: None,
+        default_language: "it".to_string(),
+    });
+    let school_full_address = format_school_address(&school);
+    let school_name = if school.name.trim().is_empty() {
+        tr.t("poster.org_fallback").to_string()
+    } else {
+        school.name.clone()
+    };
+
+    let mut filter_parts: Vec<String> = Vec::new();
+    if let Some(cid) = course_id {
+        if let Ok(Some(cname)) =
+            sqlx::query_scalar::<_, String>("SELECT name FROM courses WHERE id = $1")
+                .bind(cid)
+                .fetch_optional(&state.pool)
+                .await
+        {
+            filter_parts.push(format!("{}: {cname}", tr.t("master.course")));
+        }
+    }
+    if let Some(rid) = classroom_id {
+        if let Ok(Some(rname)) =
+            sqlx::query_scalar::<_, String>("SELECT name FROM classrooms WHERE id = $1")
+                .bind(rid)
+                .fetch_optional(&state.pool)
+                .await
+        {
+            filter_parts.push(format!("{}: {rname}", tr.t("common.classroom")));
+        }
+    }
+    if selected_session != "ALL" {
+        let sess_lbl = if selected_session == "MORNING" {
+            tr.t("common.morning")
+        } else {
+            tr.t("common.afternoon")
+        };
+        filter_parts.push(format!("{}: {sess_lbl}", tr.t("master.session")));
+    }
+
+    let mut total_hours = Decimal::ZERO;
+    let mut active_day_set: HashSet<NaiveDate> = HashSet::new();
+    let pdf_lessons: Vec<TeacherPdfLessonRow> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            total_hours += r.hours_count;
+            active_day_set.insert(r.lesson_date);
+            TeacherPdfLessonRow {
+                index: i + 1,
+                date: r.lesson_date.format("%d-%m-%Y").to_string(),
+                weekday: tr.weekday_short(r.lesson_date.weekday()).to_string(),
+                time_window: format!(
+                    "{}–{}",
+                    r.start_time.format("%H:%M"),
+                    r.end_time.format("%H:%M")
+                ),
+                hours: r.hours_count.normalize().to_string(),
+                course_name: r.course_name.clone(),
+                subject_name: r.subject_name.clone(),
+                classroom_name: r.classroom_name.clone(),
+            }
+        })
+        .collect();
+
+    let teacher_name = format!("{} {}", emp.first_name, emp.last_name);
+    let month_label = format!("{} {}", tr.month_name(month), year);
+    let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
+
+    let pdf_data = TeacherSchedulePdfData {
+        school_name,
+        school_accreditation: school.accreditation_code.unwrap_or_default(),
+        school_address: school_full_address,
+        teacher_name: teacher_name.clone(),
+        teacher_role: emp.role_function.clone(),
+        month_label: month_label.clone(),
+        active_filters_label: filter_parts.join(" · "),
+        generated_at,
+        total_lessons: pdf_lessons.len(),
+        total_hours: total_hours.normalize().to_string(),
+        active_days: active_day_set.len(),
+        lessons: pdf_lessons,
+        labels: TeacherPdfLabels {
+            doc_title: tr.t("poster.email_teacher_doc_title").to_string(),
+            col_num: "#".to_string(),
+            col_date: tr.t("print.col_date").to_string(),
+            col_day: tr.t("print.col_day").to_string(),
+            col_time: tr.t("print.col_time").to_string(),
+            col_hours: tr.t("print.col_hours").to_string(),
+            col_course: tr.t("master.course").to_string(),
+            col_subject: tr.t("print.col_subject").to_string(),
+            col_classroom: tr.t("common.classroom").to_string(),
+            month_label_key: tr.t("poster.month").to_string(),
+            filters: tr.t("print.filters_label").to_string(),
+            total_lessons: tr.t("print.total_lessons").to_string(),
+            active_days_word: tr.t("master.active_days").to_string(),
+            generated: tr.t("poster.generated").to_string(),
+            page_word: tr.t("print.page_word").to_string(),
+            no_lessons: tr.t("print.no_lessons_filtered").to_string(),
+        },
+    };
+
+    let pdf_bytes = match pdf::generate_teacher_schedule_pdf(&pdf_data) {
+        Ok(b) => b,
+        Err(err) => {
+            tracing::error!("Failed to generate teacher schedule PDF: {}", err);
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": err })),
+            )
+                .into_response();
+        }
+    };
+
+    let staff_slug = slugify_filename_part(&teacher_name);
+    let filename = format!("schedule_{staff_slug}_{year}-{month:02}.pdf");
+
+    let email_subject = req
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "{} — {} ({})",
+                tr.t("poster.email_teacher_doc_title"),
+                teacher_name,
+                month_label
+            )
+        });
+    let email_body = req
+        .message
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| tr.t("poster.email_teacher_default_body").to_string());
+
+    let pdf_size_bytes = pdf_bytes.len();
+    if let Err(err) = email::send_pdf_email(
+        smtp_cfg,
+        to_email,
+        &email_subject,
+        &email_body,
+        &filename,
+        pdf_bytes,
+    )
+    .await
+    {
+        tracing::warn!(
+            "SMTP send failed for employee {}: {}",
+            req.employee_id,
+            err
+        );
+        email::record_email_log(
+            &state.pool,
+            to_email,
+            "staff",
+            course_id.map(i64::from),
+            Some(i64::from(req.employee_id)),
+            &email_subject,
+            "failed",
+            Some(&err),
+        )
+        .await;
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response();
+    }
+
+    email::record_email_log(
+        &state.pool,
+        to_email,
+        "staff",
+        course_id.map(i64::from),
+        Some(i64::from(req.employee_id)),
+        &email_subject,
+        "sent",
+        None,
+    )
+    .await;
+
+    let emp_id_str = req.employee_id.to_string();
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&current_user),
+        "EMAIL_STAFF_SCHEDULE",
+        "employee",
+        Some(emp_id_str.as_str()),
+        &format!(
+            "Emailed schedule PDF '{}' for '{}' to {}",
+            filename, teacher_name, to_email
+        ),
+        None,
+        Some(json!({
+            "recipient": to_email,
+            "filename": filename,
+            "month": format!("{year:04}-{month:02}"),
+            "lesson_count": rows.len(),
+            "pdf_bytes": pdf_size_bytes,
+        })),
+        false,
+    )
+    .await;
+
+    let msg = format!(
+        "{} ({to_email} · {filename})",
+        tr.t("print.email_sent_ok")
+    );
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "message": msg,
+            "filename": filename,
+            "lesson_count": rows.len(),
+        })),
+    )
+        .into_response()
 }
 
 #[derive(Debug, FromRow)]
@@ -2765,14 +3605,71 @@ fn normalize_course_print_group(raw: Option<&str>) -> &'static str {
     }
 }
 
-async fn course_print_page(
-    State(state): State<AppState>,
-    Extension(tr): Extension<I18n>,
-    Path(course_id): Path<i32>,
-    Query(query): Query<CoursePrintQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let course = fetch_course_row(&state.pool, course_id).await?;
-    let header = build_course_header(&state.pool, &course, tr).await?;
+fn slugify_filename_part(input: &str) -> String {
+    let mut out = String::new();
+    let mut prev_us = false;
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_us = false;
+        } else if !prev_us && !out.is_empty() {
+            out.push('_');
+            prev_us = true;
+        }
+    }
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        "course".to_string()
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
+struct CoursePrintDataset {
+    school: SchoolSettings,
+    school_full_address: String,
+    header: CourseHeaderView,
+    group_mode: &'static str,
+    selected_from_month: String,
+    use_from_all: bool,
+    from_year_options: Vec<YearOption>,
+    selected_to_month: String,
+    use_last_course_month: bool,
+    to_year_options: Vec<YearOption>,
+    subject_options: Vec<PrintFilterOption>,
+    staff_options: Vec<PrintFilterOption>,
+    selected_subject_id: i32,
+    selected_staff_id: i32,
+    selected_subject_name: String,
+    selected_staff_name: String,
+    hide_subject_col: bool,
+    hide_staff_col: bool,
+    trailing_colspan: usize,
+    is_single_month: bool,
+    single_month_label: String,
+    has_active_filters: bool,
+    date_range_label: String,
+    range_slug: String,
+    active_filters_label: String,
+    lessons: Vec<PrintLessonRow>,
+    month_groups: Vec<PrintMonthGroup>,
+    filtered_scheduled_hours: Decimal,
+    csv_download_url: String,
+    subjects_summary: Vec<CourseSubjectProgress>,
+    total_required_hours: Decimal,
+    total_subject_scheduled_hours: Decimal,
+    total_subject_remaining_hours: Decimal,
+    generated_at: String,
+}
+
+async fn load_course_print_dataset(
+    pool: &PgPool,
+    course_id: i32,
+    query: &CoursePrintQuery,
+    tr: I18n,
+) -> Result<CoursePrintDataset, AppError> {
+    let course = fetch_course_row(pool, course_id).await?;
+    let header = build_course_header(pool, &course, tr).await?;
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
@@ -2781,7 +3678,7 @@ async fn course_print_page(
          ORDER BY id ASC
          LIMIT 1",
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(pool)
     .await?
     .unwrap_or(SchoolSettings {
         id: 0,
@@ -2821,12 +3718,11 @@ async fn course_print_page(
          ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
     )
     .bind(course_id)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
-    let (subjects_summary, _, _) = fetch_course_subjects_split(&state.pool, course_id).await?;
+    let (subjects_summary, _, _) = fetch_course_subjects_split(pool, course_id).await?;
 
-    // Collect course active years (from scheduled lessons + course start/projected end)
     let mut active_years_set: std::collections::BTreeSet<i32> = all_rows
         .iter()
         .map(|r| r.lesson_date.year())
@@ -2838,7 +3734,6 @@ async fn course_print_page(
         }
     }
 
-    // Collect all subjects assigned to this course (course_subjects UNION scheduled subjects)
     let mut subject_map: HashMap<i32, String> = HashMap::new();
     for s in &subjects_summary {
         subject_map.insert(s.subject_id as i32, s.subject_name.clone());
@@ -2854,7 +3749,6 @@ async fn course_print_page(
         .collect();
     subject_options.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
 
-    // Collect all staff assigned to this course (scheduled staff UNION qualified staff for course subjects)
     let qualified_staff: Vec<(i32, String)> = sqlx::query_as(
         "SELECT DISTINCT e.id, e.first_name || ' ' || e.last_name AS full_name
          FROM employees e
@@ -2864,7 +3758,7 @@ async fn course_print_page(
          ORDER BY full_name ASC, e.id ASC",
     )
     .bind(course_id)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let mut staff_map: HashMap<i32, String> = HashMap::new();
@@ -2882,12 +3776,10 @@ async fn course_print_page(
         .collect();
     staff_options.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
 
-    // Parse filters
     let group_mode = normalize_course_print_group(query.group.as_deref());
     let selected_subject_id = parse_opt_i32(&query.subject_id).unwrap_or(0);
     let selected_staff_id = parse_opt_i32(&query.staff_id).unwrap_or(0);
 
-    // Resolve course first & last scheduled (year, month)
     let first_course_ym: (i32, u32) = all_rows
         .first()
         .map(|r| (r.lesson_date.year(), r.lesson_date.month()))
@@ -2903,7 +3795,6 @@ async fn course_print_page(
         })
         .unwrap_or((course.start_date.year(), course.start_date.month()));
 
-    // Parse From month & year (default: "all" + course start year)
     let from_month_raw = query.from_month.as_deref().map(str::trim).unwrap_or("");
     let parsed_from_month: Option<u32> = from_month_raw
         .parse::<u32>()
@@ -2917,7 +3808,6 @@ async fn course_print_page(
         .filter(|y| (1970..=2200).contains(y))
         .unwrap_or(first_course_ym.0);
 
-    // Parse To month & year (default: "last_course_month" + course last year)
     let to_month_raw = query.to_month.as_deref().map(str::trim).unwrap_or("");
     let parsed_to_month: Option<u32> = if to_month_raw.is_empty()
         || to_month_raw.eq_ignore_ascii_case("last_course_month")
@@ -2964,6 +3854,55 @@ async fn course_print_page(
         || !use_last_course_month
         || selected_subject_id > 0
         || selected_staff_id > 0;
+
+    let effective_from_ym: (i32, u32) = match parsed_from_month {
+        Some(m) => (selected_from_year, m),
+        None => first_course_ym,
+    };
+    let effective_to_ym: (i32, u32) = match parsed_to_month {
+        Some(m) => (selected_to_year, m),
+        None => last_course_ym,
+    };
+    let is_single_month = effective_from_ym == effective_to_ym;
+    let from_label = format!("{} {}", tr.month_name(effective_from_ym.1), effective_from_ym.0);
+    let to_label = format!("{} {}", tr.month_name(effective_to_ym.1), effective_to_ym.0);
+    let single_month_label = if is_single_month {
+        from_label.clone()
+    } else {
+        String::new()
+    };
+    let date_range_label = if is_single_month {
+        from_label
+    } else {
+        format!("{from_label} → {to_label}")
+    };
+
+    let range_slug = match (parsed_from_month, parsed_to_month) {
+        (Some(fm), Some(tm)) => format!("{selected_from_year}-{fm:02}_to_{selected_to_year}-{tm:02}"),
+        (Some(fm), None) => format!("{selected_from_year}-{fm:02}_to_end"),
+        (None, Some(tm)) => format!("start_to_{selected_to_year}-{tm:02}"),
+        (None, None) => "all".to_string(),
+    };
+
+    let mut filter_parts: Vec<String> = Vec::new();
+    let mut selected_subject_name = String::new();
+    let mut selected_staff_name = String::new();
+    if selected_subject_id > 0 {
+        if let Some(s) = subject_options.iter().find(|s| s.id == selected_subject_id) {
+            selected_subject_name = s.name.clone();
+            filter_parts.push(format!("{}: {}", tr.t("print.col_subject"), s.name));
+        }
+    }
+    if selected_staff_id > 0 {
+        if let Some(st) = staff_options.iter().find(|st| st.id == selected_staff_id) {
+            selected_staff_name = st.name.clone();
+            filter_parts.push(format!("{}: {}", tr.t("poster.staff"), st.name));
+        }
+    }
+    let hide_subject_col = !selected_subject_name.is_empty();
+    let hide_staff_col = !selected_staff_name.is_empty();
+    let trailing_colspan = 4 - usize::from(hide_subject_col) - usize::from(hide_staff_col);
+    let active_filters_label = filter_parts.join(" · ");
 
     let filtered_rows: Vec<&PrintScheduleDbRow> = all_rows
         .iter()
@@ -3070,8 +4009,7 @@ async fn course_print_page(
 
     let generated_at = Local::now().format("%d-%m-%Y %H:%M").to_string();
 
-    Ok(HtmlTemplate(CoursePrintTemplate {
-        tr,
+    Ok(CoursePrintDataset {
         school,
         school_full_address,
         header,
@@ -3086,7 +4024,17 @@ async fn course_print_page(
         staff_options,
         selected_subject_id,
         selected_staff_id,
+        selected_subject_name,
+        selected_staff_name,
+        hide_subject_col,
+        hide_staff_col,
+        trailing_colspan,
+        is_single_month,
+        single_month_label,
         has_active_filters,
+        date_range_label,
+        range_slug,
+        active_filters_label,
         lessons,
         month_groups,
         filtered_scheduled_hours: filtered_scheduled_hours.normalize(),
@@ -3096,7 +4044,528 @@ async fn course_print_page(
         total_subject_scheduled_hours: total_subject_scheduled_hours.normalize(),
         total_subject_remaining_hours: total_subject_remaining_hours.normalize(),
         generated_at,
+    })
+}
+
+#[derive(Debug, FromRow)]
+struct CourseStaffEmailDbRow {
+    id: i32,
+    full_name: String,
+    email: Option<String>,
+}
+
+fn parse_extra_emails(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let Some(text) = raw else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for token in text.split([',', ';', '\n', '\r']) {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some(valid) = course_students::normalize_valid_email(&Some(trimmed.to_string())) else {
+            return Err(trimmed.to_string());
+        };
+        out.push(valid);
+    }
+    Ok(out)
+}
+
+async fn course_print_page(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Query(query): Query<CoursePrintQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let ds = load_course_print_dataset(&state.pool, course_id, &query, tr).await?;
+    let default_email_subject = format!("{} — {}", tr.t("print.doc_label"), ds.header.name);
+    let default_email_body = format!(
+        "{}\n\n{}: {}\n{}: {}",
+        tr.t("print.email_default_body"),
+        tr.t("master.course"),
+        ds.header.name,
+        tr.t("print.date_range_label"),
+        ds.date_range_label
+    );
+
+    let raw_students = course_students::fetch_unified_course_students(&state.pool, course_id)
+        .await
+        .unwrap_or_default();
+    let mut seen_student_emails: HashSet<String> = HashSet::new();
+    let mut email_students: Vec<EmailRecipientOption> = Vec::with_capacity(raw_students.len());
+    let mut students_with_email_count: usize = 0;
+    for s in raw_students {
+        let valid_email = course_students::normalize_valid_email(&s.email);
+        if let Some(ref em) = valid_email {
+            if !seen_student_emails.insert(em.to_ascii_lowercase()) {
+                continue;
+            }
+            students_with_email_count += 1;
+        }
+        email_students.push(EmailRecipientOption {
+            key: format!("{}:{}", s.source, s.id),
+            full_name: s.full_name,
+            has_email: valid_email.is_some(),
+            email: valid_email.unwrap_or_default(),
+            prechecked: false,
+        });
+    }
+
+    let raw_staff = sqlx::query_as::<_, CourseStaffEmailDbRow>(
+        "SELECT DISTINCT
+             e.id,
+             BTRIM(e.first_name || ' ' || e.last_name) AS full_name,
+             NULLIF(BTRIM(e.email), '') AS email,
+             LOWER(e.last_name) AS sort_last,
+             LOWER(e.first_name) AS sort_first
+         FROM employees e
+         WHERE EXISTS (
+             SELECT 1 FROM schedule_entries se
+             WHERE se.course_id = $1 AND se.employee_id = e.id
+         ) OR EXISTS (
+             SELECT 1
+             FROM employee_subjects es
+             JOIN course_subjects cs ON cs.subject_id = es.subject_id
+             WHERE cs.course_id = $2 AND es.employee_id = e.id
+         )
+         ORDER BY sort_last ASC, sort_first ASC, e.id ASC",
+    )
+    .bind(course_id)
+    .bind(i64::from(course_id))
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut email_staff: Vec<EmailRecipientOption> = Vec::with_capacity(raw_staff.len());
+    let mut staff_with_email_count: usize = 0;
+    for st in raw_staff {
+        let valid_email = course_students::normalize_valid_email(&st.email);
+        let has_email = valid_email.is_some();
+        if has_email {
+            staff_with_email_count += 1;
+        }
+        let prechecked = has_email && ds.selected_staff_id > 0 && st.id == ds.selected_staff_id;
+        email_staff.push(EmailRecipientOption {
+            key: st.id.to_string(),
+            full_name: st.full_name,
+            email: valid_email.unwrap_or_default(),
+            has_email,
+            prechecked,
+        });
+    }
+
+    Ok(HtmlTemplate(CoursePrintTemplate {
+        tr,
+        school: ds.school,
+        school_full_address: ds.school_full_address,
+        header: ds.header,
+        group_mode: ds.group_mode,
+        selected_from_month: ds.selected_from_month,
+        use_from_all: ds.use_from_all,
+        from_year_options: ds.from_year_options,
+        selected_to_month: ds.selected_to_month,
+        use_last_course_month: ds.use_last_course_month,
+        to_year_options: ds.to_year_options,
+        subject_options: ds.subject_options,
+        staff_options: ds.staff_options,
+        selected_subject_id: ds.selected_subject_id,
+        selected_staff_id: ds.selected_staff_id,
+        selected_subject_name: ds.selected_subject_name,
+        selected_staff_name: ds.selected_staff_name,
+        hide_subject_col: ds.hide_subject_col,
+        hide_staff_col: ds.hide_staff_col,
+        trailing_colspan: ds.trailing_colspan,
+        is_single_month: ds.is_single_month,
+        single_month_label: ds.single_month_label,
+        has_active_filters: ds.has_active_filters,
+        date_range_label: ds.date_range_label,
+        active_filters_label: ds.active_filters_label,
+        smtp_configured: state.smtp.is_some(),
+        email_students,
+        students_with_email_count,
+        email_staff,
+        staff_with_email_count,
+        default_email_subject,
+        default_email_body,
+        lessons: ds.lessons,
+        month_groups: ds.month_groups,
+        filtered_scheduled_hours: ds.filtered_scheduled_hours,
+        csv_download_url: ds.csv_download_url,
+        subjects_summary: ds.subjects_summary,
+        total_required_hours: ds.total_required_hours,
+        total_subject_scheduled_hours: ds.total_subject_scheduled_hours,
+        total_subject_remaining_hours: ds.total_subject_remaining_hours,
+        generated_at: ds.generated_at,
     }))
+}
+
+struct ResolvedEmailTarget {
+    email: String,
+    recipient_type: &'static str,
+    staff_id: Option<i64>,
+}
+
+async fn course_print_email(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Json(req): Json<CoursePrintEmailRequest>,
+) -> Response {
+    let Some(smtp_cfg) = &state.smtp else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_smtp_not_configured")
+            })),
+        )
+            .into_response();
+    };
+
+    let extra_emails = match parse_extra_emails(req.extra_emails.as_deref()) {
+        Ok(list) => list,
+        Err(bad) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("{}: {}", tr.t("print.email_invalid_extra"), bad)
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let mut targets: Vec<ResolvedEmailTarget> = Vec::new();
+    let mut seen_emails: HashSet<String> = HashSet::new();
+
+    // 1. Resolve selected students (supports "enrolled:<id>", "course:<id>", or bare "<id>")
+    if !req.student_ids.is_empty() {
+        let selected_keys: HashSet<String> = req
+            .student_ids
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let roster = match course_students::fetch_unified_course_students(&state.pool, course_id)
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => return err.into_response(),
+        };
+
+        for row in roster {
+            let full_key = format!("{}:{}", row.source, row.id);
+            let bare_key = row.id.to_string();
+            if !selected_keys.contains(&full_key) && !selected_keys.contains(&bare_key) {
+                continue;
+            }
+            if let Some(em) = course_students::normalize_valid_email(&row.email) {
+                if seen_emails.insert(em.to_ascii_lowercase()) {
+                    targets.push(ResolvedEmailTarget {
+                        email: em,
+                        recipient_type: "student",
+                        staff_id: None,
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Resolve selected staff members
+    if !req.staff_ids.is_empty() {
+        let staff_rows: Vec<(i32, Option<String>)> = match sqlx::query_as(
+            "SELECT id, NULLIF(BTRIM(email), '') AS email
+             FROM employees
+             WHERE id = ANY($1)
+             ORDER BY LOWER(last_name) ASC, LOWER(first_name) ASC, id ASC",
+        )
+        .bind(&req.staff_ids)
+        .fetch_all(&state.pool)
+        .await
+        {
+            Ok(r) => r,
+            Err(err) => return AppError::from(err).into_response(),
+        };
+
+        for (emp_id, email_opt) in staff_rows {
+            if let Some(em) = course_students::normalize_valid_email(&email_opt) {
+                if seen_emails.insert(em.to_ascii_lowercase()) {
+                    targets.push(ResolvedEmailTarget {
+                        email: em,
+                        recipient_type: "staff",
+                        staff_id: Some(i64::from(emp_id)),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Resolve additional / test email addresses
+    for em in extra_emails {
+        if seen_emails.insert(em.to_ascii_lowercase()) {
+            targets.push(ResolvedEmailTarget {
+                email: em,
+                recipient_type: "test",
+                staff_id: None,
+            });
+        }
+    }
+
+    if targets.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_no_recipients")
+            })),
+        )
+            .into_response();
+    }
+
+    let query = CoursePrintQuery {
+        group: req.group,
+        from_month: req.from_month,
+        from_year: req.from_year,
+        to_month: req.to_month,
+        to_year: req.to_year,
+        subject_id: req.subject_id,
+        staff_id: req.staff_id,
+    };
+
+    let ds = match load_course_print_dataset(&state.pool, course_id, &query, tr).await {
+        Ok(d) => d,
+        Err(err) => return err.into_response(),
+    };
+
+    let school_name = if ds.school.name.trim().is_empty() {
+        tr.t("poster.org_fallback").to_string()
+    } else {
+        ds.school.name.clone()
+    };
+    let school_accreditation = ds
+        .school
+        .accreditation_code
+        .clone()
+        .unwrap_or_default();
+
+    let to_pdf_row = |r: &PrintLessonRow| PdfLessonRow {
+        index: r.index,
+        date: r.date.clone(),
+        day_num: r.day_num.clone(),
+        weekday: r.weekday.to_string(),
+        time_window: r.time_window.clone(),
+        hours: r.hours.to_string(),
+        subject_name: r.subject_name.clone(),
+        category: r.category.clone(),
+        staff_name: r.employee_name.clone(),
+        classroom_name: r.classroom_name.clone(),
+    };
+
+    let pdf_lessons: Vec<PdfLessonRow> = ds.lessons.iter().map(to_pdf_row).collect();
+    let pdf_groups: Vec<PdfMonthGroup> = ds
+        .month_groups
+        .iter()
+        .map(|g| PdfMonthGroup {
+            month_label: g.month_label.clone(),
+            lesson_count: g.lesson_count,
+            subtotal_hours: g.subtotal_hours.to_string(),
+            lessons: g.lessons.iter().map(to_pdf_row).collect(),
+        })
+        .collect();
+
+    let no_lessons_text = if ds.has_active_filters {
+        tr.t("print.no_lessons_filtered").to_string()
+    } else {
+        tr.t("print.no_lessons").to_string()
+    };
+
+    let pdf_data = CourseSchedulePdfData {
+        school_name,
+        school_accreditation,
+        school_address: ds.school_full_address.clone(),
+        course_name: ds.header.name.clone(),
+        date_range_label: ds.date_range_label.clone(),
+        active_filters_label: ds.active_filters_label.clone(),
+        filtered_subject_name: ds.selected_subject_name.clone(),
+        filtered_staff_name: ds.selected_staff_name.clone(),
+        hide_subject_col: ds.hide_subject_col,
+        hide_staff_col: ds.hide_staff_col,
+        is_single_month: ds.is_single_month,
+        generated_at: ds.generated_at.clone(),
+        group_by_month: ds.group_mode == "month",
+        lessons: pdf_lessons,
+        month_groups: pdf_groups,
+        total_lessons: ds.lessons.len(),
+        total_hours: ds.filtered_scheduled_hours.to_string(),
+        labels: PdfLabels {
+            doc_title: tr.t("print.doc_label").to_string(),
+            col_num: "#".to_string(),
+            col_date: tr.t("print.col_date").to_string(),
+            col_day: tr.t("print.col_day").to_string(),
+            col_time: tr.t("print.col_time").to_string(),
+            col_hours: tr.t("print.col_hours").to_string(),
+            col_subject: tr.t("print.col_subject").to_string(),
+            col_category: tr.t("common.category").to_string(),
+            col_staff: tr.t("print.col_employee").to_string(),
+            col_classroom: tr.t("common.classroom").to_string(),
+            date_range: tr.t("print.date_range_label").to_string(),
+            filters: tr.t("print.filters_label").to_string(),
+            month_subtotal: tr.t("print.month_subtotal").to_string(),
+            total_lessons: tr.t("print.total_lessons").to_string(),
+            lessons_word: tr.t("master.lessons_word").to_string(),
+            generated: tr.t("poster.generated").to_string(),
+            page_word: tr.t("print.page_word").to_string(),
+            no_lessons: no_lessons_text,
+        },
+    };
+
+    let attach_pdf = req.attach_pdf.unwrap_or(true);
+    let (pdf_bytes_opt, filename) = if attach_pdf {
+        let bytes = match pdf::generate_course_schedule_pdf(&pdf_data) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                tracing::error!("Failed to generate course schedule PDF: {}", err);
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "ok": false, "error": err })),
+                )
+                    .into_response();
+            }
+        };
+        let course_slug = slugify_filename_part(&ds.header.name);
+        (Some(bytes), format!("schedule_{}_{}.pdf", course_slug, ds.range_slug))
+    } else {
+        (None, String::new())
+    };
+    let email_subject = req
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{} — {}", tr.t("print.doc_label"), ds.header.name));
+    let email_body = req
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| tr.t("print.email_default_body").to_string());
+
+    let mut sent: usize = 0;
+    let mut failed: usize = 0;
+    let mut student_count: usize = 0;
+    let mut staff_count: usize = 0;
+    let mut test_count: usize = 0;
+
+    for target in &targets {
+        match target.recipient_type {
+            "student" => student_count += 1,
+            "staff" => staff_count += 1,
+            _ => test_count += 1,
+        }
+
+        let send_res = if let Some(ref bytes) = pdf_bytes_opt {
+            email::send_pdf_email(
+                smtp_cfg,
+                &target.email,
+                &email_subject,
+                &email_body,
+                &filename,
+                bytes.clone(),
+            )
+            .await
+        } else {
+            email::send_plain_email(smtp_cfg, &target.email, &email_subject, &email_body).await
+        };
+
+        match send_res {
+            Ok(()) => {
+                sent += 1;
+                email::record_email_log(
+                    &state.pool,
+                    &target.email,
+                    target.recipient_type,
+                    Some(i64::from(course_id)),
+                    target.staff_id,
+                    &email_subject,
+                    "sent",
+                    None,
+                )
+                .await;
+            }
+            Err(err) => {
+                failed += 1;
+                tracing::warn!(
+                    "Course schedule email failed for '{}' ({}, course {}): {}",
+                    target.email,
+                    target.recipient_type,
+                    course_id,
+                    err
+                );
+                email::record_email_log(
+                    &state.pool,
+                    &target.email,
+                    target.recipient_type,
+                    Some(i64::from(course_id)),
+                    target.staff_id,
+                    &email_subject,
+                    "failed",
+                    Some(&err),
+                )
+                .await;
+            }
+        }
+    }
+
+    let course_id_str = course_id.to_string();
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&current_user),
+        "EMAIL_COURSE_SCHEDULE",
+        "course",
+        Some(course_id_str.as_str()),
+        &format!(
+            "Emailed PDF '{}' for course #{} (sent: {}, failed: {}, students: {}, staff: {}, extra: {})",
+            filename, course_id, sent, failed, student_count, staff_count, test_count
+        ),
+        None,
+        Some(json!({
+            "filename": filename,
+            "sent": sent,
+            "failed": failed,
+            "students": student_count,
+            "staff": staff_count,
+            "extra": test_count,
+            "date_range": ds.date_range_label,
+        })),
+        false,
+    )
+    .await;
+
+    let msg = format!(
+        "{}: {} · {}: {}",
+        tr.t("print.email_students_sent_label"),
+        sent,
+        tr.t("print.email_students_failed_label"),
+        failed
+    );
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "sent": sent,
+            "failed": failed,
+            "filename": filename,
+            "message": msg,
+        })),
+    )
+        .into_response()
 }
 
 #[derive(Debug, FromRow)]
@@ -4169,11 +5638,18 @@ mod master_calendar_tests {
             selected_course_id: 0,
             selected_classroom_id: 0,
             selected_employee_id: 0,
+            selected_staff_name: String::new(),
+            selected_staff_email: String::new(),
             selected_session: "ALL".to_string(),
             orientation: "portrait",
             compact: false,
             page_per_course: false,
             is_all_courses: true,
+            smtp_configured: false,
+            total_lessons_count: 1,
+            total_hours_display: "4".to_string(),
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
             scope_title: "Tutti i corsi".to_string(),
             filter_subtitle: String::new(),
             sheets: vec![PosterSheetView {
@@ -4233,11 +5709,18 @@ mod master_calendar_tests {
             selected_course_id: 0,
             selected_classroom_id: 0,
             selected_employee_id: 0,
+            selected_staff_name: String::new(),
+            selected_staff_email: String::new(),
             selected_session: "ALL".to_string(),
             orientation: "landscape",
             compact: true,
             page_per_course: false,
             is_all_courses: true,
+            smtp_configured: false,
+            total_lessons_count: 1,
+            total_hours_display: "4".to_string(),
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
             scope_title: "All Courses".to_string(),
             filter_subtitle: String::new(),
             sheets: vec![PosterSheetView {
@@ -4277,11 +5760,18 @@ mod master_calendar_tests {
             selected_course_id: 1,
             selected_classroom_id: 0,
             selected_employee_id: 0,
+            selected_staff_name: String::new(),
+            selected_staff_email: String::new(),
             selected_session: "ALL".to_string(),
             orientation: "landscape",
             compact: false,
             page_per_course: false,
             is_all_courses: false,
+            smtp_configured: false,
+            total_lessons_count: 1,
+            total_hours_display: "4".to_string(),
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
             scope_title: "Addetto Amministrativo".to_string(),
             filter_subtitle: String::new(),
             sheets: vec![PosterSheetView {
@@ -4299,5 +5789,608 @@ mod master_calendar_tests {
         assert!(!html_single_grid.contains("class=\"poster-chip-top\""));
         assert!(!html_single_grid.contains("id=\"pt-page-per-course\""));
         assert!(html_single_grid.contains("Contabilità Generale"));
+
+        // Single Course / 1-page-per-course + Compact mode on Standard Grid gets single-course-compact
+        let html_single_compact = MasterCalendarPrintTemplate {
+            tr: I18n::new(Lang::En),
+            school: SchoolSettings {
+                id: 1,
+                name: "Test Academy".to_string(),
+                legal_representative: None,
+                accreditation_code: None,
+                accreditation_details: None,
+                address: None,
+                city: None,
+                postal_code: None,
+                province: None,
+                phone: None,
+                fax: None,
+                email: None,
+                default_language: "en".to_string(),
+            },
+            school_full_address: String::new(),
+            year: 2027,
+            month: 1,
+            month_ym: "2027-01".to_string(),
+            prev_ym: "2026-12".to_string(),
+            next_ym: "2027-02".to_string(),
+            month_label: "January 2027".to_string(),
+            year_options: vec![YearOption { value: 2027, selected: true }],
+            layout: "grid",
+            entry_order: "subject_first",
+            week_rows: 5,
+            courses: vec![],
+            classrooms: vec![],
+            employees: vec![],
+            selected_course_id: 0,
+            selected_classroom_id: 0,
+            selected_employee_id: 0,
+            selected_staff_name: String::new(),
+            selected_staff_email: String::new(),
+            selected_session: "ALL".to_string(),
+            orientation: "landscape",
+            compact: true,
+            page_per_course: true,
+            is_all_courses: true,
+            smtp_configured: false,
+            total_lessons_count: 1,
+            total_hours_display: "4".to_string(),
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
+            scope_title: "All Courses".to_string(),
+            filter_subtitle: String::new(),
+            sheets: vec![PosterSheetView {
+                scope_title: "Addetto Amministrativo".to_string(),
+                cal: cal_course_1,
+                legend_courses: vec![],
+            }],
+            back_url: "/calendar?month=2027-01".to_string(),
+            generated_at: "24-12-2026 12:55".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(html_single_compact.contains("layout-grid is-compact single-course-compact\""));
+    }
+
+    #[test]
+    fn unified_course_email_helpers_and_template_render() {
+        let parsed = parse_extra_emails(Some(" a@example.it , b@example.it ; c@example.it ")).unwrap();
+        assert_eq!(parsed, vec!["a@example.it", "b@example.it", "c@example.it"]);
+        assert!(parse_extra_emails(Some("   ")).unwrap().is_empty());
+        assert_eq!(
+            parse_extra_emails(Some("ok@example.it, not-an-email")),
+            Err("not-an-email".to_string())
+        );
+
+        let html = CoursePrintTemplate {
+            tr: I18n::new(Lang::En),
+            school: SchoolSettings {
+                id: 1,
+                name: "Test Academy".to_string(),
+                legal_representative: None,
+                accreditation_code: None,
+                accreditation_details: None,
+                address: None,
+                city: None,
+                postal_code: None,
+                province: None,
+                phone: None,
+                fax: None,
+                email: None,
+                default_language: "en".to_string(),
+            },
+            school_full_address: String::new(),
+            header: CourseHeaderView {
+                id: 5,
+                name: "ADDETTO AMMINISTRATIVO".to_string(),
+                description: String::new(),
+                session_label: "Morning",
+                session_type_value: "MORNING",
+                start_date: "2027-01-04".to_string(),
+                daily_start_time: "08:30".to_string(),
+                default_end_time: "13:30".to_string(),
+                daily_hours: Decimal::from(5),
+                classroom_id: Some(1),
+                classroom_id_str: "1".to_string(),
+                classroom_name: "Aula 1".to_string(),
+                weekdays_label: "Mon–Fri".to_string(),
+                active_weekdays_csv: "1,2,3,4,5".to_string(),
+                total_hours: Decimal::from(900),
+                classroom_hours_str: "630".to_string(),
+                classroom_hours_display: "630h".to_string(),
+                stage_hours: Decimal::from(270),
+                scheduled_hours: Decimal::from(10),
+                remaining_hours: Decimal::from(890),
+                remaining_is_zero: false,
+                remaining_is_negative: false,
+                progress_pct: 1,
+                projected_end_date: "2027-09-30".to_string(),
+                total_lesson_days: 180,
+                holidays_skipped: 5,
+                subjects_required_hours: Decimal::from(900),
+                subjects_hours_match: true,
+                can_auto_distribute: true,
+                auto_distribute_disabled_reason: String::new(),
+                scheduled_entries_count: 2,
+                course_students_count: 2,
+                parent_course_id_str: String::new(),
+                color_code: "#2563eb".to_string(),
+                course_warnings: vec![],
+                missing_teachers_count: 0,
+                missing_teachers_unplaced_hours: Decimal::ZERO,
+                is_over_scheduled: false,
+                oversched_items: vec![],
+                default_shift_from_date: "2027-01-04".to_string(),
+                has_stage_entries: false,
+            },
+            group_mode: "all",
+            selected_from_month: "all".to_string(),
+            use_from_all: true,
+            from_year_options: vec![YearOption { value: 2027, selected: true }],
+            selected_to_month: "last_course_month".to_string(),
+            use_last_course_month: true,
+            to_year_options: vec![YearOption { value: 2027, selected: true }],
+            subject_options: vec![],
+            staff_options: vec![],
+            selected_subject_id: 0,
+            selected_staff_id: 7,
+            selected_subject_name: String::new(),
+            selected_staff_name: "Maria Rossi".to_string(),
+            hide_subject_col: false,
+            hide_staff_col: true,
+            trailing_colspan: 3,
+            is_single_month: false,
+            single_month_label: String::new(),
+            has_active_filters: true,
+            date_range_label: "All months".to_string(),
+            active_filters_label: "Staff: Maria Rossi".to_string(),
+            smtp_configured: true,
+            email_students: vec![
+                EmailRecipientOption {
+                    key: "enrolled:1".to_string(),
+                    full_name: "Mario Rossi".to_string(),
+                    email: "alfredo@ardito.it".to_string(),
+                    has_email: true,
+                    prechecked: false,
+                },
+                EmailRecipientOption {
+                    key: "course:2".to_string(),
+                    full_name: "Luigi Verdi".to_string(),
+                    email: String::new(),
+                    has_email: false,
+                    prechecked: false,
+                },
+            ],
+            students_with_email_count: 1,
+            email_staff: vec![
+                EmailRecipientOption {
+                    key: "7".to_string(),
+                    full_name: "Maria Rossi".to_string(),
+                    email: "maria@example.it".to_string(),
+                    has_email: true,
+                    prechecked: true,
+                },
+            ],
+            staff_with_email_count: 1,
+            default_email_subject: "Course Schedule — ADDETTO AMMINISTRATIVO".to_string(),
+            default_email_body: "Attached.".to_string(),
+            lessons: vec![PrintLessonRow {
+                index: 1,
+                date: "04-01-2027".to_string(),
+                day_num: "04".to_string(),
+                weekday: "Mon",
+                time_window: "08:30–13:30".to_string(),
+                hours: Decimal::from(5),
+                subject_name: "Economia verde".to_string(),
+                category: "CLASSROOM".to_string(),
+                employee_name: "Maria Rossi".to_string(),
+                classroom_name: "Aula 1".to_string(),
+            }],
+            month_groups: vec![],
+            filtered_scheduled_hours: Decimal::from(5),
+            csv_download_url: "/api/courses/5/export/csv".to_string(),
+            subjects_summary: vec![],
+            total_required_hours: Decimal::ZERO,
+            total_subject_scheduled_hours: Decimal::ZERO,
+            total_subject_remaining_hours: Decimal::ZERO,
+            generated_at: "24-12-2026 15:40".to_string(),
+        }
+        .render()
+        .unwrap();
+
+        assert!(html.contains("id=\"send-email-open-btn\""));
+        assert!(!html.contains("id=\"email-students-open-btn\""));
+        assert!(!html.contains("id=\"email-pdf-open-btn\""));
+        assert!(html.contains("value=\"enrolled:1\""));
+        assert!(html.contains("(no email)"));
+        assert!(html.contains("class=\"recipient-staff-cb\" value=\"7\" data-email=\"maria@example.it\"  checked"));
+        // Staff filter hides STAFF column, shows Staff pill in header, and adjusts trailing colspan to 3
+        assert!(html.contains("<strong>Staff:</strong> Maria Rossi"));
+        assert!(html.contains("<th>Subject</th>"));
+        assert!(!html.contains("<th>Staff</th>"));
+        assert!(html.contains("<td colspan=\"3\"></td>"));
+        // Multi-month All mode prints full DD-MM-YYYY date and omits Period pill
+        assert!(html.contains("<td class=\"nowrap\">04-01-2027</td>"));
+        assert!(!html.contains("course-filter-pill\"><strong>Date Range:</strong>"));
+
+        // Verify single-month All mode displays Period header pill and standalone day number
+        let html_single_month_all = CoursePrintTemplate {
+            tr: I18n::new(Lang::En),
+            school: SchoolSettings {
+                id: 1,
+                name: "Test Academy".to_string(),
+                legal_representative: None,
+                accreditation_code: None,
+                accreditation_details: None,
+                address: None,
+                city: None,
+                postal_code: None,
+                province: None,
+                phone: None,
+                fax: None,
+                email: None,
+                default_language: "en".to_string(),
+            },
+            school_full_address: String::new(),
+            header: CourseHeaderView {
+                id: 5,
+                name: "ADDETTO AMMINISTRATIVO".to_string(),
+                description: String::new(),
+                session_label: "Morning",
+                session_type_value: "MORNING",
+                start_date: "2027-01-04".to_string(),
+                daily_start_time: "08:30".to_string(),
+                default_end_time: "13:30".to_string(),
+                daily_hours: Decimal::from(5),
+                classroom_id: Some(1),
+                classroom_id_str: "1".to_string(),
+                classroom_name: "Aula 1".to_string(),
+                weekdays_label: "Mon–Fri".to_string(),
+                active_weekdays_csv: "1,2,3,4,5".to_string(),
+                total_hours: Decimal::from(900),
+                classroom_hours_str: "630".to_string(),
+                classroom_hours_display: "630h".to_string(),
+                stage_hours: Decimal::from(270),
+                scheduled_hours: Decimal::from(10),
+                remaining_hours: Decimal::from(890),
+                remaining_is_zero: false,
+                remaining_is_negative: false,
+                progress_pct: 1,
+                projected_end_date: "2027-09-30".to_string(),
+                total_lesson_days: 180,
+                holidays_skipped: 5,
+                subjects_required_hours: Decimal::from(900),
+                subjects_hours_match: true,
+                can_auto_distribute: true,
+                auto_distribute_disabled_reason: String::new(),
+                scheduled_entries_count: 1,
+                course_students_count: 1,
+                parent_course_id_str: String::new(),
+                color_code: "#2563eb".to_string(),
+                course_warnings: vec![],
+                missing_teachers_count: 0,
+                missing_teachers_unplaced_hours: Decimal::ZERO,
+                is_over_scheduled: false,
+                oversched_items: vec![],
+                default_shift_from_date: "2027-01-04".to_string(),
+                has_stage_entries: false,
+            },
+            group_mode: "all",
+            selected_from_month: "1".to_string(),
+            use_from_all: false,
+            from_year_options: vec![YearOption { value: 2027, selected: true }],
+            selected_to_month: "1".to_string(),
+            use_last_course_month: false,
+            to_year_options: vec![YearOption { value: 2027, selected: true }],
+            subject_options: vec![],
+            staff_options: vec![],
+            selected_subject_id: 0,
+            selected_staff_id: 0,
+            selected_subject_name: String::new(),
+            selected_staff_name: String::new(),
+            hide_subject_col: false,
+            hide_staff_col: false,
+            trailing_colspan: 4,
+            is_single_month: true,
+            single_month_label: "January 2027".to_string(),
+            has_active_filters: true,
+            date_range_label: "January 2027".to_string(),
+            active_filters_label: String::new(),
+            smtp_configured: true,
+            email_students: vec![],
+            students_with_email_count: 0,
+            email_staff: vec![],
+            staff_with_email_count: 0,
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
+            lessons: vec![PrintLessonRow {
+                index: 1,
+                date: "11-01-2027".to_string(),
+                day_num: "11".to_string(),
+                weekday: "Mon",
+                time_window: "08:30–13:30".to_string(),
+                hours: Decimal::from(5),
+                subject_name: "Economia verde".to_string(),
+                category: "CLASSROOM".to_string(),
+                employee_name: "Alfredo Ardito".to_string(),
+                classroom_name: "Aula 1".to_string(),
+            }],
+            month_groups: vec![],
+            filtered_scheduled_hours: Decimal::from(5),
+            csv_download_url: "/api/courses/5/export/csv".to_string(),
+            subjects_summary: vec![],
+            total_required_hours: Decimal::ZERO,
+            total_subject_scheduled_hours: Decimal::ZERO,
+            total_subject_remaining_hours: Decimal::ZERO,
+            generated_at: "25-12-2026 00:35".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(html_single_month_all.contains("<strong>Date Range:</strong> January 2027"));
+        assert!(html_single_month_all.contains("<td class=\"day-num-cell\">11</td>"));
+        assert!(!html_single_month_all.contains("<td class=\"nowrap\">11-01-2027</td>"));
+
+        // Verify both Subject + Staff filtered hides BOTH columns and uses colspan="2"
+        let html_both = CoursePrintTemplate {
+            tr: I18n::new(Lang::It),
+            school: SchoolSettings {
+                id: 1,
+                name: "Test Academy".to_string(),
+                legal_representative: None,
+                accreditation_code: None,
+                accreditation_details: None,
+                address: None,
+                city: None,
+                postal_code: None,
+                province: None,
+                phone: None,
+                fax: None,
+                email: None,
+                default_language: "it".to_string(),
+            },
+            school_full_address: String::new(),
+            header: CourseHeaderView {
+                id: 5,
+                name: "ADDETTO AMMINISTRATIVO".to_string(),
+                description: String::new(),
+                session_label: "Mattina",
+                session_type_value: "MORNING",
+                start_date: "2027-01-04".to_string(),
+                daily_start_time: "08:30".to_string(),
+                default_end_time: "13:30".to_string(),
+                daily_hours: Decimal::from(5),
+                classroom_id: Some(1),
+                classroom_id_str: "1".to_string(),
+                classroom_name: "Aula 1".to_string(),
+                weekdays_label: "Lun–Ven".to_string(),
+                active_weekdays_csv: "1,2,3,4,5".to_string(),
+                total_hours: Decimal::from(900),
+                classroom_hours_str: "630".to_string(),
+                classroom_hours_display: "630h".to_string(),
+                stage_hours: Decimal::from(270),
+                scheduled_hours: Decimal::from(10),
+                remaining_hours: Decimal::from(890),
+                remaining_is_zero: false,
+                remaining_is_negative: false,
+                progress_pct: 1,
+                projected_end_date: "2027-09-30".to_string(),
+                total_lesson_days: 180,
+                holidays_skipped: 5,
+                subjects_required_hours: Decimal::from(900),
+                subjects_hours_match: true,
+                can_auto_distribute: true,
+                auto_distribute_disabled_reason: String::new(),
+                scheduled_entries_count: 2,
+                course_students_count: 1,
+                parent_course_id_str: String::new(),
+                color_code: "#2563eb".to_string(),
+                course_warnings: vec![],
+                missing_teachers_count: 0,
+                missing_teachers_unplaced_hours: Decimal::ZERO,
+                is_over_scheduled: false,
+                oversched_items: vec![],
+                default_shift_from_date: "2027-01-04".to_string(),
+                has_stage_entries: false,
+            },
+            group_mode: "month",
+            selected_from_month: "all".to_string(),
+            use_from_all: true,
+            from_year_options: vec![YearOption { value: 2027, selected: true }],
+            selected_to_month: "last_course_month".to_string(),
+            use_last_course_month: true,
+            to_year_options: vec![YearOption { value: 2027, selected: true }],
+            subject_options: vec![],
+            staff_options: vec![],
+            selected_subject_id: 12,
+            selected_staff_id: 4,
+            selected_subject_name: "Economia verde".to_string(),
+            selected_staff_name: "Francesco Altamura".to_string(),
+            hide_subject_col: true,
+            hide_staff_col: true,
+            trailing_colspan: 2,
+            is_single_month: true,
+            single_month_label: "Gennaio 2027".to_string(),
+            has_active_filters: true,
+            date_range_label: "Gennaio 2027".to_string(),
+            active_filters_label: "Materia: Economia verde · Personale: Francesco Altamura".to_string(),
+            smtp_configured: true,
+            email_students: vec![],
+            students_with_email_count: 0,
+            email_staff: vec![],
+            staff_with_email_count: 0,
+            default_email_subject: String::new(),
+            default_email_body: String::new(),
+            lessons: vec![PrintLessonRow {
+                index: 1,
+                date: "04-01-2027".to_string(),
+                day_num: "04".to_string(),
+                weekday: "Lun",
+                time_window: "08:30–13:30".to_string(),
+                hours: Decimal::from(5),
+                subject_name: "Economia verde".to_string(),
+                category: "CLASSROOM".to_string(),
+                employee_name: "Francesco Altamura".to_string(),
+                classroom_name: "Aula 1".to_string(),
+            }],
+            month_groups: vec![PrintMonthGroup {
+                month_label: "Gennaio 2027".to_string(),
+                lesson_count: 1,
+                subtotal_hours: Decimal::from(5),
+                lessons: vec![PrintLessonRow {
+                    index: 1,
+                    date: "04-01-2027".to_string(),
+                    day_num: "04".to_string(),
+                    weekday: "Lun",
+                    time_window: "08:30–13:30".to_string(),
+                    hours: Decimal::from(5),
+                    subject_name: "Economia verde".to_string(),
+                    category: "CLASSROOM".to_string(),
+                    employee_name: "Francesco Altamura".to_string(),
+                    classroom_name: "Aula 1".to_string(),
+                }],
+            }],
+            filtered_scheduled_hours: Decimal::from(5),
+            csv_download_url: "/api/courses/5/export/csv".to_string(),
+            subjects_summary: vec![],
+            total_required_hours: Decimal::ZERO,
+            total_subject_scheduled_hours: Decimal::ZERO,
+            total_subject_remaining_hours: Decimal::ZERO,
+            generated_at: "24-12-2026 23:15".to_string(),
+        }
+        .render()
+        .unwrap();
+
+        assert!(html_both.contains("<strong>Personale:</strong> Francesco Altamura"));
+        assert!(html_both.contains("<strong>Materia:</strong> Economia verde"));
+        assert!(!html_both.contains("<th>Materia</th>"));
+        assert!(!html_both.contains("<th>Personale</th>"));
+        assert!(html_both.contains("<td colspan=\"2\"></td>"));
+    }
+
+    #[test]
+    fn students_directory_renders_edit_email_and_delete_actions() {
+        let html = StudentsPageTemplate {
+            active_nav: "students",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            smtp_configured: true,
+            students: vec![
+                StudentRowView {
+                    student: Student {
+                        id: 1,
+                        first_name: "Mario".to_string(),
+                        last_name: "Rossi".to_string(),
+                        email: Some("alfredo@ardito.it".to_string()),
+                        phone: Some("+393772006122".to_string()),
+                    },
+                    has_email: true,
+                    enrolled_courses_json: "[{\"id\":5,\"name\":\"ADDETTO AMMINISTRATIVO\"}]".to_string(),
+                },
+                StudentRowView {
+                    student: Student {
+                        id: 2,
+                        first_name: "Anna".to_string(),
+                        last_name: "Bianchi".to_string(),
+                        email: None,
+                        phone: None,
+                    },
+                    has_email: false,
+                    enrolled_courses_json: "[]".to_string(),
+                },
+            ],
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-student-btn\""));
+        assert!(html.contains("+ Add Student"));
+        assert!(html.contains("id=\"add-student-dialog\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("class=\"btn btn-secondary btn-sm edit-student-btn\""));
+        assert!(html.contains("class=\"btn btn-sm email-student-btn\""));
+        assert!(html.contains("title=\"No email address\""));
+        assert!(html.contains("id=\"edit-student-dialog\""));
+        assert!(html.contains("id=\"email-student-dialog\""));
+    }
+
+    #[test]
+    fn employees_page_is_full_width_with_add_modal_and_inline_actions() {
+        let html = EmployeesPageTemplate {
+            active_nav: "employees",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            employees: vec![
+                EmployeeRowView {
+                    employee: Employee {
+                        id: 4,
+                        first_name: "Francesco".to_string(),
+                        last_name: "Altamura".to_string(),
+                        email: Some("francesco@example.it".to_string()),
+                        phone: Some("+393331112222".to_string()),
+                        color_code: "#2563eb".to_string(),
+                        employment_type: "ESTERNO".to_string(),
+                        role_function: "Docente".to_string(),
+                        contract_role: None,
+                        holds_corporate_office: false,
+                        profile_description: None,
+                        assigned_units: None,
+                    },
+                    linked_subjects: vec![
+                        EmployeeSubjectBadge { name: "Economia verde".to_string() },
+                        EmployeeSubjectBadge { name: "Informatica".to_string() },
+                    ],
+                    subject_ids_csv: "1,2".to_string(),
+                },
+                EmployeeRowView {
+                    employee: Employee {
+                        id: 5,
+                        first_name: "Rosa".to_string(),
+                        last_name: "Piarulli".to_string(),
+                        email: None,
+                        phone: None,
+                        color_code: "#16a34a".to_string(),
+                        employment_type: "INTERNO".to_string(),
+                        role_function: "Tutor".to_string(),
+                        contract_role: None,
+                        holds_corporate_office: false,
+                        profile_description: None,
+                        assigned_units: None,
+                    },
+                    linked_subjects: vec![],
+                    subject_ids_csv: String::new(),
+                },
+            ],
+            all_subjects: vec![],
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-emp-btn\""));
+        assert!(html.contains("+ Add Employee"));
+        assert!(html.contains("id=\"add-employee-dialog\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("class=\"emp-subjects-pills\""));
+        assert!(html.contains("background:#0f766e;color:#fff;border-color:#0d9488;"));
+        assert!(html.contains("&#9993; Email"));
     }
 }

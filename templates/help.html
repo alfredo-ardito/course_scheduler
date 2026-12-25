@@ -39,9 +39,10 @@
         <li><a href="#delete-range">7. Elimina Intervallo</a></li>
         <li><a href="#change-times">8. Cambia Fascia Oraria</a></li>
         <li><a href="#print">9. Calendario Generale e Poster</a></li>
-        <li><a href="#staffing">10. Copertura Docenti, Ore e Report</a></li>
-        <li><a href="#admin">11. Festività, Aule, Allievi e Backup</a></li>
-        <li><a href="#credits">12. Crediti e Copyright</a></li>
+        <li><a href="#email-pdf">10. Invio Email e PDF Integrato</a></li>
+        <li><a href="#staffing">11. Copertura Docenti, Ore e Report</a></li>
+        <li><a href="#admin">12. Festività, Aule, Allievi e Backup</a></li>
+        <li><a href="#credits">13. Crediti e Copyright</a></li>
       </ul>
     </details>
   </aside>
@@ -187,20 +188,43 @@
           <ul>
             <li><strong>Modalità compatta:</strong> riduce le lezioni a chip compatti colorati su 1 riga per far stare giornate molto dense su un unico foglio A4.</li>
             <li><strong>1 pagina per corso</strong> (visibile in vista <em>Tutti i corsi</em>): genera una pagina A4 dedicata per ciascun corso attivo del mese, pronta da affiggere sulle porte delle aule. Quando <em>Modalità compatta</em> non è attiva, i fogli per singolo corso applicano automaticamente caratteri leggermente più grandi e leggibili per sfruttare al meglio lo spazio su una pagina A4 sia in <em>Calendario Olandese</em> (Verticale) sia in <em>Griglia Standard</em> (Orizzontale).</li>
+            <li><strong>Invia calendario docente via email:</strong> selezionando un singolo membro del <strong>Personale</strong> (oppure cliccando l'icona busta <code>&#9993;</code> accanto al docente nella pagina <a href="/employees">Personale</a>), nella barra compare il pulsante <strong>Invia calendario</strong> che apre la finestra di conferma precompilata con l'email salvata del docente e invia il suo calendario mensile in PDF allegato via SMTP.</li>
           </ul>
         </li>
         <li><strong>Stampa e CSV del singolo corso (<a href="/courses">/courses</a> &rarr; Esporta &#9662; &rarr; Stampa / PDF):</strong> si apre nella <strong>stessa scheda</strong> (torna indietro con <strong>&larr; Torna al Calendario</strong>) con impaginazione pulita in formato <strong>A4</strong>, intestazione dell'ente, righe firme e barra scura a <strong>due righe</strong> con applicazione immediata (senza pulsante Applica) e salvataggio per corso in <code>localStorage</code>:
           <ul>
-            <li><strong>Visualizzazione:</strong> <em>Tutte</em> mostra un'unica tabella continua con la data completa (<code>gg-mm-aaaa</code>); <em>Raggruppa per mese</em> suddivide le lezioni sotto intestazioni mensili con subtotali di lezioni/ore e mostra solo il <strong>numero del giorno più grande e in grassetto</strong> nella colonna <em>DATA</em>.</li>
-            <li><strong>Filtri e CSV coerente:</strong> filtra per intervallo <strong>Da / A</strong> Mese e Anno (con scorciatoia <em>Ultimo mese del corso</em>), <strong>Materia</strong> e <strong>Personale</strong> (intestazione colonna <em>PERSONALE</em>). I filtri aggiornano istantaneamente il conteggio lezioni, i totali e il pulsante <strong>Scarica CSV</strong> (BOM UTF-8 compatibile con Excel e LibreOffice).</li>
+            <li><strong>Visualizzazione:</strong> <em>Tutte</em> mostra un'unica tabella continua con la data completa (<code>gg-mm-aaaa</code>) su intervalli di più mesi; quando <em>Da</em> e <em>A</em> coincidono sullo stesso mese e anno (anche tramite <em>Ultimo mese del corso</em>), visualizza automaticamente il badge del mese/anno nell'intestazione del corso e stampa solo il <strong>numero del giorno</strong> nella colonna <em>DATA</em>. <em>Raggruppa per mese</em> suddivide le lezioni sotto intestazioni mensili con subtotali di lezioni/ore e mostra solo il <strong>numero del giorno</strong>. Sia in vista <em>Raggruppa per mese</em> sia in vista <em>Tutte</em> su singolo mese, i numeri del giorno usano una dimensione bilanciata e leggibile (senza sovrastare il testo della riga), allineata tra Anteprima di Stampa HTML e PDF generati.</li>
+            <li><strong>Filtri, colonne dinamiche, CSV coerente e Invia Email:</strong> filtra per intervallo <strong>Da / A</strong> Mese e Anno (con scorciatoia <em>Ultimo mese del corso</em>), <strong>Materia</strong> e <strong>Personale</strong> (intestazione colonna <em>PERSONALE</em>). Quando filtri per un singolo membro del <strong>Personale</strong>, la colonna <em>PERSONALE</em> viene nascosta e il nome del docente appare nella scheda intestazione del corso; filtrando per una singola <strong>Materia</strong>, la colonna <em>MATERIA</em> viene nascosta e il nome della materia appare nell'intestazione; selezionando entrambi vengono nascoste entrambe le colonne e mostrate nell'intestazione, mantenendo perfettamente allineate tutte le righe di subtotale mensile e totale (sia in Anteprima di Stampa HTML sia nei PDF generati). I filtri aggiornano istantaneamente il conteggio lezioni, i totali e il pulsante <strong>Scarica CSV</strong> (BOM UTF-8 compatibile con Excel e LibreOffice). Gestisci l'elenco studenti del corso (unificando automaticamente gli allievi iscritti da <strong>Anagrafica &rarr; Allievi</strong> e quelli aggiunti sul corso o tramite <strong>Importa da CSV</strong>) dal pulsante <strong>Studenti (N)</strong> nella barra del corso, poi usa il pulsante unico <strong>Invia Email</strong> nella seconda riga della barra per inviare il PDF A4 filtrato (con registrazione automatica in <strong>Impostazioni &#9662; &rarr; <a href="/admin/email-logs">Registro Email</a></strong>).</li>
           </ul>
         </li>
       </ul>
     </section>
 
+    <section id="email-pdf" class="card help-section">
+      <h2>
+        <span>10. Invio Email e PDF Integrato (Docenti e Studenti)</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>L'applicazione include un motore nativo di generazione <strong>PDF A4 in memoria</strong> e invio <strong>email SMTP</strong> integrato direttamente nel binario Rust, senza alcun software esterno (nessun Chromium, <code>weasyprint</code> o <code>wkhtmltopdf</code>) per mantenere l'immagine Docker leggera e affidabile.</p>
+      <ul>
+        <li><strong>Configurazione SMTP (<code>.env</code>):</strong> l'amministratore di sistema può configurare le variabili opzionali <code>SMTP_HOST</code>, <code>SMTP_PORT</code> (predefinita <code>587</code>), <code>SMTP_USER</code>, <code>SMTP_PASS</code> e <code>SMTP_FROM</code> (es. <code>segreteria@didatticaweb.it</code>). Se le variabili SMTP non sono ancora impostate, l'applicazione si avvia comunque normalmente e mostra un avviso chiaro quando si tenta un invio email.</li>
+        <li><strong>Anagrafica Personale a tutta larghezza e Invio Calendario Docente:</strong> la pagina <a href="/employees">Anagrafiche &#9662; &rarr; Personale</a> mostra una tabella a tutta larghezza (senza barre laterali fisse) con il pulsante <strong>+ Aggiungi Dipendente</strong> in alto che apre il modulo in finestra modale, badge compatti e ordinati per le <em>Materie Abilitate</em> e campi opzionali <strong>Email</strong> e <strong>Cellulare</strong> (pronto per future integrazioni SMS/WhatsApp). La colonna <em>Azioni</em> allinea <strong>Email</strong>, <strong>Modifica</strong> ed <strong>Elimina</strong> su una sola riga orizzontale (ancorata a destra sugli schermi stretti): cliccando <strong>Email</strong> (disabilitato se l'email manca) oppure filtrando per quel docente nel <a href="/calendar/print">Poster Calendario Generale</a> e premendo <strong>Invia calendario</strong>, si apre la finestra precompilata per inviare il calendario mensile PDF A4 generato in memoria.</li>
+        <li><strong>Anagrafica Allievi e Studenti del Corso a tutta larghezza (Modali + Azioni in linea):</strong> sia <a href="/students">Anagrafiche &#9662; &rarr; Allievi</a> sia la pagina <strong>Studenti (N)</strong> di ogni corso (<code>/courses/{id}/students</code>) mostrano tabelle a tutta larghezza senza moduli laterali fissi. I pulsanti nella barra superiore aprono finestre modali dedicate per <strong>+ Aggiungi Studente</strong>, <strong>+ Iscrivi da Anagrafica</strong> e <strong>Importa da CSV</strong> (<code>full_name,email,phone</code>, virgola o punto e virgola, intestazione opzionale), unificando automaticamente gli allievi iscritti dall'anagrafica e quelli aggiunti sul corso. Ogni riga dispone dei pulsanti in linea <strong>Email</strong>, <strong>Modifica</strong> ed <strong>Elimina / Rimuovi</strong> (con <em>Azioni</em> ancorate a destra su schermi stretti): <strong>Email</strong> è disabilitato quando l'email è vuota e, quando attivo, consente di inviare un messaggio diretto o allegare il calendario PDF del corso, registrando l'invio nel <strong>Registro Email</strong> con tipo <code>student</code>.</li>
+        <li><strong>Pulsante e finestra unica Invia Email:</strong> nella seconda riga della barra di <strong>Stampa / PDF</strong> del singolo corso (<code>/courses/{id}/print</code>), clicca il pulsante unico <strong>Invia Email</strong> per aprire la finestra con l'anteprima del corso, del periodo e dei filtri attivi e tre sezioni destinatari:
+          <ul>
+            <li><strong>Studenti:</strong> elenco con caselle di selezione e pulsanti <em>Seleziona tutti</em> / <em>Nessuno</em>; gli studenti senza indirizzo email restano disabilitati con etichetta <em>(nessuna email)</em>.</li>
+            <li><strong>Personale:</strong> elenco dei docenti/tutor assegnati al corso con <em>Seleziona tutti</em> / <em>Nessuno</em> (preseleziona automaticamente il docente quando la barra è filtrata su un singolo membro del Personale; voci senza email disabilitate).</li>
+            <li><strong>Email aggiuntiva / di test (opzionale):</strong> campo libero che accetta uno o più indirizzi separati da virgola per test rapidi o copie una tantum.</li>
+          </ul>
+          Premendo <strong>Invia (N)</strong> (aggiornato in tempo reale in base ai destinatari selezionati), il server genera il PDF A4 filtrato una sola volta in memoria (rispettando anche l'occultamento dinamico delle colonne <em>PERSONALE</em> / <em>MATERIA</em>), spedisce <strong>email individuali</strong> via SMTP così gli indirizzi non vengono mai esposti tra destinatari e registra ogni tentativo in <strong>Registro Email</strong> con il relativo tipo (<code>student</code>, <code>staff</code> o <code>test</code>).
+        </li>
+        <li><strong>Registro Email (<a href="/admin/email-logs">Impostazioni &#9662; &rarr; Registro Email</a>):</strong> vista di sola lettura che registra ogni invio di tipo <code>test</code>, <code>staff</code> (docenti) e <code>student</code> (studenti) con data/ora, destinatario, corso/docente collegato, oggetto, esito (<strong>Inviata</strong> / <strong>Fallita</strong>) ed eventuale messaggio di errore SMTP.</li>
+      </ul>
+    </section>
+
     <section id="staffing" class="card help-section">
       <h2>
-        <span>10. Copertura Docenti, Ore e Report</span>
+        <span>11. Copertura Docenti, Ore e Report</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
@@ -214,12 +238,12 @@
 
     <section id="admin" class="card help-section">
       <h2>
-        <span>11. Festività, Aule, Allievi e Backup</span>
+        <span>12. Festività, Aule, Allievi e Backup</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
         <li><strong>Festività (<a href="/holidays">/holidays</a>):</strong> gestisce sia festività ricorrenti ogni anno (es. 25-12 Natale, 10-08 – 21-08 chiusura estiva) sia chiusure specifiche per un anno. Supporta giorni singoli e intervalli <em>Da &rarr; A</em> (anche a cavallo d'anno, es. 20-12 – 06-01), automaticamente saltati dal calcolo fine corso, dalla distribuzione automatica e dallo spostamento blocchi.</li>
-        <li><strong>Personale, Materie, Aule, Allievi, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Cambia password</em> e, per gli admin, <em>Utenti</em>, <em>Backup e ripristino</em> e <em>Registro attività</em>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
+        <li><strong>Personale, Materie, Aule, Allievi, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Registro Email</em>, <em>Cambia password</em> e, per gli admin, <em>Utenti</em>, <em>Backup e ripristino</em> e <em>Registro attività</em>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
         <li><strong>Backup e ripristino database (solo ADMIN):</strong> il database PostgreSQL persiste i dati in <code>./persist/pgdata</code> e i backup SQL compressi generati con <code>./backup.sh</code> vengono salvati fuori da Git in <code>./persist/backups/</code>. Da <strong>Impostazioni &#9662; &rarr; <a href="/admin/backup-restore">Backup e ripristino</a></strong> gli utenti <strong>ADMIN</strong> possono scaricare un dump compresso <code>.sql.gz</code> (ripristinabile anche da terminale con <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) oppure caricare un file <code>.sql.gz</code> o <code>.sql</code> per ripristinare il database in transazione atomica: il sistema richiede di digitare <code>RESTORE</code>, verifica la validità dell'archivio prima di toccare i dati e salva automaticamente uno snapshot di sicurezza pre-ripristino.</li>
         <li><strong>Registro attività / Audit Log (solo ADMIN):</strong> da <strong>Impostazioni &#9662; &rarr; <a href="/admin/audit-log">Registro attività</a></strong> gli amministratori possono consultare chi ha modificato cosa e quando su corsi, calendario (auto-distribuzione, spostamenti, scambi, sostituzioni, eliminazioni), anagrafiche, utenti, cambi password e operazioni di backup/ripristino (senza mai salvare password o hash).</li>
       </ul>
@@ -238,7 +262,7 @@
 
     <section id="credits" class="card help-section">
       <h2>
-        <span>12. Crediti e Copyright</span>
+        <span>13. Crediti e Copyright</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <div class="help-credits-logo-wrap">
@@ -273,9 +297,10 @@
         <li><a href="#delete-range">7. Delete Range</a></li>
         <li><a href="#change-times">8. Change Time Range</a></li>
         <li><a href="#print">9. Master Calendar &amp; Wall Poster</a></li>
-        <li><a href="#staffing">10. Staffing, Hours &amp; Reports</a></li>
-        <li><a href="#admin">11. Holidays, Rooms, Students &amp; Backups</a></li>
-        <li><a href="#credits">12. Credits &amp; Copyright</a></li>
+        <li><a href="#email-pdf">10. Built-in Email &amp; PDF Utility</a></li>
+        <li><a href="#staffing">11. Staffing, Hours &amp; Reports</a></li>
+        <li><a href="#admin">12. Holidays, Rooms, Students &amp; Backups</a></li>
+        <li><a href="#credits">13. Credits &amp; Copyright</a></li>
       </ul>
     </details>
   </aside>
@@ -421,20 +446,43 @@
           <ul>
             <li><strong>Compact mode:</strong> shrinks lesson cards to tight 1-line color-coded chips so crowded days fit cleanly on a single A4 sheet.</li>
             <li><strong>1 page per course</strong> (available under <em>All Courses</em>): generates one self-contained A4 calendar page per active course, ready to post on classroom doors. When <em>Compact mode</em> is unchecked, single-course sheets automatically apply slightly larger, easier-to-read typography sized to fill one A4 page cleanly on both <em>Holland Calendar</em> (Portrait) and <em>Standard Grid</em> (Landscape).</li>
+            <li><strong>Email Teacher Schedule:</strong> filtering to a single <strong>Staff</strong> member (or clicking the <code>&#9993;</code> mail shortcut icon on their row on the <a href="/employees">Employees</a> page) reveals an <strong>Email Schedule</strong> button in the toolbar that pre-fills the teacher's saved email and sends their monthly A4 schedule PDF attachment via SMTP.</li>
           </ul>
         </li>
         <li><strong>Course Print Preview &amp; CSV (Course toolbar &rarr; Export &#9662; &rarr; Print / PDF):</strong> opens in the <strong>same browser tab</strong> (return via <strong>&larr; Back to Calendar</strong>) with clean <strong>A4</strong> layout, organization header, signature lines, and a standardized <strong>two-row dark toolbar</strong> that auto-applies immediately (no Apply button) and persists per course in <code>localStorage</code>:
           <ul>
-            <li><strong>View Mode:</strong> <em>All</em> renders a single continuous table with full <code>dd-mm-yyyy</code> dates; <em>Group by month</em> splits lessons under monthly headings with lesson/hour subtotals and prints only a <strong>larger, bold day number</strong> in the <em>DATE</em> column.</li>
-            <li><strong>Filters &amp; Filtered CSV:</strong> filter by a <strong>From / To</strong> Month &amp; Year range (including <em>Last Course Month</em>), <strong>Subject</strong>, and <strong>Staff</strong> (column header renamed to <em>STAFF</em>). Active filters immediately update the lesson count, displayed totals, and the <strong>Download CSV</strong> export (UTF-8 BOM ready for Excel / LibreOffice).</li>
+            <li><strong>View Mode:</strong> <em>All</em> renders a single continuous table with full <code>dd-mm-yyyy</code> dates across multi-month ranges; whenever <em>From</em> and <em>To</em> resolve to the same month and year (including via <em>Last Course Month</em>), it automatically displays the month/year badge in the Course Header card and prints only the <strong>day number</strong> in the <em>DATE</em> column. <em>Group by month</em> splits lessons under monthly headings with lesson/hour subtotals and prints standalone <strong>day numbers</strong>. In both <em>Group by month</em> and single-month <em>All</em> views, standalone day numbers use a balanced, slightly toned-down size so they stay easy to scan without overpowering the row text across both HTML Print Preview and generated PDFs.</li>
+            <li><strong>Filters, Dynamic Columns, Filtered CSV &amp; Unified Send Email:</strong> filter by a <strong>From / To</strong> Month &amp; Year range (including <em>Last Course Month</em>), <strong>Subject</strong>, and <strong>Staff</strong> (column header renamed to <em>STAFF</em>). Selecting a specific <strong>Staff</strong> member hides the redundant <em>STAFF</em> column and displays the teacher's name in the Course Header card; selecting a specific <strong>Subject</strong> hides the redundant <em>SUBJECT</em> column and displays the subject name in the header; selecting both hides both columns and shows both in the header while keeping all month subtotal and grand total rows aligned (in both HTML Print Preview and generated PDFs). Active filters immediately update the lesson count, displayed totals, and the <strong>Download CSV</strong> export (UTF-8 BOM ready for Excel / LibreOffice). Manage each course's student roster (automatically unifying students enrolled from <strong>Directory &rarr; Students</strong> alongside course-specific or <strong>CSV Import</strong> entries) via the <strong>Students (N)</strong> button in the course toolbar, then click the unified <strong>Send Email</strong> button on Row 2 of the toolbar to deliver the filtered A4 PDF via SMTP (recorded automatically under <strong>Settings &#9662; &rarr; <a href="/admin/email-logs">Email Logs</a></strong>).</li>
           </ul>
         </li>
       </ul>
     </section>
 
+    <section id="email-pdf" class="card help-section">
+      <h2>
+        <span>10. Built-in Email &amp; PDF Utility (Staff &amp; Students)</span>
+        <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
+      </h2>
+      <p>The application includes a native, in-memory <strong>A4 PDF generator</strong> and <strong>SMTP email delivery</strong> engine compiled directly into the Rust binary—requiring zero external binaries (no Chromium, no <code>weasyprint</code>, no <code>wkhtmltopdf</code>) so the Docker image stays fast and lightweight.</p>
+      <ul>
+        <li><strong>SMTP Configuration (<code>.env</code>):</strong> administrators can configure optional environment variables <code>SMTP_HOST</code>, <code>SMTP_PORT</code> (default <code>587</code>), <code>SMTP_USER</code>, <code>SMTP_PASS</code>, and <code>SMTP_FROM</code> (e.g. <code>segreteria@didatticaweb.it</code>). The app starts cleanly even when SMTP is left unconfigured and displays a clear inline warning if someone attempts to send an email.</li>
+        <li><strong>Full-Width Staff Directory &amp; Email Teacher Schedule:</strong> <a href="/employees">Directory &#9662; &rarr; Employees</a> renders a 100% full-width table (no permanent left sidebar) with a <strong>+ Add Employee</strong> header button opening the add form in a modal, neatly wrapped <em>Qualified Subjects</em> pills, and optional <strong>Email</strong> and mobile <strong>Phone</strong> fields (ready for future SMS/WhatsApp). The <em>Actions</em> column aligns <strong>Email</strong>, <strong>Edit</strong>, and <strong>Delete</strong> on a single horizontal row (sticky on the right on narrow viewports): clicking <strong>Email</strong> (disabled when email is empty) or filtering to a single teacher on the <a href="/calendar/print">Master Calendar Poster Print</a> page opens the pre-filled modal to send their monthly A4 schedule PDF.</li>
+        <li><strong>Full-Width Students Directories &amp; CSV Import (Modals + Inline Actions):</strong> both <a href="/students">Directory &#9662; &rarr; Students</a> and each course's <strong>Students (N)</strong> roster page (<code>/courses/{id}/students</code>) use 100% full-width tables with no side-by-side form columns. Header buttons open clean modals for <strong>+ Add Student</strong>, <strong>+ Enroll from Directory</strong>, and <strong>CSV Import</strong> (<code>full_name,email,phone</code>, comma or semicolon separated, optional header), unifying directory-enrolled students and course-specific entries automatically. Every row presents inline <strong>Email</strong>, <strong>Edit</strong>, and <strong>Delete / Remove</strong> buttons (sticky on the right on narrow viewports): <strong>Email</strong> is disabled when blank and, when active, lets staff send a direct message or attach the course's A4 schedule PDF, logging every attempt to <strong>Email Logs</strong> with <code>recipient_type = 'student'</code>.</li>
+        <li><strong>Unified Send Email Button &amp; Modal:</strong> on Row 2 of the <strong>Course Print Preview</strong> toolbar (<code>/courses/{id}/print</code>), click the single <strong>Send Email</strong> button to open a unified modal showing the active course, date range, and filters with three recipient sections:
+          <ul>
+            <li><strong>Students:</strong> checklist with <em>Select All</em> / <em>None</em> controls; students missing an email are disabled with a <em>(no email)</em> indicator.</li>
+            <li><strong>Staff:</strong> checklist of staff assigned to the course with <em>Select All</em> / <em>None</em> (automatically pre-checks the active teacher when filtered to a single Staff member in the toolbar; staff missing an email are disabled).</li>
+            <li><strong>Additional / Test Email (optional):</strong> free-text input accepting a single address or comma-separated addresses for quick tests or one-off copies.</li>
+          </ul>
+          Clicking <strong>Send (N)</strong> (live-updated from total selected recipients) generates the filtered A4 PDF once in memory (matching dynamic <em>STAFF</em> / <em>SUBJECT</em> column hiding and header metadata), sends <strong>individual emails</strong> via SMTP so recipients never see each other's addresses, and records every attempt in <strong>Email Logs</strong> with its matching <code>recipient_type</code> (<code>student</code>, <code>staff</code>, or <code>test</code>).
+        </li>
+        <li><strong>Email Logs (<a href="/admin/email-logs">Settings &#9662; &rarr; Email Logs</a>):</strong> a read-only audit log recording all <code>test</code>, <code>staff</code>, and <code>student</code> deliveries with timestamp, recipient, linked course/staff member, subject, status (<strong>Sent</strong> / <strong>Failed</strong>), and any SMTP error details.</li>
+      </ul>
+    </section>
+
     <section id="staffing" class="card help-section">
       <h2>
-        <span>10. Staffing, Hours &amp; Reports</span>
+        <span>11. Staffing, Hours &amp; Reports</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
@@ -448,12 +496,12 @@
 
     <section id="admin" class="card help-section">
       <h2>
-        <span>11. Holidays, Classrooms, Students &amp; Backups</span>
+        <span>12. Holidays, Classrooms, Students &amp; Backups</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
         <li><strong>Holidays (<a href="/holidays">/holidays</a>):</strong> supports both annual recurring holidays (e.g. 25-12 Christmas, 10-08 – 21-08 summer closure) and specific-year closures, either single days or <em>From &rarr; To</em> ranges (including year-wrap ranges like 20-12 – 06-01). All active-day calculations automatically skip configured holidays.</li>
-        <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Change Password</em>, plus <em>Users</em>, <em>Backup &amp; Restore</em>, and <em>Audit Log</em> for admins) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
+        <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Email Logs</em>, <em>Change Password</em>, plus <em>Users</em>, <em>Backup &amp; Restore</em>, and <em>Audit Log</em> for admins) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
         <li><strong>Database Backup &amp; Restore (ADMIN only):</strong> PostgreSQL data persists locally in <code>./persist/pgdata</code>, and compressed SQL dumps created via <code>./backup.sh</code> are stored safely outside Git in <code>./persist/backups/</code>. Under <strong>Settings &#9662; &rarr; <a href="/admin/backup-restore">Backup &amp; Restore</a></strong>, <strong>ADMIN</strong> users can download a compressed <code>.sql.gz</code> dump (also restorable via CLI with <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) or upload a <code>.sql.gz</code> / <code>.sql</code> file to restore atomically: the server requires typing <code>RESTORE</code>, verifies archive integrity before touching the database, and automatically saves a pre-restore safety snapshot.</li>
         <li><strong>Audit Log (ADMIN only):</strong> under <strong>Settings &#9662; &rarr; <a href="/admin/audit-log">Audit Log</a></strong>, administrators can review who changed what and when across courses, schedule operations (auto-distribute, shifts, swaps, staff replacements, deletions), directory records, user lifecycle/password events, and database backups/restores (passwords and hashes are never logged).</li>
       </ul>
@@ -472,7 +520,7 @@
 
     <section id="credits" class="card help-section">
       <h2>
-        <span>12. Credits &amp; Copyright</span>
+        <span>13. Credits &amp; Copyright</span>
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <div class="help-credits-logo-wrap">

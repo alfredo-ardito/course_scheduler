@@ -191,6 +191,330 @@
       color: #ffffff;
     }
 
+    .btn-email {
+      background: #0f766e;
+      color: #ffffff;
+      border-color: #0d9488;
+    }
+
+    .btn-email:hover {
+      background: #0d9488;
+    }
+
+    .btn-email:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .email-result-banner {
+      max-width: 1020px;
+      margin: 0.85rem auto 0;
+      padding: 0.7rem 1rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .email-result-banner.is-visible {
+      display: flex;
+    }
+
+    .email-result-banner.is-success {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+
+    .email-result-banner.is-error {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+
+    .banner-close-btn {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      font-size: 1.1rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0.15rem 0.35rem;
+      border-radius: 4px;
+    }
+
+    .banner-close-btn:hover {
+      background: rgba(15, 23, 42, 0.08);
+    }
+
+    .email-modal {
+      width: min(640px, calc(100vw - 1.5rem));
+      max-height: 92vh;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0;
+      background: #ffffff;
+      color: var(--text);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.32);
+      overflow: hidden;
+    }
+
+    .email-modal[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .email-modal > form {
+      display: flex;
+      flex-direction: column;
+      max-height: 92vh;
+      min-height: 0;
+    }
+
+    .email-modal::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+    }
+
+    .email-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.85rem 1.15rem;
+      border-bottom: 1px solid var(--border-light);
+      background: #f8fafc;
+      flex-shrink: 0;
+    }
+
+    .email-modal-header h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .email-modal-body {
+      padding: 0.95rem 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+      overflow-y: auto;
+      min-height: 0;
+    }
+
+    .recipient-section {
+      border: 1px solid var(--border-light);
+      border-radius: 8px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    .recipient-section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      padding: 0.5rem 0.75rem;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .recipient-section-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #1e293b;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .recipient-count-pill {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: #475569;
+      background: #e2e8f0;
+      padding: 0.08rem 0.45rem;
+      border-radius: 999px;
+    }
+
+    .recipient-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .btn-mini-link {
+      appearance: none;
+      background: #ffffff;
+      color: var(--primary);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0.18rem 0.5rem;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .btn-mini-link:hover:not(:disabled) {
+      background: #eff6ff;
+      border-color: #93c5fd;
+    }
+
+    .btn-mini-link:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .recipient-list {
+      max-height: 150px;
+      overflow-y: auto;
+      padding: 0.35rem 0.45rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+
+    .recipient-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.32rem 0.45rem;
+      border-radius: 5px;
+      font-size: 0.83rem;
+      cursor: pointer;
+      line-height: 1.3;
+    }
+
+    .recipient-row:hover:not(.is-disabled) {
+      background: #f1f5f9;
+    }
+
+    .recipient-row.is-disabled {
+      color: #94a3b8;
+      cursor: not-allowed;
+      background: #fafafa;
+    }
+
+    .recipient-row input[type="checkbox"] {
+      flex-shrink: 0;
+      width: 15px;
+      height: 15px;
+      accent-color: #0f766e;
+      cursor: pointer;
+    }
+
+    .recipient-row.is-disabled input[type="checkbox"] {
+      cursor: not-allowed;
+    }
+
+    .recipient-name {
+      font-weight: 600;
+      color: inherit;
+    }
+
+    .recipient-email {
+      color: var(--muted);
+      font-size: 0.79rem;
+      word-break: break-all;
+    }
+
+    .recipient-no-email {
+      color: #94a3b8;
+      font-size: 0.77rem;
+      font-style: italic;
+    }
+
+    .recipient-empty {
+      padding: 0.55rem 0.6rem;
+      font-size: 0.81rem;
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .email-field-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .email-scope-box {
+      padding: 0.6rem 0.8rem;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border: 1px solid var(--border-light);
+      font-size: 0.82rem;
+      color: #334155;
+      line-height: 1.4;
+    }
+
+    .email-smtp-warn {
+      padding: 0.55rem 0.75rem;
+      border-radius: 6px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 0.82rem;
+    }
+
+    .email-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+    }
+
+    .email-field label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #334155;
+    }
+
+    .email-field input,
+    .email-field textarea {
+      width: 100%;
+      font: inherit;
+      font-size: 0.88rem;
+      padding: 0.48rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      background: #ffffff;
+    }
+
+    .email-field textarea {
+      resize: vertical;
+      min-height: 82px;
+    }
+
+    .email-modal-alert {
+      display: none;
+      padding: 0.55rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.83rem;
+      font-weight: 600;
+    }
+
+    .email-modal-alert.is-error {
+      display: block;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .email-modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      padding: 0.8rem 1.15rem;
+      border-top: 1px solid var(--border-light);
+      background: #f8fafc;
+    }
+
     .doc-sheet {
       max-width: 1020px;
       margin: 1.5rem auto 2.5rem;
@@ -289,6 +613,31 @@
       color: var(--text);
     }
 
+    .course-filter-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin: -0.35rem 0 0.85rem;
+    }
+
+    .course-filter-pill {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0.3rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      font-size: 0.84rem;
+      line-height: 1.35;
+    }
+
+    .course-filter-pill strong {
+      font-weight: 700;
+      color: #1e40af;
+    }
+
     .hours-grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -364,8 +713,8 @@
     }
 
     .day-num-cell {
-      font-size: 1.15rem;
-      font-weight: 700;
+      font-size: 0.96rem;
+      font-weight: 600;
       text-align: center;
       vertical-align: middle;
       font-variant-numeric: tabular-nums;
@@ -539,8 +888,8 @@
       }
 
       .day-num-cell {
-        font-size: 13px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
         width: 12mm;
       }
 
@@ -586,6 +935,16 @@
       .course-box {
         padding: 0.7rem 0.85rem;
         margin: 0.8rem 0 1rem;
+      }
+
+      .course-filter-meta {
+        margin: -0.2rem 0 0.6rem;
+        gap: 0.35rem;
+      }
+
+      .course-filter-pill {
+        padding: 0.18rem 0.5rem;
+        font-size: 10.5px;
       }
 
       .hours-grid {
@@ -718,6 +1077,7 @@
           <span>{{ tr.t("print.preview") }} — {{ header.name }}</span>
         </div>
         <div class="toolbar-actions">
+          <button type="button" id="send-email-open-btn" class="btn btn-email">&#9993; {{ tr.t("print.send_email_btn") }}</button>
           <button type="button" id="print-btn" class="btn btn-primary">{{ tr.t("poster.print_btn") }}</button>
           <a href="{{ csv_download_url }}" class="btn btn-light">{{ tr.t("print.download_csv") }}</a>
           <a href="/courses/{{ header.id }}" class="btn btn-outline">&larr; {{ tr.t("print.back_calendar") }}</a>
@@ -725,6 +1085,119 @@
       </div>
     </form>
   </header>
+
+  <div id="email-result-banner" class="email-result-banner no-print" role="status" aria-live="polite">
+    <span id="email-result-text"></span>
+    <button type="button" id="email-result-close" class="banner-close-btn" aria-label="{{ tr.t("common.close") }}">&times;</button>
+  </div>
+
+  <dialog id="send-email-dialog" class="email-modal no-print" aria-labelledby="send-email-heading">
+    <form id="send-email-form" method="dialog">
+      <div class="email-modal-header">
+        <h3 id="send-email-heading">&#9993; {{ tr.t("print.send_email_title") }}</h3>
+        <button type="button" id="send-email-close" class="banner-close-btn" aria-label="{{ tr.t("common.close") }}">&times;</button>
+      </div>
+      <div class="email-modal-body">
+        <div class="email-scope-box">
+          <strong>{{ tr.t("print.email_scope_summary") }}:</strong> {{ header.name }}<br>
+          <strong>{{ tr.t("print.date_range_label") }}:</strong> {{ date_range_label }} · <strong>{{ lessons.len() }}</strong> {{ tr.t("master.lessons_word") }} ({{ filtered_scheduled_hours }}h)
+          {% if !active_filters_label.is_empty() %}<br><strong>{{ tr.t("print.filters_label") }}:</strong> {{ active_filters_label }}{% endif %}
+        </div>
+
+        {% if !smtp_configured %}
+        <div class="email-smtp-warn" role="note">
+          &#9888; {{ tr.t("print.email_smtp_missing_hint") }}
+        </div>
+        {% endif %}
+
+        <div id="send-email-alert" class="email-modal-alert" role="alert"></div>
+
+        <!-- Section 1: Students -->
+        <div class="recipient-section">
+          <div class="recipient-section-header">
+            <span class="recipient-section-title">
+              {{ tr.t("cstud.nav_btn") }}
+              <span class="recipient-count-pill">{{ students_with_email_count }} {{ tr.t("print.email_with_email_suffix") }}</span>
+            </span>
+            <div class="recipient-actions">
+              <a href="/courses/{{ header.id }}/students" class="btn-mini-link">{{ tr.t("print.email_students_manage") }} &rarr;</a>
+              <button type="button" id="stu-select-all" class="btn-mini-link" {% if students_with_email_count == 0 %}disabled{% endif %}>{{ tr.t("print.email_select_all") }}</button>
+              <button type="button" id="stu-select-none" class="btn-mini-link" {% if students_with_email_count == 0 %}disabled{% endif %}>{{ tr.t("print.email_select_none") }}</button>
+            </div>
+          </div>
+          <div class="recipient-list">
+            {% if email_students.is_empty() %}
+            <div class="recipient-empty">{{ tr.t("print.email_no_students_course") }}</div>
+            {% else %}
+              {% for s in email_students %}
+              <label class="recipient-row{% if !s.has_email %} is-disabled{% endif %}">
+                <input type="checkbox" class="recipient-student-cb" value="{{ s.key }}" data-email="{{ s.email }}" {% if !s.has_email %}disabled{% endif %}>
+                <span class="recipient-name">{{ s.full_name }}</span>
+                {% if s.has_email %}
+                <span class="recipient-email">&lt;{{ s.email }}&gt;</span>
+                {% else %}
+                <span class="recipient-no-email">({{ tr.t("print.email_no_email_tag") }})</span>
+                {% endif %}
+              </label>
+              {% endfor %}
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Section 2: Staff -->
+        <div class="recipient-section">
+          <div class="recipient-section-header">
+            <span class="recipient-section-title">
+              {{ tr.t("poster.staff") }}
+              <span class="recipient-count-pill">{{ staff_with_email_count }} {{ tr.t("print.email_with_email_suffix") }}</span>
+            </span>
+            <div class="recipient-actions">
+              <button type="button" id="staff-select-all" class="btn-mini-link" {% if staff_with_email_count == 0 %}disabled{% endif %}>{{ tr.t("print.email_select_all") }}</button>
+              <button type="button" id="staff-select-none" class="btn-mini-link" {% if staff_with_email_count == 0 %}disabled{% endif %}>{{ tr.t("print.email_select_none") }}</button>
+            </div>
+          </div>
+          <div class="recipient-list">
+            {% if email_staff.is_empty() %}
+            <div class="recipient-empty">{{ tr.t("print.email_no_staff_course") }}</div>
+            {% else %}
+              {% for st in email_staff %}
+              <label class="recipient-row{% if !st.has_email %} is-disabled{% endif %}">
+                <input type="checkbox" class="recipient-staff-cb" value="{{ st.key }}" data-email="{{ st.email }}" {% if !st.has_email %}disabled{% endif %} {% if st.prechecked %}checked{% endif %}>
+                <span class="recipient-name">{{ st.full_name }}</span>
+                {% if st.has_email %}
+                <span class="recipient-email">&lt;{{ st.email }}&gt;</span>
+                {% else %}
+                <span class="recipient-no-email">({{ tr.t("print.email_no_email_tag") }})</span>
+                {% endif %}
+              </label>
+              {% endfor %}
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Section 3: Additional / Test Email -->
+        <div class="email-field">
+          <label for="send-email-extra">{{ tr.t("print.email_extra_label") }}</label>
+          <input type="text" id="send-email-extra" placeholder="segreteria@didatticaweb.it" autocapitalize="none" spellcheck="false" autocomplete="email">
+          <span class="email-field-hint">{{ tr.t("print.email_extra_hint") }}</span>
+        </div>
+
+        <div class="email-field">
+          <label for="send-email-subject">{{ tr.t("print.email_subject") }}</label>
+          <input type="text" id="send-email-subject" value="{{ default_email_subject }}">
+        </div>
+
+        <div class="email-field">
+          <label for="send-email-body">{{ tr.t("print.email_message") }}</label>
+          <textarea id="send-email-body">{{ default_email_body }}</textarea>
+        </div>
+      </div>
+      <div class="email-modal-footer">
+        <button type="button" id="send-email-cancel" class="btn btn-light">{{ tr.t("common.cancel") }}</button>
+        <button type="submit" id="send-email-submit" class="btn btn-email" disabled>{{ tr.t("print.send_email_action") }} (0)</button>
+      </div>
+    </form>
+  </dialog>
 
   <main class="doc-sheet">
     <section class="org-header">
@@ -789,6 +1262,20 @@
         · <strong>{{ tr.t("course.default_classroom") }}:</strong> {{ header.classroom_name }}
       </p>
 
+      {% if (is_single_month && group_mode == "all") || !selected_staff_name.is_empty() || !selected_subject_name.is_empty() %}
+      <div class="course-filter-meta">
+        {% if is_single_month && group_mode == "all" %}
+        <span class="course-filter-pill"><strong>{{ tr.t("print.date_range_label") }}:</strong> {{ single_month_label }}</span>
+        {% endif %}
+        {% if !selected_staff_name.is_empty() %}
+        <span class="course-filter-pill"><strong>{{ tr.t("poster.staff") }}:</strong> {{ selected_staff_name }}</span>
+        {% endif %}
+        {% if !selected_subject_name.is_empty() %}
+        <span class="course-filter-pill"><strong>{{ tr.t("print.col_subject") }}:</strong> {{ selected_subject_name }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+
       <div class="hours-grid">
         <div class="hour-card">
           <span class="hour-card-label">{{ tr.t("common.total") }}</span>
@@ -835,9 +1322,9 @@
                   <th>{{ tr.t("print.col_day") }}</th>
                   <th>{{ tr.t("print.col_time") }}</th>
                   <th class="num">{{ tr.t("print.col_hours") }}</th>
-                  <th>{{ tr.t("print.col_subject") }}</th>
+                  {% if !hide_subject_col %}<th>{{ tr.t("print.col_subject") }}</th>{% endif %}
                   <th>{{ tr.t("common.category") }}</th>
-                  <th>{{ tr.t("print.col_employee") }}</th>
+                  {% if !hide_staff_col %}<th>{{ tr.t("print.col_employee") }}</th>{% endif %}
                   <th>{{ tr.t("common.classroom") }}</th>
                 </tr>
               </thead>
@@ -849,9 +1336,9 @@
                   <td class="nowrap">{{ row.weekday }}</td>
                   <td class="nowrap">{{ row.time_window }}</td>
                   <td class="num">{{ row.hours }}</td>
-                  <td>{{ row.subject_name }}</td>
+                  {% if !hide_subject_col %}<td>{{ row.subject_name }}</td>{% endif %}
                   <td><span class="cat-tag">{{ row.category }}</span></td>
-                  <td>{{ row.employee_name }}</td>
+                  {% if !hide_staff_col %}<td>{{ row.employee_name }}</td>{% endif %}
                   <td class="nowrap">{{ row.classroom_name }}</td>
                 </tr>
                 {% endfor %}
@@ -860,7 +1347,7 @@
                 <tr>
                   <td colspan="4">{{ tr.t("print.month_subtotal") }} ({{ grp.lesson_count }})</td>
                   <td class="num">{{ grp.subtotal_hours }}</td>
-                  <td colspan="4"></td>
+                  <td colspan="{{ trailing_colspan }}"></td>
                 </tr>
               </tfoot>
             </table>
@@ -873,7 +1360,7 @@
               <tr>
                 <td colspan="4">{{ tr.t("print.total_lessons") }}: {{ lessons.len() }}</td>
                 <td class="num">{{ filtered_scheduled_hours }}</td>
-                <td colspan="4"></td>
+                <td colspan="{{ trailing_colspan }}"></td>
               </tr>
             </tfoot>
           </table>
@@ -888,9 +1375,9 @@
               <th>{{ tr.t("print.col_day") }}</th>
               <th>{{ tr.t("print.col_time") }}</th>
               <th class="num">{{ tr.t("print.col_hours") }}</th>
-              <th>{{ tr.t("print.col_subject") }}</th>
+              {% if !hide_subject_col %}<th>{{ tr.t("print.col_subject") }}</th>{% endif %}
               <th>{{ tr.t("common.category") }}</th>
-              <th>{{ tr.t("print.col_employee") }}</th>
+              {% if !hide_staff_col %}<th>{{ tr.t("print.col_employee") }}</th>{% endif %}
               <th>{{ tr.t("common.classroom") }}</th>
             </tr>
           </thead>
@@ -898,13 +1385,17 @@
             {% for row in lessons %}
             <tr>
               <td class="num">{{ row.index }}</td>
+              {% if is_single_month %}
+              <td class="day-num-cell">{{ row.day_num }}</td>
+              {% else %}
               <td class="nowrap">{{ row.date }}</td>
+              {% endif %}
               <td class="nowrap">{{ row.weekday }}</td>
               <td class="nowrap">{{ row.time_window }}</td>
               <td class="num">{{ row.hours }}</td>
-              <td>{{ row.subject_name }}</td>
+              {% if !hide_subject_col %}<td>{{ row.subject_name }}</td>{% endif %}
               <td><span class="cat-tag">{{ row.category }}</span></td>
-              <td>{{ row.employee_name }}</td>
+              {% if !hide_staff_col %}<td>{{ row.employee_name }}</td>{% endif %}
               <td class="nowrap">{{ row.classroom_name }}</td>
             </tr>
             {% endfor %}
@@ -913,7 +1404,7 @@
             <tr>
               <td colspan="4">{{ tr.t("print.total_lessons") }}: {{ lessons.len() }}</td>
               <td class="num">{{ filtered_scheduled_hours }}</td>
-              <td colspan="4"></td>
+              <td colspan="{{ trailing_colspan }}"></td>
             </tr>
           </tfoot>
         </table>
@@ -1070,6 +1561,191 @@
       });
 
       printBtn?.addEventListener('click', () => window.print());
+
+      // Unified Send Email modal wiring
+      const sendOpenBtn = document.getElementById('send-email-open-btn');
+      const sendDialog = document.getElementById('send-email-dialog');
+      const sendForm = document.getElementById('send-email-form');
+      const sendCloseBtn = document.getElementById('send-email-close');
+      const sendCancelBtn = document.getElementById('send-email-cancel');
+      const sendSubmitBtn = document.getElementById('send-email-submit');
+      const sendAlert = document.getElementById('send-email-alert');
+      const extraInput = document.getElementById('send-email-extra');
+      const subjectInput = document.getElementById('send-email-subject');
+      const bodyInput = document.getElementById('send-email-body');
+      const resultBanner = document.getElementById('email-result-banner');
+      const resultText = document.getElementById('email-result-text');
+      const resultClose = document.getElementById('email-result-close');
+
+      const studentCbs = Array.from(document.querySelectorAll('.recipient-student-cb:not(:disabled)'));
+      const staffCbs = Array.from(document.querySelectorAll('.recipient-staff-cb:not(:disabled)'));
+
+      const sendActionLabel = '{{ tr.t("print.send_email_action") }}';
+      const sendingLabel = '{{ tr.t("print.email_sending") }}';
+
+      function isValidEmailToken(raw) {
+        const s = String(raw || '').trim();
+        if (!s || /\s/.test(s)) return false;
+        const parts = s.split('@');
+        return parts.length === 2 && parts[0].length > 0 && parts[1].length > 0;
+      }
+
+      function parseValidExtraEmails(raw) {
+        return String(raw || '')
+          .split(/[,;\n\r]+/)
+          .map((t) => t.trim())
+          .filter((t) => isValidEmailToken(t));
+      }
+
+      function computeSelectedCount() {
+        const seen = new Set();
+        for (const cb of studentCbs) {
+          if (cb.checked && cb.dataset.email) seen.add(cb.dataset.email.toLowerCase());
+        }
+        for (const cb of staffCbs) {
+          if (cb.checked && cb.dataset.email) seen.add(cb.dataset.email.toLowerCase());
+        }
+        for (const em of parseValidExtraEmails(extraInput?.value)) {
+          seen.add(em.toLowerCase());
+        }
+        return seen.size;
+      }
+
+      function syncSendButton() {
+        if (!sendSubmitBtn) return;
+        const count = computeSelectedCount();
+        sendSubmitBtn.textContent = `${sendActionLabel} (${count})`;
+        sendSubmitBtn.disabled = count === 0;
+      }
+
+      function showModalError(msg) {
+        if (!sendAlert) return;
+        sendAlert.textContent = msg;
+        sendAlert.classList.add('is-error');
+      }
+
+      function clearModalError() {
+        if (!sendAlert) return;
+        sendAlert.textContent = '';
+        sendAlert.classList.remove('is-error');
+      }
+
+      function showTopBanner(msg, isSuccess) {
+        if (!resultBanner || !resultText) return;
+        resultText.textContent = msg;
+        resultBanner.classList.remove('is-success', 'is-error');
+        resultBanner.classList.add('is-visible', isSuccess ? 'is-success' : 'is-error');
+      }
+
+      resultClose?.addEventListener('click', () => {
+        resultBanner?.classList.remove('is-visible', 'is-success', 'is-error');
+      });
+
+      document.getElementById('stu-select-all')?.addEventListener('click', () => {
+        studentCbs.forEach((cb) => { cb.checked = true; });
+        syncSendButton();
+      });
+      document.getElementById('stu-select-none')?.addEventListener('click', () => {
+        studentCbs.forEach((cb) => { cb.checked = false; });
+        syncSendButton();
+      });
+      document.getElementById('staff-select-all')?.addEventListener('click', () => {
+        staffCbs.forEach((cb) => { cb.checked = true; });
+        syncSendButton();
+      });
+      document.getElementById('staff-select-none')?.addEventListener('click', () => {
+        staffCbs.forEach((cb) => { cb.checked = false; });
+        syncSendButton();
+      });
+
+      for (const cb of [...studentCbs, ...staffCbs]) {
+        cb.addEventListener('change', syncSendButton);
+      }
+      extraInput?.addEventListener('input', syncSendButton);
+
+      syncSendButton();
+
+      sendOpenBtn?.addEventListener('click', () => {
+        clearModalError();
+        syncSendButton();
+        if (sendDialog && typeof sendDialog.showModal === 'function') {
+          sendDialog.showModal();
+        }
+      });
+
+      sendCloseBtn?.addEventListener('click', () => sendDialog?.close());
+      sendCancelBtn?.addEventListener('click', () => sendDialog?.close());
+      sendDialog?.addEventListener('click', (e) => {
+        if (e.target === sendDialog) sendDialog.close();
+      });
+
+      sendForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearModalError();
+
+        const studentIds = studentCbs.filter((cb) => cb.checked).map((cb) => cb.value);
+        const staffIds = staffCbs
+          .filter((cb) => cb.checked)
+          .map((cb) => parseInt(cb.value, 10))
+          .filter((n) => Number.isFinite(n));
+        const extraEmails = String(extraInput?.value || '').trim();
+
+        const invalidExtra = extraEmails
+          .split(/[,;\n\r]+/)
+          .map((t) => t.trim())
+          .filter((t) => t.length > 0 && !isValidEmailToken(t));
+        if (invalidExtra.length > 0) {
+          showModalError(`{{ tr.t("print.email_invalid_extra") }}: ${invalidExtra[0]}`);
+          return;
+        }
+
+        if (computeSelectedCount() === 0) {
+          showModalError('{{ tr.t("print.email_no_recipients") }}');
+          return;
+        }
+
+        const fm = String(fromMonthSel?.value || 'all').trim();
+        const tm = String(toMonthSel?.value || 'last_course_month').trim();
+
+        const payload = {
+          student_ids: studentIds,
+          staff_ids: staffIds,
+          extra_emails: extraEmails,
+          subject: String(subjectInput?.value || '').trim(),
+          body: String(bodyInput?.value || '').trim(),
+          group: groupSel?.value === 'month' ? 'month' : 'all',
+          from_month: fm,
+          from_year: fm === 'all' ? '' : String(fromYearSel?.value || '').trim(),
+          to_month: tm,
+          to_year: tm === 'last_course_month' ? '' : String(toYearSel?.value || '').trim(),
+          subject_id: String(subjectSel?.value || '').trim(),
+          staff_id: String(staffSel?.value || '').trim(),
+        };
+
+        if (sendSubmitBtn) {
+          sendSubmitBtn.disabled = true;
+          sendSubmitBtn.textContent = sendingLabel;
+        }
+
+        try {
+          const resp = await fetch(`/courses/${courseId}/print/email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            showModalError(data.error || `Request failed (${resp.status})`);
+          } else {
+            sendDialog?.close();
+            showTopBanner(data.message || '{{ tr.t("print.email_sent_ok") }}', data.failed === 0);
+          }
+        } catch (err) {
+          showModalError(err?.message || 'Network error');
+        } finally {
+          syncSendButton();
+        }
+      });
     })();
   </script>
 </body>

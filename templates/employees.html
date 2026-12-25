@@ -8,22 +8,159 @@
     <h1>{{ tr.t("emp.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("emp.subtitle") }}</p>
   </div>
-  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
-    <a href="/employees/hours" class="btn btn-primary">{{ tr.t("eh.nav_btn") }} &rarr;</a>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-emp-btn" class="btn btn-primary">{{ tr.t("emp.add_modal_btn") }}</button>
+    <a href="/employees/hours" class="btn btn-secondary">{{ tr.t("eh.nav_btn") }} &rarr;</a>
     <a href="/staffing" class="btn btn-secondary">{{ tr.t("emp.staffing_link") }} &rarr;</a>
   </div>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-employee-heading">
-    <h2 id="add-employee-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("emp.add_heading") }}</h2>
+<div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
+  <table class="emp-table">
+    <caption id="employees-table-caption">{{ tr.t("emp.list_caption") }} ({{ employees.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("emp.color") }}</th>
+        <th>{{ tr.t("common.name") }}</th>
+        <th>{{ tr.t("emp.col_contact") }}</th>
+        <th>{{ tr.t("emp.employment_type") }}</th>
+        <th>{{ tr.t("emp.col_type_role") }}</th>
+        <th>{{ tr.t("emp.col_subjects") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if employees.is_empty() %}
+      <tr><td colspan="7" class="empty-state">{{ tr.t("emp.empty") }}</td></tr>
+      {% else %}
+      {% for row in employees %}
+      <tr>
+        <td>
+          <span class="color-swatch" style="background:{{ row.employee.color_code }};" title="{{ row.employee.color_code }}"></span>
+        </td>
+        <th>
+          <div>{{ row.employee.first_name }} {{ row.employee.last_name }}</div>
+          {% if row.employee.holds_corporate_office %}
+          <span class="badge badge-warning" style="margin-top:0.2rem;">Corporate Office</span>
+          {% endif %}
+        </th>
+        <td style="font-size:0.82rem;min-inline-size:170px;">
+          {% match row.employee.email %}
+          {% when Some with (em) %}
+            {% if !em.trim().is_empty() %}
+              <div style="word-break:break-word;">&#9993; {{ em }}</div>
+            {% else %}
+              <div><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
+            {% endif %}
+          {% when None %}
+            <div><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
+          {% endmatch %}
+          {% match row.employee.phone %}
+          {% when Some with (ph) %}
+            {% if !ph.trim().is_empty() %}
+              <div style="color:var(--text-muted);margin-top:0.2rem;white-space:nowrap;">&#9742; {{ ph }}</div>
+            {% endif %}
+          {% when None %}{% endmatch %}
+        </td>
+        <td>
+          <span class="badge {% if row.employee.employment_type == "INTERNO" %}badge-primary{% else %}badge-neutral{% endif %}">
+            {{ row.employee.employment_type }}
+          </span>
+        </td>
+        <td>
+          <div style="font-weight:600;">{{ row.employee.role_function }}</div>
+          {% match row.employee.contract_role %}
+          {% when Some with (cr) %}<div style="font-size:0.78rem;color:var(--text-muted);">{{ cr }}</div>
+          {% when None %}{% endmatch %}
+        </td>
+        <td style="min-inline-size:200px;">
+          {% if row.linked_subjects.is_empty() %}
+            <span style="color:var(--text-muted);font-size:0.84rem;">
+              {% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}
+            </span>
+          {% else %}
+            <div class="emp-subjects-pills">
+              {% for s in row.linked_subjects %}
+              <span class="badge badge-primary">{{ s.name }}</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            {% match row.employee.email %}
+            {% when Some with (em) %}
+              {% if !em.trim().is_empty() %}
+              <a href="/calendar/print?employee_id={{ row.employee.id }}&open_email=1"
+                 class="btn btn-sm"
+                 style="background:#0f766e;color:#fff;border-color:#0d9488;"
+                 title="{{ tr.t("emp.email_schedule_btn") }}"
+                 aria-label="{{ tr.t("emp.email_schedule_btn") }} — {{ row.employee.first_name }} {{ row.employee.last_name }}">
+                &#9993; {{ tr.t("stud.email_btn") }}
+              </a>
+              {% else %}
+              <button type="button"
+                      class="btn btn-secondary btn-sm"
+                      disabled
+                      style="opacity:0.45;cursor:not-allowed;"
+                      title="{{ tr.t("emp.email_schedule_disabled") }}"
+                      aria-label="{{ tr.t("emp.email_schedule_disabled") }}">
+                &#9993; {{ tr.t("stud.email_btn") }}
+              </button>
+              {% endif %}
+            {% when None %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled
+                    style="opacity:0.45;cursor:not-allowed;"
+                    title="{{ tr.t("emp.email_schedule_disabled") }}"
+                    aria-label="{{ tr.t("emp.email_schedule_disabled") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% endmatch %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-emp-btn"
+                    data-id="{{ row.employee.id }}"
+                    data-first="{{ row.employee.first_name }}"
+                    data-last="{{ row.employee.last_name }}"
+                    data-email="{% match row.employee.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-phone="{% match row.employee.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-color="{{ row.employee.color_code }}"
+                    data-type="{{ row.employee.employment_type }}"
+                    data-role="{{ row.employee.role_function }}"
+                    data-contract="{% match row.employee.contract_role %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-office="{{ row.employee.holds_corporate_office }}"
+                    data-units="{% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-profile="{% match row.employee.profile_description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-subjects="{{ row.subject_ids_csv }}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">{{ tr.t("common.delete") }}</button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-employee-dialog" closedby="any" aria-labelledby="add-employee-heading">
+  <div class="dialog-header">
+    <h1 id="add-employee-heading">{{ tr.t("emp.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-emp-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="employee-form" class="form-grid" action="/api/employees" method="POST">
       <div class="form-row">
         <div class="field">
           <label for="e-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
-          <input id="e-first" name="first_name" type="text" required autocomplete="given-name">
+          <input id="e-first" name="first_name" type="text" required autocomplete="given-name" autofocus>
         </div>
         <div class="field">
           <label for="e-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
@@ -81,11 +218,11 @@
       <div class="form-row">
         <div class="field">
           <label for="e-email">{{ tr.t("common.email") }}</label>
-          <input id="e-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+          <input id="e-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nome@esempio.it">
         </div>
         <div class="field">
-          <label for="e-phone">{{ tr.t("common.phone") }}</label>
-          <input id="e-phone" name="phone" type="tel" autocomplete="tel">
+          <label for="e-phone">{{ tr.t("emp.mobile_phone") }}</label>
+          <input id="e-phone" name="phone" type="tel" autocomplete="tel" placeholder="+39 3...">
         </div>
       </div>
 
@@ -93,92 +230,13 @@
         <label for="e-color">{{ tr.t("emp.color") }}</label>
         <input id="e-color" name="color_code" type="color" value="#3B82F6">
       </div>
-
-      <button type="submit" class="btn btn-primary">{{ tr.t("emp.add_btn") }}</button>
     </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="employees-table-caption">{{ tr.t("emp.list_caption") }} ({{ employees.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("emp.color") }}</th>
-          <th>{{ tr.t("common.name") }}</th>
-          <th>{{ tr.t("emp.employment_type") }}</th>
-          <th>{{ tr.t("emp.col_type_role") }}</th>
-          <th>{{ tr.t("emp.col_subjects") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if employees.is_empty() %}
-        <tr><td colspan="6" class="empty-state">No employees yet. Add one using the form.</td></tr>
-        {% else %}
-        {% for row in employees %}
-        <tr>
-          <td>
-            <span class="color-swatch" style="background:{{ row.employee.color_code }};" title="{{ row.employee.color_code }}"></span>
-          </td>
-          <th>
-            <div>{{ row.employee.first_name }} {{ row.employee.last_name }}</div>
-            {% if row.employee.holds_corporate_office %}
-            <span class="badge badge-warning" style="margin-top:0.2rem;">Corporate Office</span>
-            {% endif %}
-          </th>
-          <td>
-            <span class="badge {% if row.employee.employment_type == "INTERNO" %}badge-primary{% else %}badge-neutral{% endif %}">
-              {{ row.employee.employment_type }}
-            </span>
-          </td>
-          <td>
-            <div style="font-weight:600;">{{ row.employee.role_function }}</div>
-            {% match row.employee.contract_role %}
-            {% when Some with (cr) %}<div style="font-size:0.78rem;color:var(--text-muted);">{{ cr }}</div>
-            {% when None %}{% endmatch %}
-          </td>
-          <td style="max-inline-size:300px;">
-            {% if row.linked_subjects.is_empty() %}
-              <span style="color:var(--text-muted);font-size:0.84rem;">
-                {% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}
-              </span>
-            {% else %}
-              <div style="display:flex;flex-wrap:wrap;gap:0.25rem;">
-                {% for s in row.linked_subjects %}
-                <span class="badge badge-primary" style="white-space:normal;line-height:1.25;font-size:0.72rem;">{{ s.name }}</span>
-                {% endfor %}
-              </div>
-            {% endif %}
-          </td>
-          <td>
-            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              <button type="button"
-                      class="btn btn-secondary btn-sm edit-emp-btn"
-                      data-id="{{ row.employee.id }}"
-                      data-first="{{ row.employee.first_name }}"
-                      data-last="{{ row.employee.last_name }}"
-                      data-email="{% match row.employee.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-phone="{% match row.employee.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-color="{{ row.employee.color_code }}"
-                      data-type="{{ row.employee.employment_type }}"
-                      data-role="{{ row.employee.role_function }}"
-                      data-contract="{% match row.employee.contract_role %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-office="{{ row.employee.holds_corporate_office }}"
-                      data-units="{% match row.employee.assigned_units %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-profile="{% match row.employee.profile_description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-subjects="{{ row.subject_ids_csv }}">
-                {{ tr.t("common.edit") }}
-              </button>
-              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">{{ tr.t("common.delete") }}</button>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
   </div>
-</div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-emp" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="employee-form" class="btn btn-primary">{{ tr.t("emp.add_btn") }}</button>
+  </div>
+</dialog>
 
 <dialog id="edit-employee-dialog" closedby="any" aria-labelledby="edit-emp-title">
   <div class="dialog-header">
@@ -238,44 +296,53 @@
       </fieldset>
 
       <div class="field">
-        <label for="ee-units">Assigned Units / Notes</label>
+        <label for="ee-units">{{ tr.t("emp.assigned_units") }}</label>
         <textarea id="ee-units" name="assigned_units" rows="2"></textarea>
       </div>
 
       <div class="field">
-        <label for="ee-profile">Profile Description</label>
+        <label for="ee-profile">{{ tr.t("emp.profile") }}</label>
         <textarea id="ee-profile" name="profile_description" rows="2"></textarea>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label for="ee-email">Email</label>
-          <input id="ee-email" name="email" type="email" autocapitalize="none" spellcheck="false">
+          <label for="ee-email">{{ tr.t("common.email") }}</label>
+          <input id="ee-email" name="email" type="email" autocapitalize="none" spellcheck="false" placeholder="nome@esempio.it">
         </div>
         <div class="field">
-          <label for="ee-phone">Phone</label>
-          <input id="ee-phone" name="phone" type="tel">
+          <label for="ee-phone">{{ tr.t("emp.mobile_phone") }}</label>
+          <input id="ee-phone" name="phone" type="tel" placeholder="+39 3...">
         </div>
       </div>
 
       <div class="field">
-        <label for="ee-color">Calendar Color</label>
+        <label for="ee-color">{{ tr.t("emp.color") }}</label>
         <input id="ee-color" name="color_code" type="color">
       </div>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-edit-emp" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="edit-emp-form" class="btn btn-primary">Save Changes</button>
+    <button type="button" id="cancel-edit-emp" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-emp-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  document.getElementById('employee-form').addEventListener('submit', async (e) => {
+  const addEmpDialog = document.getElementById('add-employee-dialog');
+  const addEmpForm = document.getElementById('employee-form');
+  document.getElementById('open-add-emp-btn')?.addEventListener('click', () => {
+    showAlert('add-emp-alert', '');
+    addEmpForm?.reset();
+    addEmpDialog?.showModal();
+  });
+  document.getElementById('cancel-add-emp')?.addEventListener('click', () => addEmpDialog?.close());
+
+  addEmpForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    showAlert('page-alert', '');
+    showAlert('add-emp-alert', '');
     const f = new FormData(e.target);
     const payload = {
       first_name: (f.get('first_name') || '').trim(),
@@ -292,9 +359,10 @@
     };
     try {
       await apiRequest('/api/employees', 'POST', payload);
+      addEmpDialog?.close();
       location.reload();
     } catch (err) {
-      showAlert('page-alert', err.message, 'error');
+      showAlert('add-emp-alert', err.message, 'error');
     }
   });
 

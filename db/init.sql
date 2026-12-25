@@ -158,6 +158,33 @@ CREATE TABLE enrollments (
     PRIMARY KEY (course_id, student_id)
 );
 
+CREATE TABLE course_students (
+    id BIGSERIAL PRIMARY KEY,
+    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    full_name TEXT NOT NULL,
+    email TEXT,
+    phone TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_course_students_course_id ON course_students (course_id);
+
+CREATE TABLE email_logs (
+    id BIGSERIAL PRIMARY KEY,
+    recipient TEXT NOT NULL,
+    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student')),
+    course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
+    staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('sent', 'failed')),
+    error_message TEXT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_email_logs_sent_at ON email_logs (sent_at DESC);
+CREATE INDEX idx_email_logs_type ON email_logs (recipient_type);
+CREATE INDEX idx_email_logs_status ON email_logs (status);
+
 CREATE TABLE course_host_companies (
     course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     host_company_id BIGINT NOT NULL REFERENCES host_companies(id) ON DELETE CASCADE,

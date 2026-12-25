@@ -1,8 +1,10 @@
 mod audit;
 mod auth;
+mod email;
 mod errors;
 mod i18n;
 mod models;
+mod pdf;
 mod routes;
 
 use std::{
@@ -31,6 +33,7 @@ use crate::errors::AppError;
 pub struct AppState {
     pub pool: PgPool,
     pub cookie_secure: bool,
+    pub smtp: Option<email::SmtpConfig>,
 }
 
 fn parse_cookie_secure() -> bool {
@@ -69,21 +72,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     auth::bootstrap_admin_if_empty(&pool).await?;
     audit::ensure_schema(&pool).await?;
+    routes::employees::ensure_contact_columns(&pool).await?;
+    email::ensure_schema(&pool).await?;
 
     let cookie_secure = parse_cookie_secure();
     tracing::info!("Session cookie Secure flag: {}", cookie_secure);
 
+    let smtp = email::SmtpConfig::from_env();
+    match &smtp {
+        Some(cfg) => tracing::info!(
+            "SMTP configured (host={}, port={}, from={})",
+            cfg.host,
+            cfg.port,
+            cfg.from
+        ),
+        None => tracing::info!(
+            "SMTP not configured (set SMTP_HOST and SMTP_FROM in .env to enable email delivery)"
+        ),
+    }
+
     let state = AppState {
         pool,
         cookie_secure,
+        smtp,
     };
 
     let protected = Router::new()
         .merge(routes::pages::router())
+        .merge(routes::course_students::router())
         .merge(routes::matrix::router())
         .merge(routes::reports::router())
         .merge(routes::backup::router())
         .merge(audit::router())
+        .merge(email::router())
         .merge(routes::api_router())
         .merge(auth::protected_router())
         .layer(middleware::from_fn_with_state(

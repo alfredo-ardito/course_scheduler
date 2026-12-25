@@ -8,18 +8,103 @@
     <h1>{{ tr.t("stud.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("stud.subtitle") }}</p>
   </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-student-btn" class="btn btn-primary">{{ tr.t("stud.add_modal_btn") }}</button>
+  </div>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-student-heading">
-    <h2 id="add-student-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("stud.add_heading") }}</h2>
+<div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
+  <table class="emp-table">
+    <caption id="students-table-caption">{{ tr.t("stud.list_caption") }} ({{ students.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("common.name") }}</th>
+        <th>{{ tr.t("common.email") }}</th>
+        <th>{{ tr.t("common.phone") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if students.is_empty() %}
+      <tr><td colspan="4" class="empty-state">{{ tr.t("stud.empty") }}</td></tr>
+      {% else %}
+      {% for row in students %}
+      <tr>
+        <th>{{ row.student.first_name }} {{ row.student.last_name }}</th>
+        <td>
+          {% match row.student.email %}
+          {% when Some with (v) %}
+            {% if !v.trim().is_empty() %}
+              <span style="word-break:break-word;">&#9993; {{ v }}</span>
+            {% else %}
+              <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+            {% endif %}
+          {% when None %}
+            <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+          {% endmatch %}
+        </td>
+        <td style="white-space:nowrap;">{% match row.student.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            {% if row.has_email %}
+            <button type="button"
+                    class="btn btn-sm email-student-btn"
+                    style="background:#0f766e;color:#fff;border-color:#0d9488;"
+                    data-id="{{ row.student.id }}"
+                    data-name="{{ row.student.first_name }} {{ row.student.last_name }}"
+                    data-email="{% match row.student.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-courses="{{ row.enrolled_courses_json }}"
+                    title="{{ tr.t("stud.email_modal_title") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% else %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled
+                    style="opacity:0.45;cursor:not-allowed;"
+                    title="{{ tr.t("stud.no_email_tip") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% endif %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-student-btn"
+                    data-id="{{ row.student.id }}"
+                    data-first="{{ row.student.first_name }}"
+                    data-last="{{ row.student.last_name }}"
+                    data-email="{% match row.student.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-phone="{% match row.student.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-item-btn"
+                    data-url="/api/students/{{ row.student.id }}">
+              {{ tr.t("common.delete") }}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-student-dialog" closedby="any" aria-labelledby="add-student-heading">
+  <div class="dialog-header">
+    <h1 id="add-student-heading">{{ tr.t("stud.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-student-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="student-form" class="form-grid" action="/api/students" method="POST">
       <div class="form-row">
         <div class="field">
           <label for="st-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
-          <input id="st-first" name="first_name" type="text" required autocomplete="given-name">
+          <input id="st-first" name="first_name" type="text" required autocomplete="given-name" autofocus>
         </div>
         <div class="field">
           <label for="st-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
@@ -34,59 +119,118 @@
         <label for="st-phone">{{ tr.t("common.phone") }}</label>
         <input id="st-phone" name="phone" type="tel" autocomplete="tel">
       </div>
-      <button type="submit" class="btn btn-primary">{{ tr.t("stud.add_btn") }}</button>
     </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="students-table-caption">{{ tr.t("stud.list_caption") }} ({{ students.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("common.name") }}</th>
-          <th>{{ tr.t("common.email") }}</th>
-          <th>{{ tr.t("common.phone") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if students.is_empty() %}
-        <tr><td colspan="4" class="empty-state">{{ tr.t("stud.empty") }}</td></tr>
-        {% else %}
-        {% for st in students %}
-        <tr>
-          <th>{{ st.first_name }} {{ st.last_name }}</th>
-          <td>{% match st.email %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
-          <td>{% match st.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
-          <td>
-            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/students/{{ st.id }}">{{ tr.t("common.delete") }}</button>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
   </div>
-</div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-student" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="student-form" class="btn btn-primary">{{ tr.t("stud.add_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="edit-student-dialog" closedby="any" aria-labelledby="edit-student-title">
+  <div class="dialog-header">
+    <h1 id="edit-student-title">{{ tr.t("stud.edit_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-student-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-student-form" class="form-grid">
+      <input type="hidden" id="es-id">
+      <div class="form-row">
+        <div class="field">
+          <label for="es-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
+          <input id="es-first" type="text" required autofocus>
+        </div>
+        <div class="field">
+          <label for="es-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
+          <input id="es-last" type="text" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="es-email">{{ tr.t("common.email") }}</label>
+        <input id="es-email" type="email" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="es-phone">{{ tr.t("common.phone") }}</label>
+        <input id="es-phone" type="tel">
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-student" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-student-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
+  </div>
+</dialog>
+
+<dialog id="email-student-dialog" closedby="any" aria-labelledby="email-student-title">
+  <div class="dialog-header">
+    <h1 id="email-student-title">&#9993; {{ tr.t("stud.email_modal_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="email-student-recipient-box" style="padding:0.55rem 0.75rem;border-radius:6px;background:var(--surface-muted,#f8fafc);border:1px solid var(--border);font-size:0.86rem;margin-block-end:0.75rem;"></div>
+    {% if !smtp_configured %}
+    <div class="alert alert-warning" style="display:block;margin-block-end:0.75rem;" role="note">
+      &#9888; {{ tr.t("print.email_smtp_missing_hint") }}
+    </div>
+    {% endif %}
+    <div id="email-student-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="email-student-form" class="form-grid">
+      <input type="hidden" id="em-student-id">
+      <div class="field">
+        <label for="em-course-select">{{ tr.t("stud.email_attach_label") }}</label>
+        <select id="em-course-select">
+          <option value="">{{ tr.t("stud.email_direct_only") }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="em-subject">{{ tr.t("print.email_subject") }} <span aria-hidden="true">*</span></label>
+        <input id="em-subject" type="text" required>
+      </div>
+      <div class="field">
+        <label for="em-body">{{ tr.t("print.email_message") }} <span aria-hidden="true">*</span></label>
+        <textarea id="em-body" rows="5" required></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-email-student" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="email-student-form" id="submit-email-student" class="btn btn-primary" style="background:#0f766e;border-color:#0d9488;">&#9993; {{ tr.t("print.send_email_btn") }}</button>
+  </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  document.getElementById('student-form').addEventListener('submit', async (e) => {
+  const addStudentDialog = document.getElementById('add-student-dialog');
+  const addStudentForm = document.getElementById('student-form');
+  document.getElementById('open-add-student-btn')?.addEventListener('click', () => {
+    showAlert('add-student-alert', '');
+    addStudentForm?.reset();
+    addStudentDialog?.showModal();
+  });
+  document.getElementById('cancel-add-student')?.addEventListener('click', () => addStudentDialog?.close());
+
+  addStudentForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    showAlert('page-alert', '');
+    showAlert('add-student-alert', '');
     const f = new FormData(e.target);
     const payload = {
-      first_name: f.get('first_name').trim(),
-      last_name: f.get('last_name').trim(),
-      email: f.get('email').trim() || null,
-      phone: f.get('phone').trim() || null
+      first_name: (f.get('first_name') || '').trim(),
+      last_name: (f.get('last_name') || '').trim(),
+      email: (f.get('email') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null
     };
     try {
       await apiRequest('/api/students', 'POST', payload);
+      addStudentDialog?.close();
       location.reload();
     } catch (err) {
-      showAlert('page-alert', err.message, 'error');
+      showAlert('add-student-alert', err.message, 'error');
     }
   });
 
@@ -100,6 +244,137 @@
         showAlert('page-alert', err.message, 'error');
       }
     });
+  });
+
+  // Edit student modal
+  const editDialog = document.getElementById('edit-student-dialog');
+  document.getElementById('cancel-edit-student')?.addEventListener('click', () => editDialog?.close());
+
+  document.querySelectorAll('.edit-student-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-student-alert', '');
+      document.getElementById('es-id').value = btn.dataset.id || '';
+      document.getElementById('es-first').value = btn.dataset.first || '';
+      document.getElementById('es-last').value = btn.dataset.last || '';
+      document.getElementById('es-email').value = btn.dataset.email || '';
+      document.getElementById('es-phone').value = btn.dataset.phone || '';
+      editDialog?.showModal();
+    });
+  });
+
+  document.getElementById('edit-student-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-student-alert', '');
+    const sid = document.getElementById('es-id').value;
+    const payload = {
+      first_name: (document.getElementById('es-first').value || '').trim(),
+      last_name: (document.getElementById('es-last').value || '').trim(),
+      email: (document.getElementById('es-email').value || '').trim(),
+      phone: (document.getElementById('es-phone').value || '').trim(),
+    };
+    try {
+      await apiRequest(`/api/students/${sid}`, 'PUT', payload);
+      editDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-student-alert', err.message, 'error');
+    }
+  });
+
+  // Email student modal
+  const emailDialog = document.getElementById('email-student-dialog');
+  const emailCourseSelect = document.getElementById('em-course-select');
+  const emailSubjectInput = document.getElementById('em-subject');
+  const emailBodyInput = document.getElementById('em-body');
+  const emailSubmitBtn = document.getElementById('submit-email-student');
+  const directOnlyLabel = '{{ tr.t("stud.email_direct_only") }}';
+  const docLabel = '{{ tr.t("print.doc_label") }}';
+  const pdfDefaultBody = '{{ tr.t("print.email_default_body") }}';
+  const directDefaultSubject = '{{ tr.t("stud.email_default_subject") }}';
+  const directDefaultBody = '{{ tr.t("stud.email_default_body") }}';
+  const sendBtnLabel = '{{ tr.t("print.send_email_btn") }}';
+  const sendingBtnLabel = '{{ tr.t("print.email_sending") }}';
+
+  function applyEmailDefaultsForCourse() {
+    const selectedOpt = emailCourseSelect?.selectedOptions?.[0];
+    if (selectedOpt && selectedOpt.value) {
+      emailSubjectInput.value = `${docLabel} — ${selectedOpt.textContent}`;
+      emailBodyInput.value = pdfDefaultBody;
+    } else {
+      emailSubjectInput.value = directDefaultSubject;
+      emailBodyInput.value = directDefaultBody;
+    }
+  }
+
+  emailCourseSelect?.addEventListener('change', applyEmailDefaultsForCourse);
+  document.getElementById('cancel-email-student')?.addEventListener('click', () => emailDialog?.close());
+
+  document.querySelectorAll('.email-student-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('email-student-alert', '');
+      document.getElementById('em-student-id').value = btn.dataset.id || '';
+      const recipientBox = document.getElementById('email-student-recipient-box');
+      if (recipientBox) {
+        recipientBox.textContent = `${btn.dataset.name || ''} <${btn.dataset.email || ''}>`;
+      }
+      let courses = [];
+      try {
+        courses = JSON.parse(btn.dataset.courses || '[]');
+      } catch (_) {}
+      emailCourseSelect.innerHTML = '';
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = directOnlyLabel;
+      emailCourseSelect.appendChild(noneOpt);
+      for (const c of courses) {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.textContent = c.name;
+        emailCourseSelect.appendChild(opt);
+      }
+      if (courses.length > 0) {
+        emailCourseSelect.value = String(courses[0].id);
+      }
+      applyEmailDefaultsForCourse();
+      emailDialog?.showModal();
+    });
+  });
+
+  document.getElementById('email-student-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('email-student-alert', '');
+    const sid = document.getElementById('em-student-id').value;
+    const rawCid = (emailCourseSelect?.value || '').trim();
+    const payload = {
+      course_id: rawCid ? parseInt(rawCid, 10) : null,
+      subject: (emailSubjectInput.value || '').trim(),
+      body: (emailBodyInput.value || '').trim(),
+    };
+    if (emailSubmitBtn) {
+      emailSubmitBtn.disabled = true;
+      emailSubmitBtn.textContent = sendingBtnLabel;
+    }
+    try {
+      const resp = await fetch(`/api/students/${sid}/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        showAlert('email-student-alert', data.error || `Request failed (${resp.status})`, 'error');
+      } else {
+        emailDialog?.close();
+        showAlert('page-alert', data.message || '{{ tr.t("stud.email_sent_ok") }}', 'success');
+      }
+    } catch (err) {
+      showAlert('email-student-alert', err?.message || 'Network error', 'error');
+    } finally {
+      if (emailSubmitBtn) {
+        emailSubmitBtn.disabled = false;
+        emailSubmitBtn.textContent = `✉ ${sendBtnLabel}`;
+      }
+    }
   });
 </script>
 {% endblock %}

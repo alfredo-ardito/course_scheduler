@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod classrooms;
+pub mod course_students;
 pub mod courses;
 pub mod employees;
 pub mod holidays;

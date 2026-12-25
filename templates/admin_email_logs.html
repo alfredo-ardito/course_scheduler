@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("elog.title") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("elog.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("elog.subtitle") }}</p>
+  </div>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+    <span class="badge badge-success">{{ tr.t("elog.status_sent") }}: {{ total_sent }}</span>
+    <span class="badge {% if total_failed > 0 %}badge-danger{% else %}badge-neutral{% endif %}">{{ tr.t("elog.status_failed") }}: {{ total_failed }}</span>
+  </div>
+</div>
+
+<section class="card" style="margin-block-end:1rem;">
+  <form method="GET" action="/admin/email-logs" class="filter-bar">
+    <div class="field">
+      <label for="el-type">{{ tr.t("elog.col_type") }}</label>
+      <select id="el-type" name="recipient_type" onchange="this.form.submit()">
+        <option value="" {% if selected_type.is_empty() %}selected{% endif %}>{{ tr.t("common.all") }}</option>
+        <option value="student" {% if selected_type == "student" %}selected{% endif %}>{{ tr.t("elog.type_student") }}</option>
+        <option value="staff" {% if selected_type == "staff" %}selected{% endif %}>{{ tr.t("elog.type_staff") }}</option>
+        <option value="test" {% if selected_type == "test" %}selected{% endif %}>{{ tr.t("elog.type_test") }}</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="el-status">{{ tr.t("elog.col_status") }}</label>
+      <select id="el-status" name="status" onchange="this.form.submit()">
+        <option value="" {% if selected_status.is_empty() %}selected{% endif %}>{{ tr.t("common.all") }}</option>
+        <option value="sent" {% if selected_status == "sent" %}selected{% endif %}>{{ tr.t("elog.status_sent") }}</option>
+        <option value="failed" {% if selected_status == "failed" %}selected{% endif %}>{{ tr.t("elog.status_failed") }}</option>
+      </select>
+    </div>
+
+    {% if !selected_type.is_empty() || !selected_status.is_empty() %}
+    <div class="field">
+      <a href="/admin/email-logs" class="btn btn-secondary btn-sm">{{ tr.t("staffing.clear_filters") }}</a>
+    </div>
+    {% endif %}
+  </form>
+</section>
+
+<div tabindex="0" role="region" aria-labelledby="email-logs-caption" class="table-wrap table-wrapper">
+  <table>
+    <caption id="email-logs-caption">{{ tr.t("elog.recent_caption") }} ({{ rows.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("print.col_date") }}</th>
+        <th>{{ tr.t("elog.col_type") }}</th>
+        <th>{{ tr.t("elog.col_recipient") }}</th>
+        <th>{{ tr.t("elog.col_context") }}</th>
+        <th>{{ tr.t("print.email_subject") }}</th>
+        <th>{{ tr.t("elog.col_status") }}</th>
+        <th>{{ tr.t("elog.col_error") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if rows.is_empty() %}
+      <tr>
+        <td colspan="7" class="empty-state">{{ tr.t("elog.empty") }}</td>
+      </tr>
+      {% else %}
+      {% for row in rows %}
+      <tr>
+        <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ row.sent_at }}</td>
+        <td>
+          {% if row.recipient_type == "student" %}
+          <span class="badge badge-primary">{{ tr.t("elog.type_student") }}</span>
+          {% else if row.recipient_type == "staff" %}
+          <span class="badge badge-neutral">{{ tr.t("elog.type_staff") }}</span>
+          {% else %}
+          <span class="badge badge-warning">{{ tr.t("elog.type_test") }}</span>
+          {% endif %}
+        </td>
+        <td style="word-break:break-word;">{{ row.recipient }}</td>
+        <td>{{ row.context_label }}</td>
+        <td>{{ row.subject }}</td>
+        <td>
+          {% if row.status == "sent" %}
+          <span class="badge badge-success">{{ tr.t("elog.status_sent") }}</span>
+          {% else %}
+          <span class="badge badge-danger">{{ tr.t("elog.status_failed") }}</span>
+          {% endif %}
+        </td>
+        <td style="max-inline-size:280px;font-size:0.8rem;color:var(--danger);word-break:break-word;">
+          {% if row.error_message.is_empty() %}—{% else %}{{ row.error_message }}{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
