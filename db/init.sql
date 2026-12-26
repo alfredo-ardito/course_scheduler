@@ -110,6 +110,7 @@ CREATE TABLE users (
     totp_secret TEXT NULL,
     totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     totp_confirmed_at TIMESTAMPTZ NULL,
+    preferred_language TEXT NULL CHECK (preferred_language IS NULL OR preferred_language IN ('it', 'en')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

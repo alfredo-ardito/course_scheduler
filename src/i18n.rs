@@ -15,6 +15,24 @@ use crate::{models::SessionType, AppState};
 pub const LANG_COOKIE_NAME: &str = "lang";
 const LANG_COOKIE_MAX_AGE_SECS: i64 = 365 * 86_400;
 
+pub fn build_lang_cookie(code: &str, secure: bool) -> String {
+    let mut cookie = format!(
+        "{LANG_COOKIE_NAME}={code}; Path=/; SameSite=Lax; Max-Age={LANG_COOKIE_MAX_AGE_SECS}"
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+pub fn build_clear_lang_cookie(secure: bool) -> String {
+    let mut cookie = format!("{LANG_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0");
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
 /// Format a `NaiveDate` in Italian `dd-mm-yyyy` display format.
 pub fn format_date_it(date: NaiveDate) -> String {
     date.format("%d-%m-%Y").to_string()
@@ -1497,6 +1515,14 @@ impl I18n {
             "sec.ok_enabled" => if it { "Autenticazione a due fattori attivata! Salva subito i codici di recupero qui sotto." } else { "Two-factor authentication is now enabled! Save your recovery codes below right away." },
             "sec.ok_disabled" => if it { "Autenticazione a due fattori disattivata." } else { "Two-factor authentication has been disabled." },
             "sec.ok_regenerated" => if it { "Nuovi codici di recupero generati. I codici precedenti non sono più validi." } else { "New recovery codes generated. Previous codes are no longer valid." },
+            "sec.lang_title" => if it { "Preferenza Lingua" } else { "Language Preference" },
+            "sec.lang_desc" => if it { "Scegli la lingua predefinita da caricare automaticamente quando accedi al tuo account." } else { "Choose the default language to load automatically whenever you sign in to your account." },
+            "sec.lang_label" => if it { "Lingua preferita" } else { "Preferred language" },
+            "sec.lang_default" => if it { "Predefinita (Ente)" } else { "Default" },
+            "sec.lang_save_btn" => if it { "Salva lingua" } else { "Save Language" },
+            "sec.lang_saved_ok" => if it { "Preferenza lingua aggiornata." } else { "Language preference saved." },
+
+            "users.preferred_lang" => if it { "Lingua preferita" } else { "Preferred Language" },
 
             "users.col_2fa" => "2FA",
             "users.2fa_on" => if it { "Attiva" } else { "On" },
@@ -1669,13 +1695,7 @@ async fn switch_language(
         sanitize_next_url(referer)
     };
 
-    let mut cookie = format!(
-        "{LANG_COOKIE_NAME}={}; Path=/; SameSite=Lax; Max-Age={LANG_COOKIE_MAX_AGE_SECS}",
-        lang.code()
-    );
-    if state.cookie_secure {
-        cookie.push_str("; Secure");
-    }
+    let cookie = build_lang_cookie(lang.code(), state.cookie_secure);
 
     let mut resp = Redirect::to(&target).into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie) {

@@ -75,6 +75,7 @@
                     data-email="{{ u.email }}"
                     data-phone="{{ u.phone }}"
                     data-role="{{ u.role }}"
+                    data-preferred-language="{{ u.preferred_language }}"
                     data-totp-enabled="{% if u.totp_enabled %}true{% else %}false{% endif %}">
               {{ tr.t("common.edit") }}
             </button>
@@ -135,12 +136,22 @@
           <input id="cu-phone" name="phone" type="tel" placeholder="+39 3...">
         </div>
       </div>
-      <div class="field">
-        <label for="cu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
-        <select id="cu-role" name="role" required>
-          <option value="STAFF" selected>{{ tr.t("users.role_staff") }}</option>
-          <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
-        </select>
+      <div class="form-row">
+        <div class="field">
+          <label for="cu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
+          <select id="cu-role" name="role" required>
+            <option value="STAFF" selected>{{ tr.t("users.role_staff") }}</option>
+            <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="cu-preferred-language">{{ tr.t("users.preferred_lang") }}</label>
+          <select id="cu-preferred-language" name="preferred_language">
+            <option value="" selected>{{ tr.t("sec.lang_default") }}</option>
+            <option value="it">Italiano</option>
+            <option value="en">English</option>
+          </select>
+        </div>
       </div>
       <div class="field">
         <label for="cu-password">{{ tr.t("users.initial_pw") }} <span aria-hidden="true">*</span></label>
@@ -203,12 +214,22 @@
           <input id="eu-phone" name="phone" type="tel" placeholder="+39 3...">
         </div>
       </div>
-      <div class="field">
-        <label for="eu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
-        <select id="eu-role" name="role" required>
-          <option value="STAFF">{{ tr.t("users.role_staff") }}</option>
-          <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
-        </select>
+      <div class="form-row">
+        <div class="field">
+          <label for="eu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
+          <select id="eu-role" name="role" required>
+            <option value="STAFF">{{ tr.t("users.role_staff") }}</option>
+            <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="eu-preferred-language">{{ tr.t("users.preferred_lang") }}</label>
+          <select id="eu-preferred-language" name="preferred_language">
+            <option value="">{{ tr.t("sec.lang_default") }}</option>
+            <option value="it">Italiano</option>
+            <option value="en">English</option>
+          </select>
+        </div>
       </div>
       <div class="field">
         <label for="eu-password">{{ tr.t("users.edit_pw_optional") }}</label>
@@ -328,6 +349,7 @@
       email: (f.get('email') || '').trim() || null,
       phone: (f.get('phone') || '').trim() || null,
       role: f.get('role'),
+      preferred_language: (f.get('preferred_language') || '').trim() || null,
       password: f.get('password') || ''
     };
     try {
@@ -348,6 +370,7 @@
       document.getElementById('eu-email').value = btn.dataset.email || '';
       document.getElementById('eu-phone').value = btn.dataset.phone || '';
       document.getElementById('eu-role').value = btn.dataset.role || 'STAFF';
+      document.getElementById('eu-preferred-language').value = btn.dataset.preferredLanguage || '';
       document.getElementById('eu-password').value = '';
       const reset2faBox = document.getElementById('eu-2fa-reset-box');
       if (reset2faBox) {
@@ -384,6 +407,7 @@
       email: (f.get('email') || '').trim(),
       phone: (f.get('phone') || '').trim(),
       role: f.get('role'),
+      preferred_language: (f.get('preferred_language') || '').trim(),
       password: pw.length > 0 ? pw : null
     };
     try {

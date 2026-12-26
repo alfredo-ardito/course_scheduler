@@ -21,7 +21,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
-use crate::{audit, email, errors::AppError, i18n::I18n, totp, AppState};
+use crate::{
+    audit,
+    email,
+    errors::AppError,
+    i18n::{self, I18n},
+    totp, AppState,
+};
 
 pub const SESSION_COOKIE_NAME: &str = "cs_session";
 const SESSION_TTL_DAYS: i64 = 7;
@@ -64,6 +70,7 @@ pub struct UserRow {
     pub is_active: bool,
     pub is_hidden: bool,
     pub totp_enabled: bool,
+    pub preferred_language: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -74,6 +81,7 @@ struct UserAuthRow {
     is_active: bool,
     is_hidden: bool,
     totp_enabled: bool,
+    preferred_language: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,6 +118,16 @@ struct SecurityDisable2faForm {
 }
 
 #[derive(Debug, Deserialize)]
+struct SecurityPageQuery {
+    lang_saved: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SecurityLanguageForm {
+    preferred_language: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct ForgotPasswordForm {
     identifier: String,
 }
@@ -134,6 +152,7 @@ pub struct CreateUserRequest {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub role: Option<String>,
+    pub preferred_language: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,6 +162,7 @@ pub struct UpdateUserRequest {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub role: String,
+    pub preferred_language: Option<String>,
     pub password: Option<String>,
 }
 
@@ -196,6 +216,7 @@ struct SecurityPageTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
     tr: I18n,
+    preferred_language: String,
     totp_enabled: bool,
     setup_pending: bool,
     confirmed_at_str: String,
@@ -244,6 +265,7 @@ struct UserViewRow {
     is_active: bool,
     is_hidden: bool,
     totp_enabled: bool,
+    preferred_language: String,
     created_at_str: String,
     is_self: bool,
 }
@@ -274,6 +296,7 @@ pub fn protected_router() -> Router<AppState> {
             get(change_password_page).post(change_password_submit),
         )
         .route("/settings/security", get(security_page))
+        .route("/settings/security/language", post(security_update_language))
         .route("/settings/security/2fa/start", post(security_2fa_start))
         .route("/settings/security/2fa/confirm", post(security_2fa_confirm))
         .route("/settings/security/2fa/cancel", post(security_2fa_cancel))
@@ -575,6 +598,12 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
         .execute(pool)
         .await?;
     sqlx::query(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT NULL
+         CHECK (preferred_language IS NULL OR preferred_language IN ('it', 'en'))",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
          ON users (LOWER(BTRIM(email)))
          WHERE email IS NOT NULL AND BTRIM(email) <> ''",
@@ -835,7 +864,7 @@ async fn login_submit(
     }
 
     let user_row = match sqlx::query_as::<_, UserAuthRow>(
-        "SELECT id, password_hash, is_active, is_hidden, totp_enabled FROM users WHERE username = $1",
+        "SELECT id, password_hash, is_active, is_hidden, totp_enabled, preferred_language FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(&state.pool)
@@ -996,7 +1025,17 @@ async fn login_submit(
     let cookie_val = build_session_cookie(&token, state.cookie_secure, SESSION_TTL_DAYS * 86_400);
     let mut resp = Redirect::to("/").into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
-        resp.headers_mut().insert(header::SET_COOKIE, hv);
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Some(code) = user
+        .preferred_language
+        .as_deref()
+        .filter(|c| *c == "it" || *c == "en")
+    {
+        let lang_cookie = i18n::build_lang_cookie(code, state.cookie_secure);
+        if let Ok(hv) = HeaderValue::from_str(&lang_cookie) {
+            resp.headers_mut().append(header::SET_COOKIE, hv);
+        }
     }
     resp
 }
@@ -1011,6 +1050,7 @@ struct Pending2faUserRow {
     is_active: bool,
     is_hidden: bool,
     totp_secret: Option<String>,
+    preferred_language: Option<String>,
 }
 
 async fn lookup_pending_2fa_user(
@@ -1024,7 +1064,8 @@ async fn lookup_pending_2fa_user(
                 u.username,
                 u.is_active,
                 u.is_hidden,
-                u.totp_secret
+                u.totp_secret,
+                u.preferred_language
          FROM pending_2fa_sessions p
          JOIN users u ON u.id = p.user_id
          WHERE p.token_hash = $1
@@ -1314,6 +1355,16 @@ async fn login_2fa_submit(
     }
     if let Ok(hv) = HeaderValue::from_str(&clear_pending) {
         resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Some(code) = pending
+        .preferred_language
+        .as_deref()
+        .filter(|c| *c == "it" || *c == "en")
+    {
+        let lang_cookie = i18n::build_lang_cookie(code, state.cookie_secure);
+        if let Ok(hv) = HeaderValue::from_str(&lang_cookie) {
+            resp.headers_mut().append(header::SET_COOKIE, hv);
+        }
     }
     resp
 }
@@ -1925,6 +1976,19 @@ fn ensure_admin(user: &AuthUser) -> Result<(), AppError> {
     }
 }
 
+fn sanitize_preferred_language(raw: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    match val.to_ascii_lowercase().as_str() {
+        "it" => Ok(Some("it".to_string())),
+        "en" => Ok(Some("en".to_string())),
+        _ => Err(AppError::BadRequest(
+            "Preferred language must be 'it', 'en', or empty (default).".to_string(),
+        )),
+    }
+}
+
 async fn users_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
@@ -1933,7 +1997,7 @@ async fn users_page(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at
          FROM users
          WHERE ($1::BOOL OR is_hidden = FALSE)
          ORDER BY is_active DESC, role ASC, username ASC, id ASC",
@@ -1955,6 +2019,7 @@ async fn users_page(
             is_active: u.is_active,
             is_hidden: u.is_hidden,
             totp_enabled: u.totp_enabled,
+            preferred_language: u.preferred_language.unwrap_or_default(),
             created_at_str: u.created_at.format("%d-%m-%Y %H:%M UTC").to_string(),
         })
         .collect();
@@ -1981,7 +2046,7 @@ async fn list_users(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at
          FROM users
          WHERE ($1::BOOL OR is_hidden = FALSE)
          ORDER BY is_active DESC, role ASC, username ASC, id ASC",
@@ -2040,15 +2105,16 @@ async fn create_user(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
+    let preferred_language = sanitize_preferred_language(req.preferred_language.as_deref())?;
 
     let password_hash = hash_password(&req.password)?;
 
     let mut tx = state.pool.begin().await?;
 
     let user = sqlx::query_as::<_, UserRow>(
-        "INSERT INTO users (username, password_hash, full_name, email, phone, role)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
+        "INSERT INTO users (username, password_hash, full_name, email, phone, role, preferred_language)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at",
     )
     .bind(username)
     .bind(&password_hash)
@@ -2056,6 +2122,7 @@ async fn create_user(
     .bind(&email)
     .bind(&phone)
     .bind(&role)
+    .bind(&preferred_language)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -2121,6 +2188,7 @@ async fn edit_user(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
+    let preferred_language = sanitize_preferred_language(req.preferred_language.as_deref())?;
 
     let new_password_hash = match req.password.as_deref() {
         Some(pw) if !pw.is_empty() => {
@@ -2137,7 +2205,7 @@ async fn edit_user(
     let mut tx = state.pool.begin().await?;
 
     let old_user = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at
          FROM users
          WHERE id = $1
          FOR UPDATE",
@@ -2172,15 +2240,17 @@ async fn edit_user(
                  email = $3,
                  phone = $4,
                  role = $5,
-                 password_hash = $6
-             WHERE id = $7
-             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
+                 preferred_language = $6,
+                 password_hash = $7
+             WHERE id = $8
+             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at",
         )
         .bind(username)
         .bind(&full_name)
         .bind(&email)
         .bind(&phone)
         .bind(&role)
+        .bind(&preferred_language)
         .bind(pw_hash)
         .bind(user_id)
         .fetch_one(&mut *tx)
@@ -2192,15 +2262,17 @@ async fn edit_user(
                  full_name = $2,
                  email = $3,
                  phone = $4,
-                 role = $5
-             WHERE id = $6
-             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
+                 role = $5,
+                 preferred_language = $6
+             WHERE id = $7
+             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at",
         )
         .bind(username)
         .bind(&full_name)
         .bind(&email)
         .bind(&phone)
         .bind(&role)
+        .bind(&preferred_language)
         .bind(user_id)
         .fetch_one(&mut *tx)
         .await?
@@ -2234,7 +2306,8 @@ async fn edit_user(
             "full_name": old_user.full_name,
             "email": old_user.email,
             "phone": old_user.phone,
-            "role": old_user.role
+            "role": old_user.role,
+            "preferred_language": old_user.preferred_language
         })),
         Some(json!({
             "username": updated.username,
@@ -2242,6 +2315,7 @@ async fn edit_user(
             "email": updated.email,
             "phone": updated.phone,
             "role": updated.role,
+            "preferred_language": updated.preferred_language,
             "password_changed": new_password_hash.is_some()
         })),
         old_user.is_hidden,
@@ -2368,7 +2442,7 @@ async fn set_user_status(
         "UPDATE users
          SET is_active = $1
          WHERE id = $2
-         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
+         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, preferred_language, created_at",
     )
     .bind(req.is_active)
     .bind(user_id)
@@ -2482,6 +2556,7 @@ async fn delete_user(
 #[derive(Debug, FromRow)]
 struct UserSecurityStateRow {
     password_hash: String,
+    preferred_language: Option<String>,
     totp_secret: Option<String>,
     totp_enabled: bool,
     totp_confirmed_at: Option<DateTime<Utc>>,
@@ -2492,7 +2567,7 @@ async fn load_user_security_state(
     user_id: i64,
 ) -> Result<(UserSecurityStateRow, i64), AppError> {
     let row = sqlx::query_as::<_, UserSecurityStateRow>(
-        "SELECT password_hash, totp_secret, totp_enabled, totp_confirmed_at
+        "SELECT password_hash, preferred_language, totp_secret, totp_enabled, totp_confirmed_at
          FROM users
          WHERE id = $1",
     )
@@ -2549,6 +2624,7 @@ async fn render_security_page(
         active_nav: "security",
         current_user,
         tr,
+        preferred_language: sec.preferred_language.unwrap_or_default(),
         totp_enabled: sec.totp_enabled,
         setup_pending,
         confirmed_at_str,
@@ -2596,8 +2672,58 @@ async fn security_page(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
+    Query(query): Query<SecurityPageQuery>,
 ) -> Result<Response, AppError> {
-    render_security_page(&state, current_user, tr, StatusCode::OK, "", "", Vec::new()).await
+    let success = if query.lang_saved.as_deref() == Some("1") {
+        tr.t("sec.lang_saved_ok")
+    } else {
+        ""
+    };
+    render_security_page(&state, current_user, tr, StatusCode::OK, "", success, Vec::new()).await
+}
+
+async fn security_update_language(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Form(form): Form<SecurityLanguageForm>,
+) -> Result<Response, AppError> {
+    let pref = sanitize_preferred_language(form.preferred_language.as_deref())?;
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("UPDATE users SET preferred_language = $1 WHERE id = $2")
+        .bind(&pref)
+        .bind(current_user.id)
+        .execute(&mut *tx)
+        .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "UPDATE",
+        "user",
+        Some(&current_user.id.to_string()),
+        &format!(
+            "Updated preferred language for user '{}' to {}",
+            current_user.username,
+            pref.as_deref().unwrap_or("default")
+        ),
+        None,
+        Some(json!({ "preferred_language": pref })),
+        current_user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let cookie = match pref.as_deref() {
+        Some(code) => i18n::build_lang_cookie(code, state.cookie_secure),
+        None => i18n::build_clear_lang_cookie(state.cookie_secure),
+    };
+    let mut resp = Redirect::to("/settings/security?lang_saved=1").into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    Ok(resp)
 }
 
 async fn security_2fa_start(
@@ -3033,6 +3159,7 @@ mod tests {
                     is_active: true,
                     is_hidden: false,
                     totp_enabled: true,
+                    preferred_language: "en".to_string(),
                     created_at_str: "24-12-2026 10:00 UTC".to_string(),
                     is_self: true,
                 },
@@ -3046,6 +3173,7 @@ mod tests {
                     is_active: true,
                     is_hidden: false,
                     totp_enabled: false,
+                    preferred_language: String::new(),
                     created_at_str: "24-12-2026 10:00 UTC".to_string(),
                     is_self: false,
                 },
@@ -3054,6 +3182,8 @@ mod tests {
         .render()
         .unwrap();
         assert!(users_html.contains("id=\"edit-user-dialog\""));
+        assert!(users_html.contains("id=\"eu-preferred-language\""));
+        assert!(users_html.contains("data-preferred-language=\"en\""));
         assert!(users_html.contains("id=\"eu-reset-2fa-btn\""));
         assert!(users_html.contains("data-totp-enabled=\"true\""));
         assert!(users_html.contains("class=\"btn btn-secondary btn-sm edit-user-btn\""));
@@ -3082,6 +3212,7 @@ mod tests {
                 is_hidden: false,
             },
             tr: I18n::new(Lang::En),
+            preferred_language: "en".to_string(),
             totp_enabled: false,
             setup_pending: true,
             confirmed_at_str: String::new(),
@@ -3094,6 +3225,8 @@ mod tests {
         }
         .render()
         .unwrap();
+        assert!(sec_setup_html.contains("action=\"/settings/security/language\""));
+        assert!(sec_setup_html.contains("id=\"sec-preferred-language\""));
         assert!(sec_setup_html.contains("data:image/svg+xml;base64,"));
         assert!(sec_setup_html.contains("JBSW Y3DP"));
         assert!(sec_setup_html.contains("ABCD-EFGH"));

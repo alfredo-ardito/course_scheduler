@@ -18,6 +18,22 @@
 <div class="alert alert-success" role="status" style="display:block;margin-block-end:1rem;">{{ success }}</div>
 {% endif %}
 
+<section class="card no-print" style="margin-block-end:1.25rem;">
+  <h2 style="margin:0 0 0.35rem;font-size:1.05rem;">{{ tr.t("sec.lang_title") }}</h2>
+  <p style="margin:0 0 0.85rem;font-size:0.88rem;color:var(--text-muted);">{{ tr.t("sec.lang_desc") }}</p>
+  <form method="POST" action="/settings/security/language" style="display:flex;align-items:flex-end;gap:0.75rem;flex-wrap:wrap;">
+    <div class="field" style="min-inline-size:220px;">
+      <label for="sec-preferred-language">{{ tr.t("sec.lang_label") }}</label>
+      <select id="sec-preferred-language" name="preferred_language">
+        <option value="" {% if preferred_language.is_empty() %}selected{% endif %}>{{ tr.t("sec.lang_default") }}</option>
+        <option value="it" {% if preferred_language == "it" %}selected{% endif %}>Italiano</option>
+        <option value="en" {% if preferred_language == "en" %}selected{% endif %}>English</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">{{ tr.t("sec.lang_save_btn") }}</button>
+  </form>
+</section>
+
 {% if !new_recovery_codes.is_empty() %}
 <section class="card" style="margin-block-end:1.25rem;border-color:var(--warning-border);background:var(--warning-soft);">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-block-end:0.65rem;">

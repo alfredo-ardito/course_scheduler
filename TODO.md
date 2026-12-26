@@ -1,14 +1,4 @@
-1) add new fiels to user:
-  - email address
-  - phone number
-  - language preference
-
-2) allow to edit the user table. add edit button
-
-3) recover passowrd if lost
-
-4) add 2 factor authentication (CIE solution)
-
-
+1) send whatsapp message 1 day before the lesson starts to the teacher attending the course.
+   It'll be a reminder to inform the teacher 1 day before that he has lessons the day after.
 
 
