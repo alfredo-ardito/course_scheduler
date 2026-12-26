@@ -100,11 +100,29 @@ CREATE TABLE users (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     full_name TEXT,
+    email TEXT,
+    phone TEXT,
     role TEXT NOT NULL DEFAULT 'STAFF' CHECK (role IN ('ADMIN', 'STAFF')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX idx_users_email_unique
+    ON users (LOWER(BTRIM(email)))
+    WHERE email IS NOT NULL AND BTRIM(email) <> '';
+
+CREATE TABLE password_reset_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_password_reset_tokens_user_id ON password_reset_tokens (user_id);
+CREATE INDEX idx_password_reset_tokens_expires_at ON password_reset_tokens (expires_at);
 
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
@@ -172,7 +190,7 @@ CREATE INDEX idx_course_students_course_id ON course_students (course_id);
 CREATE TABLE email_logs (
     id BIGSERIAL PRIMARY KEY,
     recipient TEXT NOT NULL,
-    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student')),
+    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset')),
     course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
     staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
     subject TEXT NOT NULL,

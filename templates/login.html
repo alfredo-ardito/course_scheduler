@@ -17,6 +17,9 @@
       --danger: #dc2626;
       --danger-soft: #fef2f2;
       --danger-border: #fecaca;
+      --success: #065f46;
+      --success-soft: #ecfdf5;
+      --success-border: #a7f3d0;
       --radius: 0.75rem;
     }
 
@@ -110,6 +113,32 @@
       padding: 0.65rem 0.85rem;
       font-size: 0.88rem;
       margin-block-end: 1rem;
+    }
+
+    .alert-success {
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
+      color: var(--success);
+      border-radius: 0.5rem;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.88rem;
+      margin-block-end: 1rem;
+    }
+
+    .forgot-wrap {
+      margin: 0.85rem 0 0;
+      text-align: center;
+      font-size: 0.85rem;
+    }
+
+    .forgot-wrap a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .forgot-wrap a:hover {
+      text-decoration: underline;
     }
 
     .form-grid {
@@ -267,6 +296,10 @@
       </div>
     </div>
 
+    {% if !success.is_empty() %}
+    <div class="alert-success" role="status">{{ success }}</div>
+    {% endif %}
+
     {% if !error.is_empty() %}
     <div class="alert-error" role="alert">{{ error }}</div>
     {% endif %}
@@ -314,6 +347,10 @@
 
       <button type="submit" class="btn-submit">{{ tr.t("login.submit") }}</button>
     </form>
+
+    <p class="forgot-wrap">
+      <a href="/forgot-password">{{ tr.t("login.forgot_link") }}</a>
+    </p>
 
     <p class="login-copyright">{{ tr.t("brand.copyright_full") }}</p>
   </main>

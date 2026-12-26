@@ -13,17 +13,19 @@
 
 <div id="users-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="table-wrap card" style="padding:0;">
-  <table>
+<div class="table-wrap table-wrapper">
+  <table class="emp-table">
     <caption>{{ tr.t("users.caption") }} ({{ users.len() }})</caption>
     <thead>
       <tr>
         <th>{{ tr.t("users.username") }}</th>
         <th>{{ tr.t("users.full_name") }}</th>
+        <th>{{ tr.t("common.email") }}</th>
+        <th>{{ tr.t("emp.mobile_phone") }}</th>
         <th>{{ tr.t("users.role") }}</th>
         <th>{{ tr.t("users.status") }}</th>
         <th>{{ tr.t("users.created") }}</th>
-        <th style="text-align:end;">{{ tr.t("common.actions") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -35,6 +37,16 @@
         </td>
         <td>{% if !u.full_name.is_empty() %}{{ u.full_name }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}</td>
         <td>
+          {% if !u.email.is_empty() %}
+            <span style="word-break:break-word;">&#9993; {{ u.email }}</span>
+          {% else %}
+            <span style="color:var(--text-muted);font-size:0.82rem;font-style:italic;">({{ tr.t("users.no_email_tag") }})</span>
+          {% endif %}
+        </td>
+        <td style="white-space:nowrap;">
+          {% if !u.phone.is_empty() %}{{ u.phone }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}
+        </td>
+        <td>
           <span class="badge {% if u.role == "ADMIN" %}badge-primary{% else %}badge-neutral{% endif %}">{{ u.role }}</span>
         </td>
         <td style="white-space:nowrap;">
@@ -45,28 +57,40 @@
           {% endif %}
         </td>
         <td style="white-space:nowrap;color:var(--text-muted);font-size:0.85rem;">{{ u.created_at_str }}</td>
-        <td style="text-align:end;white-space:nowrap;">
-          <button type="button"
-                  class="btn btn-secondary btn-sm reset-pw-btn"
-                  data-id="{{ u.id }}"
-                  data-username="{{ u.username }}">
-            {{ tr.t("users.reset_pw") }}
-          </button>
-          {% if !u.is_self && !u.is_hidden %}
-          <button type="button"
-                  class="btn {% if u.is_active %}btn-secondary{% else %}btn-primary{% endif %} btn-sm toggle-status-btn"
-                  data-id="{{ u.id }}"
-                  data-username="{{ u.username }}"
-                  data-next-active="{% if u.is_active %}false{% else %}true{% endif %}">
-            {% if u.is_active %}{{ tr.t("users.disable") }}{% else %}{{ tr.t("users.enable") }}{% endif %}
-          </button>
-          <button type="button"
-                  class="btn btn-danger btn-sm delete-user-btn"
-                  data-id="{{ u.id }}"
-                  data-username="{{ u.username }}">
-            {{ tr.t("common.delete") }}
-          </button>
-          {% endif %}
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-user-btn"
+                    data-id="{{ u.id }}"
+                    data-username="{{ u.username }}"
+                    data-fullname="{{ u.full_name }}"
+                    data-email="{{ u.email }}"
+                    data-phone="{{ u.phone }}"
+                    data-role="{{ u.role }}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-secondary btn-sm reset-pw-btn"
+                    data-id="{{ u.id }}"
+                    data-username="{{ u.username }}">
+              {{ tr.t("users.reset_pw") }}
+            </button>
+            {% if !u.is_self && !u.is_hidden %}
+            <button type="button"
+                    class="btn {% if u.is_active %}btn-secondary{% else %}btn-primary{% endif %} btn-sm toggle-status-btn"
+                    data-id="{{ u.id }}"
+                    data-username="{{ u.username }}"
+                    data-next-active="{% if u.is_active %}false{% else %}true{% endif %}">
+              {% if u.is_active %}{{ tr.t("users.disable") }}{% else %}{{ tr.t("users.enable") }}{% endif %}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-user-btn"
+                    data-id="{{ u.id }}"
+                    data-username="{{ u.username }}">
+              {{ tr.t("common.delete") }}
+            </button>
+            {% endif %}
+          </div>
         </td>
       </tr>
       {% endfor %}
@@ -91,6 +115,16 @@
       <div class="field">
         <label for="cu-fullname">{{ tr.t("users.full_name") }}</label>
         <input id="cu-fullname" name="full_name" type="text" placeholder="Mario Rossi">
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="cu-email">{{ tr.t("common.email") }}</label>
+          <input id="cu-email" name="email" type="email" autocapitalize="none" spellcheck="false" placeholder="utente@esempio.it">
+        </div>
+        <div class="field">
+          <label for="cu-phone">{{ tr.t("emp.mobile_phone") }}</label>
+          <input id="cu-phone" name="phone" type="tel" placeholder="+39 3...">
+        </div>
       </div>
       <div class="field">
         <label for="cu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
@@ -128,6 +162,74 @@
   <div class="dialog-footer">
     <button type="button" id="cancel-create-user" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
     <button type="submit" form="create-user-form" class="btn btn-primary">{{ tr.t("users.create_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="edit-user-dialog" closedby="any" aria-labelledby="edit-user-title">
+  <div class="dialog-header">
+    <h1 id="edit-user-title">{{ tr.t("users.edit_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-user-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-user-form" class="form-grid">
+      <input type="hidden" id="eu-id">
+      <div class="field">
+        <label for="eu-username">{{ tr.t("users.username") }} <span aria-hidden="true">*</span></label>
+        <input id="eu-username" name="username" type="text" maxlength="64" required>
+      </div>
+      <div class="field">
+        <label for="eu-fullname">{{ tr.t("users.full_name") }}</label>
+        <input id="eu-fullname" name="full_name" type="text">
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="eu-email">{{ tr.t("common.email") }}</label>
+          <input id="eu-email" name="email" type="email" autocapitalize="none" spellcheck="false" placeholder="utente@esempio.it">
+        </div>
+        <div class="field">
+          <label for="eu-phone">{{ tr.t("emp.mobile_phone") }}</label>
+          <input id="eu-phone" name="phone" type="tel" placeholder="+39 3...">
+        </div>
+      </div>
+      <div class="field">
+        <label for="eu-role">{{ tr.t("users.role") }} <span aria-hidden="true">*</span></label>
+        <select id="eu-role" name="role" required>
+          <option value="STAFF">{{ tr.t("users.role_staff") }}</option>
+          <option value="ADMIN">{{ tr.t("users.role_admin") }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="eu-password">{{ tr.t("users.edit_pw_optional") }}</label>
+        <div class="password-field">
+          <input id="eu-password" name="password" type="password" minlength="8" autocomplete="new-password">
+          <button type="button"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="{{ tr.t("pw.show") }}"
+                  title="{{ tr.t("pw.show") }}"
+                  data-show-label="{{ tr.t("pw.show") }}"
+                  data-hide-label="{{ tr.t("pw.hide") }}">
+            <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+              <line x1="2" y1="2" x2="22" y2="22"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-user" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-user-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>
 
@@ -184,6 +286,8 @@
   const USERS_I18N = { ...document.getElementById('users-i18n').dataset };
   const createDialog = document.getElementById('create-user-dialog');
   const createForm = document.getElementById('create-user-form');
+  const editDialog = document.getElementById('edit-user-dialog');
+  const editForm = document.getElementById('edit-user-form');
   const resetDialog = document.getElementById('reset-pw-dialog');
   const resetForm = document.getElementById('reset-pw-form');
 
@@ -194,6 +298,7 @@
     createDialog.showModal();
   });
   document.getElementById('cancel-create-user').addEventListener('click', () => createDialog.close());
+  document.getElementById('cancel-edit-user').addEventListener('click', () => editDialog.close());
   document.getElementById('cancel-reset-pw').addEventListener('click', () => resetDialog.close());
 
   createForm.addEventListener('submit', async (e) => {
@@ -203,6 +308,8 @@
     const payload = {
       username: (f.get('username') || '').trim(),
       full_name: (f.get('full_name') || '').trim() || null,
+      email: (f.get('email') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null,
       role: f.get('role'),
       password: f.get('password') || ''
     };
@@ -212,6 +319,44 @@
       location.reload();
     } catch (err) {
       showAlert('create-user-alert', err.message, 'error');
+    }
+  });
+
+  for (const btn of document.querySelectorAll('.edit-user-btn')) {
+    btn.addEventListener('click', () => {
+      showAlert('edit-user-alert', '');
+      document.getElementById('eu-id').value = btn.dataset.id || '';
+      document.getElementById('eu-username').value = btn.dataset.username || '';
+      document.getElementById('eu-fullname').value = btn.dataset.fullname || '';
+      document.getElementById('eu-email').value = btn.dataset.email || '';
+      document.getElementById('eu-phone').value = btn.dataset.phone || '';
+      document.getElementById('eu-role').value = btn.dataset.role || 'STAFF';
+      document.getElementById('eu-password').value = '';
+      resetPasswordVisibility(editDialog);
+      editDialog.showModal();
+    });
+  }
+
+  editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-user-alert', '');
+    const userId = document.getElementById('eu-id').value;
+    const f = new FormData(editForm);
+    const pw = f.get('password') || '';
+    const payload = {
+      username: (f.get('username') || '').trim(),
+      full_name: (f.get('full_name') || '').trim(),
+      email: (f.get('email') || '').trim(),
+      phone: (f.get('phone') || '').trim(),
+      role: f.get('role'),
+      password: pw.length > 0 ? pw : null
+    };
+    try {
+      await apiRequest(`/api/users/${userId}/edit`, 'POST', payload);
+      editDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-user-alert', err.message, 'error');
     }
   });
 
