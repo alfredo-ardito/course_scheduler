@@ -28,6 +28,8 @@ services:
         max-file: "3"
 
   scheduler_app:
+    env_file:
+      .env
     build:
       context: .
       dockerfile: Dockerfile
