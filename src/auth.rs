@@ -21,10 +21,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
-use crate::{audit, email, errors::AppError, i18n::I18n, AppState};
+use crate::{audit, email, errors::AppError, i18n::I18n, totp, AppState};
 
 pub const SESSION_COOKIE_NAME: &str = "cs_session";
 const SESSION_TTL_DAYS: i64 = 7;
+const PENDING_2FA_COOKIE_NAME: &str = "cs_pending_2fa";
+const PENDING_2FA_TTL_MINS: i64 = 5;
 
 #[derive(Debug, Clone, FromRow)]
 pub struct AuthUser {
@@ -61,6 +63,7 @@ pub struct UserRow {
     pub role: String,
     pub is_active: bool,
     pub is_hidden: bool,
+    pub totp_enabled: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -70,6 +73,7 @@ struct UserAuthRow {
     password_hash: String,
     is_active: bool,
     is_hidden: bool,
+    totp_enabled: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +85,28 @@ struct LoginQuery {
 struct LoginForm {
     username: String,
     password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Login2faForm {
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SecurityConfirm2faForm {
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SecurityRegenCodesForm {
+    current_password: Option<String>,
+    totp_code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SecurityDisable2faForm {
+    current_password: String,
+    code: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,6 +183,31 @@ struct LoginPageTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "login_2fa.html")]
+struct Login2faTemplate {
+    tr: I18n,
+    username: String,
+    error: String,
+}
+
+#[derive(Template)]
+#[template(path = "security.html")]
+struct SecurityPageTemplate {
+    active_nav: &'static str,
+    current_user: AuthUser,
+    tr: I18n,
+    totp_enabled: bool,
+    setup_pending: bool,
+    confirmed_at_str: String,
+    recovery_remaining: i64,
+    qr_data_uri: String,
+    manual_secret: String,
+    new_recovery_codes: Vec<String>,
+    error: String,
+    success: String,
+}
+
+#[derive(Template)]
 #[template(path = "forgot_password.html")]
 struct ForgotPasswordTemplate {
     tr: I18n,
@@ -192,15 +243,17 @@ struct UserViewRow {
     role: String,
     is_active: bool,
     is_hidden: bool,
+    totp_enabled: bool,
     created_at_str: String,
     is_self: bool,
 }
 
-// --- Public auth routes (/login, /logout, /forgot-password, /reset-password) ---
+// --- Public auth routes (/login, /login/2fa, /logout, /forgot-password, /reset-password) ---
 
 pub fn public_router() -> Router<AppState> {
     Router::new()
         .route("/login", get(login_page).post(login_submit))
+        .route("/login/2fa", get(login_2fa_page).post(login_2fa_submit))
         .route("/logout", post(logout_submit))
         .route(
             "/forgot-password",
@@ -212,7 +265,7 @@ pub fn public_router() -> Router<AppState> {
         )
 }
 
-// --- Protected admin user management routes ---
+// --- Protected account & admin user management routes ---
 
 pub fn protected_router() -> Router<AppState> {
     Router::new()
@@ -220,6 +273,15 @@ pub fn protected_router() -> Router<AppState> {
             "/account/password",
             get(change_password_page).post(change_password_submit),
         )
+        .route("/settings/security", get(security_page))
+        .route("/settings/security/2fa/start", post(security_2fa_start))
+        .route("/settings/security/2fa/confirm", post(security_2fa_confirm))
+        .route("/settings/security/2fa/cancel", post(security_2fa_cancel))
+        .route(
+            "/settings/security/2fa/regenerate-codes",
+            post(security_2fa_regenerate_codes),
+        )
+        .route("/settings/security/2fa/disable", post(security_2fa_disable))
         .route("/users", get(users_page))
         .route("/users/{id}/edit", post(edit_user))
         .route("/api/users", get(list_users).post(create_user))
@@ -228,6 +290,10 @@ pub fn protected_router() -> Router<AppState> {
         .route(
             "/api/users/{id}/reset-password",
             post(reset_user_password),
+        )
+        .route(
+            "/api/users/{id}/reset-2fa",
+            post(admin_reset_user_2fa),
         )
         .route(
             "/api/users/{id}/status",
@@ -413,7 +479,7 @@ fn generate_random_password(len: usize) -> String {
     out
 }
 
-fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
+fn extract_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     for val in headers.get_all(header::COOKIE) {
         let Ok(cookie_str) = val.to_str() else {
             continue;
@@ -421,7 +487,7 @@ fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
         for pair in cookie_str.split(';') {
             let trimmed = pair.trim();
             if let Some((name, value)) = trimmed.split_once('=') {
-                if name.trim() == SESSION_COOKIE_NAME {
+                if name.trim() == cookie_name {
                     let token = value.trim();
                     if !token.is_empty() {
                         return Some(token.to_string());
@@ -431,6 +497,14 @@ fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
         }
     }
     None
+}
+
+fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
+    extract_cookie(headers, SESSION_COOKIE_NAME)
+}
+
+fn extract_pending_2fa_cookie(headers: &HeaderMap) -> Option<String> {
+    extract_cookie(headers, PENDING_2FA_COOKIE_NAME)
 }
 
 fn build_session_cookie(token: &str, secure: bool, max_age_secs: i64) -> String {
@@ -445,6 +519,20 @@ fn build_session_cookie(token: &str, secure: bool, max_age_secs: i64) -> String 
 
 fn build_clear_cookie(secure: bool) -> String {
     build_session_cookie("", secure, 0)
+}
+
+fn build_pending_2fa_cookie(token: &str, secure: bool, max_age_secs: i64) -> String {
+    let mut cookie = format!(
+        "{PENDING_2FA_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+fn build_clear_pending_2fa_cookie(secure: bool) -> String {
+    build_pending_2fa_cookie("", secure, 0)
 }
 
 async fn lookup_session_user(pool: &PgPool, token: &str) -> Result<Option<AuthUser>, sqlx::Error> {
@@ -475,6 +563,17 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
     sqlx::query("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NULL")
         .execute(pool)
         .await?;
+    sqlx::query("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT NULL")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_confirmed_at TIMESTAMPTZ NULL")
+        .execute(pool)
+        .await?;
     sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
          ON users (LOWER(BTRIM(email)))
@@ -485,6 +584,55 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
     sqlx::query("UPDATE users SET is_hidden = TRUE WHERE username = 'alfredo.ardito'")
         .execute(pool)
         .await?;
+
+    // Ensure 2FA recovery codes & pending 2FA sessions tables exist
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS user_recovery_codes (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            used_at TIMESTAMPTZ NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user_id
+         ON user_recovery_codes (user_id)",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_lookup
+         ON user_recovery_codes (user_id, code_hash)",
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS pending_2fa_sessions (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TIMESTAMPTZ NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_pending_2fa_sessions_user_id
+         ON pending_2fa_sessions (user_id)",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_pending_2fa_sessions_expires_at
+         ON pending_2fa_sessions (expires_at)",
+    )
+    .execute(pool)
+    .await?;
 
     // Ensure password_reset_tokens table exists
     sqlx::query(
@@ -512,8 +660,11 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
     .execute(pool)
     .await?;
 
-    // Purge expired sessions and expired reset tokens on startup
+    // Purge expired sessions, pending 2FA sessions, and expired reset tokens on startup
     let _ = sqlx::query("DELETE FROM sessions WHERE expires_at <= NOW()")
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM pending_2fa_sessions WHERE expires_at <= NOW()")
         .execute(pool)
         .await;
     let _ = sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at <= NOW()")
@@ -684,7 +835,7 @@ async fn login_submit(
     }
 
     let user_row = match sqlx::query_as::<_, UserAuthRow>(
-        "SELECT id, password_hash, is_active, is_hidden FROM users WHERE username = $1",
+        "SELECT id, password_hash, is_active, is_hidden, totp_enabled FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(&state.pool)
@@ -757,6 +908,48 @@ async fn login_submit(
         );
     }
 
+    if user.totp_enabled {
+        let pending_token = generate_session_token();
+        let pending_hash = sha256_hex(pending_token.as_bytes());
+        let pending_expires = Utc::now() + Duration::minutes(PENDING_2FA_TTL_MINS);
+
+        let _ = sqlx::query("DELETE FROM pending_2fa_sessions WHERE user_id = $1")
+            .bind(user.id)
+            .execute(&state.pool)
+            .await;
+
+        if let Err(err) = sqlx::query(
+            "INSERT INTO pending_2fa_sessions (user_id, token_hash, expires_at)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(user.id)
+        .bind(&pending_hash)
+        .bind(pending_expires)
+        .execute(&state.pool)
+        .await
+        {
+            tracing::error!("Pending 2FA session insert error: {}", err);
+            return render_login(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                tr,
+                tr.t("login.err_internal"),
+                "",
+                username,
+            );
+        }
+
+        let cookie_val = build_pending_2fa_cookie(
+            &pending_token,
+            state.cookie_secure,
+            PENDING_2FA_TTL_MINS * 60,
+        );
+        let mut resp = Redirect::to("/login/2fa").into_response();
+        if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
+            resp.headers_mut().insert(header::SET_COOKIE, hv);
+        }
+        return resp;
+    }
+
     let token = generate_session_token();
     let expires_at = Utc::now() + Duration::days(SESSION_TTL_DAYS);
 
@@ -804,6 +997,323 @@ async fn login_submit(
     let mut resp = Redirect::to("/").into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
         resp.headers_mut().insert(header::SET_COOKIE, hv);
+    }
+    resp
+}
+
+// --- Two-Step 2FA Login Verification (/login/2fa) ---
+
+#[derive(Debug, FromRow)]
+struct Pending2faUserRow {
+    pending_id: i64,
+    user_id: i64,
+    username: String,
+    is_active: bool,
+    is_hidden: bool,
+    totp_secret: Option<String>,
+}
+
+async fn lookup_pending_2fa_user(
+    pool: &PgPool,
+    raw_token: &str,
+) -> Result<Option<Pending2faUserRow>, sqlx::Error> {
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    sqlx::query_as::<_, Pending2faUserRow>(
+        "SELECT p.id AS pending_id,
+                u.id AS user_id,
+                u.username,
+                u.is_active,
+                u.is_hidden,
+                u.totp_secret
+         FROM pending_2fa_sessions p
+         JOIN users u ON u.id = p.user_id
+         WHERE p.token_hash = $1
+           AND p.expires_at > NOW()
+           AND u.is_active = TRUE
+           AND u.totp_enabled = TRUE",
+    )
+    .bind(&token_hash)
+    .fetch_optional(pool)
+    .await
+}
+
+fn redirect_clear_pending_2fa(secure: bool) -> Response {
+    let clear_val = build_clear_pending_2fa_cookie(secure);
+    let mut resp = Redirect::to("/login").into_response();
+    if let Ok(hv) = HeaderValue::from_str(&clear_val) {
+        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    }
+    resp
+}
+
+fn render_login_2fa(status: StatusCode, tr: I18n, username: &str, error: &str) -> Response {
+    let tpl = Login2faTemplate {
+        tr,
+        username: username.to_string(),
+        error: error.to_string(),
+    };
+    match tpl.render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to render 2FA page: {err}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn login_2fa_page(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(session_token) = extract_session_cookie(&headers) {
+        if let Ok(Some(_)) = lookup_session_user(&state.pool, &session_token).await {
+            return Redirect::to("/").into_response();
+        }
+    }
+
+    let Some(pending_token) = extract_pending_2fa_cookie(&headers) else {
+        return Redirect::to("/login").into_response();
+    };
+
+    match lookup_pending_2fa_user(&state.pool, &pending_token).await {
+        Ok(Some(pending)) => render_login_2fa(StatusCode::OK, tr, &pending.username, ""),
+        Ok(None) => redirect_clear_pending_2fa(state.cookie_secure),
+        Err(err) => {
+            tracing::error!("Pending 2FA lookup error: {}", err);
+            redirect_clear_pending_2fa(state.cookie_secure)
+        }
+    }
+}
+
+async fn login_2fa_submit(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+    Form(form): Form<Login2faForm>,
+) -> Response {
+    let Some(pending_token) = extract_pending_2fa_cookie(&headers) else {
+        return Redirect::to("/login").into_response();
+    };
+
+    let pending = match lookup_pending_2fa_user(&state.pool, &pending_token).await {
+        Ok(Some(p)) => p,
+        Ok(None) => return redirect_clear_pending_2fa(state.cookie_secure),
+        Err(err) => {
+            tracing::error!("Pending 2FA lookup error: {}", err);
+            return redirect_clear_pending_2fa(state.cookie_secure);
+        }
+    };
+
+    let submitted = form.code.trim();
+    if submitted.is_empty() {
+        return render_login_2fa(
+            StatusCode::UNAUTHORIZED,
+            tr,
+            &pending.username,
+            tr.t("twofa.err_invalid"),
+        );
+    }
+
+    let now_secs = Utc::now().timestamp().max(0) as u64;
+    let totp_valid = pending
+        .totp_secret
+        .as_deref()
+        .map(|secret| totp::verify_totp(secret, submitted, now_secs))
+        .unwrap_or(false);
+
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
+        Err(err) => {
+            tracing::error!("2FA transaction error: {}", err);
+            return render_login_2fa(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                tr,
+                &pending.username,
+                tr.t("login.err_internal"),
+            );
+        }
+    };
+
+    let mut used_recovery_remaining: Option<i64> = None;
+
+    if !totp_valid {
+        let normalized = totp::normalize_recovery_code(submitted);
+        if normalized.len() < 6 {
+            let _ = audit::log_login_failed(
+                &state.pool,
+                Some(pending.user_id),
+                &pending.username,
+                &format!("Failed 2FA verification for user '{}'", pending.username),
+                pending.is_hidden,
+            )
+            .await;
+            return render_login_2fa(
+                StatusCode::UNAUTHORIZED,
+                tr,
+                &pending.username,
+                tr.t("twofa.err_invalid"),
+            );
+        }
+        let code_hash = sha256_hex(normalized.as_bytes());
+        let matched_code_id: Option<i64> = match sqlx::query_scalar(
+            "SELECT id
+             FROM user_recovery_codes
+             WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+             ORDER BY id ASC
+             LIMIT 1
+             FOR UPDATE",
+        )
+        .bind(pending.user_id)
+        .bind(&code_hash)
+        .fetch_optional(&mut *tx)
+        .await
+        {
+            Ok(id) => id,
+            Err(err) => {
+                tracing::error!("Recovery code lookup error: {}", err);
+                return render_login_2fa(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    tr,
+                    &pending.username,
+                    tr.t("login.err_internal"),
+                );
+            }
+        };
+
+        let Some(code_id) = matched_code_id else {
+            let _ = audit::log_login_failed(
+                &state.pool,
+                Some(pending.user_id),
+                &pending.username,
+                &format!("Failed 2FA verification for user '{}'", pending.username),
+                pending.is_hidden,
+            )
+            .await;
+            return render_login_2fa(
+                StatusCode::UNAUTHORIZED,
+                tr,
+                &pending.username,
+                tr.t("twofa.err_invalid"),
+            );
+        };
+
+        if let Err(err) =
+            sqlx::query("UPDATE user_recovery_codes SET used_at = NOW() WHERE id = $1")
+                .bind(code_id)
+                .execute(&mut *tx)
+                .await
+        {
+            tracing::error!("Recovery code mark-used error: {}", err);
+            return render_login_2fa(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                tr,
+                &pending.username,
+                tr.t("login.err_internal"),
+            );
+        }
+
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+        )
+        .bind(pending.user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_or(0);
+        used_recovery_remaining = Some(remaining);
+    }
+
+    let _ = sqlx::query("DELETE FROM pending_2fa_sessions WHERE id = $1 OR user_id = $2")
+        .bind(pending.pending_id)
+        .bind(pending.user_id)
+        .execute(&mut *tx)
+        .await;
+
+    let session_token = generate_session_token();
+    let session_expires = Utc::now() + Duration::days(SESSION_TTL_DAYS);
+
+    if let Err(err) = sqlx::query(
+        "INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)",
+    )
+    .bind(&session_token)
+    .bind(pending.user_id)
+    .bind(session_expires)
+    .execute(&mut *tx)
+    .await
+    {
+        tracing::error!("Session insert after 2FA error: {}", err);
+        return render_login_2fa(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            tr,
+            &pending.username,
+            tr.t("login.err_internal"),
+        );
+    }
+
+    let actor = AuthUser {
+        id: pending.user_id,
+        username: pending.username.clone(),
+        full_name: None,
+        role: String::new(),
+        is_active: pending.is_active,
+        is_hidden: pending.is_hidden,
+    };
+
+    if let Some(remaining) = used_recovery_remaining {
+        let _ = audit::log_event(
+            &mut *tx,
+            Some(&actor),
+            "2FA_RECOVERY_USED",
+            "user",
+            Some(&actor.id.to_string()),
+            &format!(
+                "User '{}' signed in using a 2FA recovery code ({remaining} remaining)",
+                actor.username
+            ),
+            None,
+            Some(json!({ "remaining_recovery_codes": remaining })),
+            actor.is_hidden,
+        )
+        .await;
+    } else {
+        let _ = audit::log_event(
+            &mut *tx,
+            Some(&actor),
+            "LOGIN",
+            "user",
+            Some(&actor.id.to_string()),
+            "User logged in (2FA verified)",
+            None,
+            None,
+            actor.is_hidden,
+        )
+        .await;
+    }
+
+    if let Err(err) = tx.commit().await {
+        tracing::error!("2FA login commit error: {}", err);
+        return render_login_2fa(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            tr,
+            &pending.username,
+            tr.t("login.err_internal"),
+        );
+    }
+
+    let redirect_target = match used_recovery_remaining {
+        Some(remaining) => format!("/?recovery_left={remaining}"),
+        None => "/".to_string(),
+    };
+    let mut resp = Redirect::to(&redirect_target).into_response();
+    let session_cookie =
+        build_session_cookie(&session_token, state.cookie_secure, SESSION_TTL_DAYS * 86_400);
+    let clear_pending = build_clear_pending_2fa_cookie(state.cookie_secure);
+    if let Ok(hv) = HeaderValue::from_str(&session_cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&clear_pending) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
     }
     resp
 }
@@ -1423,7 +1933,7 @@ async fn users_page(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
          FROM users
          WHERE ($1::BOOL OR is_hidden = FALSE)
          ORDER BY is_active DESC, role ASC, username ASC, id ASC",
@@ -1444,6 +1954,7 @@ async fn users_page(
             role: u.role,
             is_active: u.is_active,
             is_hidden: u.is_hidden,
+            totp_enabled: u.totp_enabled,
             created_at_str: u.created_at.format("%d-%m-%Y %H:%M UTC").to_string(),
         })
         .collect();
@@ -1470,7 +1981,7 @@ async fn list_users(
     ensure_admin(&current_user)?;
 
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
          FROM users
          WHERE ($1::BOOL OR is_hidden = FALSE)
          ORDER BY is_active DESC, role ASC, username ASC, id ASC",
@@ -1537,7 +2048,7 @@ async fn create_user(
     let user = sqlx::query_as::<_, UserRow>(
         "INSERT INTO users (username, password_hash, full_name, email, phone, role)
          VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, created_at",
+         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
     )
     .bind(username)
     .bind(&password_hash)
@@ -1626,7 +2137,7 @@ async fn edit_user(
     let mut tx = state.pool.begin().await?;
 
     let old_user = sqlx::query_as::<_, UserRow>(
-        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, created_at
+        "SELECT id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at
          FROM users
          WHERE id = $1
          FOR UPDATE",
@@ -1663,7 +2174,7 @@ async fn edit_user(
                  role = $5,
                  password_hash = $6
              WHERE id = $7
-             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, created_at",
+             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
         )
         .bind(username)
         .bind(&full_name)
@@ -1683,7 +2194,7 @@ async fn edit_user(
                  phone = $4,
                  role = $5
              WHERE id = $6
-             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, created_at",
+             RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
         )
         .bind(username)
         .bind(&full_name)
@@ -1857,7 +2368,7 @@ async fn set_user_status(
         "UPDATE users
          SET is_active = $1
          WHERE id = $2
-         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, created_at",
+         RETURNING id, username, full_name, email, phone, role, is_active, is_hidden, totp_enabled, created_at",
     )
     .bind(req.is_active)
     .bind(user_id)
@@ -1966,6 +2477,487 @@ async fn delete_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// --- User Security / 2FA Setup (/settings/security) ---
+
+#[derive(Debug, FromRow)]
+struct UserSecurityStateRow {
+    password_hash: String,
+    totp_secret: Option<String>,
+    totp_enabled: bool,
+    totp_confirmed_at: Option<DateTime<Utc>>,
+}
+
+async fn load_user_security_state(
+    pool: &PgPool,
+    user_id: i64,
+) -> Result<(UserSecurityStateRow, i64), AppError> {
+    let row = sqlx::query_as::<_, UserSecurityStateRow>(
+        "SELECT password_hash, totp_secret, totp_enabled, totp_confirmed_at
+         FROM users
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("User not found.".to_string()))?;
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM user_recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+
+    Ok((row, remaining))
+}
+
+async fn render_security_page(
+    state: &AppState,
+    current_user: AuthUser,
+    tr: I18n,
+    status: StatusCode,
+    error: &str,
+    success: &str,
+    new_recovery_codes: Vec<String>,
+) -> Result<Response, AppError> {
+    let (sec, recovery_remaining) = load_user_security_state(&state.pool, current_user.id).await?;
+
+    let setup_pending = !sec.totp_enabled
+        && sec
+            .totp_secret
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+
+    let (qr_data_uri, manual_secret) = if setup_pending {
+        let secret = sec.totp_secret.as_deref().unwrap_or_default();
+        let issuer = "Course Scheduler";
+        let uri = totp::build_otpauth_uri(issuer, &current_user.username, secret);
+        let qr = totp::qr_to_data_uri(&uri)
+            .map_err(|e| AppError::Internal(format!("QR generation failed: {e}")))?;
+        (qr, totp::format_secret_grouped(secret))
+    } else {
+        (String::new(), String::new())
+    };
+
+    let confirmed_at_str = sec
+        .totp_confirmed_at
+        .map(|dt| dt.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string())
+        .unwrap_or_default();
+
+    let tpl = SecurityPageTemplate {
+        active_nav: "security",
+        current_user,
+        tr,
+        totp_enabled: sec.totp_enabled,
+        setup_pending,
+        confirmed_at_str,
+        recovery_remaining,
+        qr_data_uri,
+        manual_secret,
+        new_recovery_codes,
+        error: error.to_string(),
+        success: success.to_string(),
+    };
+
+    match tpl.render() {
+        Ok(html) => Ok((status, Html(html)).into_response()),
+        Err(err) => Err(AppError::Internal(format!(
+            "Failed to render security page: {err}"
+        ))),
+    }
+}
+
+async fn replace_recovery_codes_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+
+    let plaintext_codes = totp::generate_recovery_codes(totp::DEFAULT_RECOVERY_CODE_COUNT);
+    for code in &plaintext_codes {
+        let normalized = totp::normalize_recovery_code(code);
+        let hash = sha256_hex(normalized.as_bytes());
+        sqlx::query(
+            "INSERT INTO user_recovery_codes (user_id, code_hash) VALUES ($1, $2)",
+        )
+        .bind(user_id)
+        .bind(&hash)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(plaintext_codes)
+}
+
+async fn security_page(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+) -> Result<Response, AppError> {
+    render_security_page(&state, current_user, tr, StatusCode::OK, "", "", Vec::new()).await
+}
+
+async fn security_2fa_start(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+) -> Result<Response, AppError> {
+    let secret = totp::generate_secret();
+    sqlx::query(
+        "UPDATE users
+         SET totp_secret = $1
+         WHERE id = $2 AND totp_enabled = FALSE",
+    )
+    .bind(&secret)
+    .bind(current_user.id)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Redirect::to("/settings/security").into_response())
+}
+
+async fn security_2fa_cancel(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+) -> Result<Response, AppError> {
+    sqlx::query(
+        "UPDATE users
+         SET totp_secret = NULL
+         WHERE id = $1 AND totp_enabled = FALSE",
+    )
+    .bind(current_user.id)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Redirect::to("/settings/security").into_response())
+}
+
+async fn security_2fa_confirm(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Form(form): Form<SecurityConfirm2faForm>,
+) -> Result<Response, AppError> {
+    let (sec, _) = load_user_security_state(&state.pool, current_user.id).await?;
+    if sec.totp_enabled {
+        return Ok(Redirect::to("/settings/security").into_response());
+    }
+    let Some(secret) = sec.totp_secret.as_deref().filter(|s| !s.trim().is_empty()) else {
+        return Ok(Redirect::to("/settings/security").into_response());
+    };
+
+    let now_secs = Utc::now().timestamp().max(0) as u64;
+    if !totp::verify_totp(secret, &form.code, now_secs) {
+        return render_security_page(
+            &state,
+            current_user,
+            tr,
+            StatusCode::BAD_REQUEST,
+            tr.t("sec.err_invalid_totp"),
+            "",
+            Vec::new(),
+        )
+        .await;
+    }
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE users
+         SET totp_enabled = TRUE, totp_confirmed_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(current_user.id)
+    .execute(&mut *tx)
+    .await?;
+
+    let recovery_codes = replace_recovery_codes_tx(&mut tx, current_user.id).await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "2FA_ENABLE",
+        "user",
+        Some(&current_user.id.to_string()),
+        &format!("Enabled 2FA for user '{}'", current_user.username),
+        None,
+        Some(json!({ "totp_enabled": true, "recovery_codes_issued": recovery_codes.len() })),
+        current_user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    render_security_page(
+        &state,
+        current_user,
+        tr,
+        StatusCode::OK,
+        "",
+        tr.t("sec.ok_enabled"),
+        recovery_codes,
+    )
+    .await
+}
+
+async fn security_2fa_regenerate_codes(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Form(form): Form<SecurityRegenCodesForm>,
+) -> Result<Response, AppError> {
+    let (sec, _) = load_user_security_state(&state.pool, current_user.id).await?;
+    if !sec.totp_enabled {
+        return Ok(Redirect::to("/settings/security").into_response());
+    }
+
+    let pw = form.current_password.as_deref().unwrap_or("");
+    let code = form.totp_code.as_deref().map(str::trim).unwrap_or("");
+
+    if pw.is_empty() && code.is_empty() {
+        return render_security_page(
+            &state,
+            current_user,
+            tr,
+            StatusCode::BAD_REQUEST,
+            tr.t("sec.err_pw_or_totp_required"),
+            "",
+            Vec::new(),
+        )
+        .await;
+    }
+
+    let now_secs = Utc::now().timestamp().max(0) as u64;
+    let pw_ok = !pw.is_empty() && verify_password(pw, &sec.password_hash);
+    let totp_ok = !code.is_empty()
+        && sec
+            .totp_secret
+            .as_deref()
+            .map(|s| totp::verify_totp(s, code, now_secs))
+            .unwrap_or(false);
+
+    if !pw_ok && !totp_ok {
+        let err_msg = if !pw.is_empty() {
+            tr.t("sec.err_invalid_pw")
+        } else {
+            tr.t("sec.err_invalid_totp")
+        };
+        return render_security_page(
+            &state,
+            current_user,
+            tr,
+            StatusCode::BAD_REQUEST,
+            err_msg,
+            "",
+            Vec::new(),
+        )
+        .await;
+    }
+
+    let mut tx = state.pool.begin().await?;
+    let recovery_codes = replace_recovery_codes_tx(&mut tx, current_user.id).await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "2FA_RECOVERY_REGEN",
+        "user",
+        Some(&current_user.id.to_string()),
+        &format!(
+            "Regenerated 2FA recovery codes for user '{}'",
+            current_user.username
+        ),
+        None,
+        Some(json!({ "recovery_codes_issued": recovery_codes.len() })),
+        current_user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    render_security_page(
+        &state,
+        current_user,
+        tr,
+        StatusCode::OK,
+        "",
+        tr.t("sec.ok_regenerated"),
+        recovery_codes,
+    )
+    .await
+}
+
+async fn security_2fa_disable(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Form(form): Form<SecurityDisable2faForm>,
+) -> Result<Response, AppError> {
+    let (sec, _) = load_user_security_state(&state.pool, current_user.id).await?;
+    if !sec.totp_enabled {
+        return Ok(Redirect::to("/settings/security").into_response());
+    }
+
+    if !verify_password(&form.current_password, &sec.password_hash) {
+        return render_security_page(
+            &state,
+            current_user,
+            tr,
+            StatusCode::BAD_REQUEST,
+            tr.t("sec.err_invalid_pw"),
+            "",
+            Vec::new(),
+        )
+        .await;
+    }
+
+    let submitted = form.code.trim();
+    let now_secs = Utc::now().timestamp().max(0) as u64;
+    let totp_ok = sec
+        .totp_secret
+        .as_deref()
+        .map(|s| totp::verify_totp(s, submitted, now_secs))
+        .unwrap_or(false);
+
+    let mut tx = state.pool.begin().await?;
+
+    let recovery_ok = if totp_ok {
+        false
+    } else {
+        let normalized = totp::normalize_recovery_code(submitted);
+        if normalized.len() >= 6 {
+            let code_hash = sha256_hex(normalized.as_bytes());
+            let found: Option<i64> = sqlx::query_scalar(
+                "SELECT id FROM user_recovery_codes
+                 WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+                 LIMIT 1 FOR UPDATE",
+            )
+            .bind(current_user.id)
+            .bind(&code_hash)
+            .fetch_optional(&mut *tx)
+            .await?;
+            found.is_some()
+        } else {
+            false
+        }
+    };
+
+    if !totp_ok && !recovery_ok {
+        return render_security_page(
+            &state,
+            current_user,
+            tr,
+            StatusCode::BAD_REQUEST,
+            tr.t("sec.err_invalid_code"),
+            "",
+            Vec::new(),
+        )
+        .await;
+    }
+
+    sqlx::query(
+        "UPDATE users
+         SET totp_enabled = FALSE, totp_secret = NULL, totp_confirmed_at = NULL
+         WHERE id = $1",
+    )
+    .bind(current_user.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1")
+        .bind(current_user.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM pending_2fa_sessions WHERE user_id = $1")
+        .bind(current_user.id)
+        .execute(&mut *tx)
+        .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "2FA_DISABLE",
+        "user",
+        Some(&current_user.id.to_string()),
+        &format!("Disabled 2FA for user '{}'", current_user.username),
+        Some(json!({ "totp_enabled": true })),
+        Some(json!({ "totp_enabled": false })),
+        current_user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    render_security_page(
+        &state,
+        current_user,
+        tr,
+        StatusCode::OK,
+        "",
+        tr.t("sec.ok_disabled"),
+        Vec::new(),
+    )
+    .await
+}
+
+async fn admin_reset_user_2fa(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(user_id): Path<i64>,
+) -> Result<StatusCode, AppError> {
+    ensure_admin(&current_user)?;
+
+    let mut tx = state.pool.begin().await?;
+
+    let target = sqlx::query_as::<_, TargetUserMeta>(
+        "SELECT id, username, role, is_active, is_hidden FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("User {user_id} not found.")))?;
+
+    if target.is_hidden && target.id != current_user.id {
+        return Err(AppError::Forbidden(tr.t("users.err_protected").to_string()));
+    }
+
+    sqlx::query(
+        "UPDATE users
+         SET totp_secret = NULL, totp_enabled = FALSE, totp_confirmed_at = NULL
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM pending_2fa_sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "2FA_RESET",
+        "user",
+        Some(&target.id.to_string()),
+        &format!("Admin reset 2FA for user '{}'", target.username),
+        Some(json!({ "totp_enabled": true })),
+        Some(json!({ "totp_enabled": false })),
+        target.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2040,6 +3032,7 @@ mod tests {
                     role: "ADMIN".to_string(),
                     is_active: true,
                     is_hidden: false,
+                    totp_enabled: true,
                     created_at_str: "24-12-2026 10:00 UTC".to_string(),
                     is_self: true,
                 },
@@ -2052,6 +3045,7 @@ mod tests {
                     role: "STAFF".to_string(),
                     is_active: true,
                     is_hidden: false,
+                    totp_enabled: false,
                     created_at_str: "24-12-2026 10:00 UTC".to_string(),
                     is_self: false,
                 },
@@ -2060,9 +3054,48 @@ mod tests {
         .render()
         .unwrap();
         assert!(users_html.contains("id=\"edit-user-dialog\""));
+        assert!(users_html.contains("id=\"eu-reset-2fa-btn\""));
+        assert!(users_html.contains("data-totp-enabled=\"true\""));
         assert!(users_html.contains("class=\"btn btn-secondary btn-sm edit-user-btn\""));
         assert!(users_html.contains("(no email)"));
         assert!(users_html.contains("admin@example.it"));
         assert!(users_html.contains("+39 3331112222"));
+
+        let login_2fa_html = Login2faTemplate {
+            tr: I18n::new(Lang::En),
+            username: "admin".to_string(),
+            error: "Invalid code".to_string(),
+        }
+        .render()
+        .unwrap();
+        assert!(login_2fa_html.contains("action=\"/login/2fa\""));
+        assert!(login_2fa_html.contains("Invalid code"));
+
+        let sec_setup_html = SecurityPageTemplate {
+            active_nav: "security",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            totp_enabled: false,
+            setup_pending: true,
+            confirmed_at_str: String::new(),
+            recovery_remaining: 0,
+            qr_data_uri: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=".to_string(),
+            manual_secret: "JBSW Y3DP".to_string(),
+            new_recovery_codes: vec!["ABCD-EFGH".to_string()],
+            error: String::new(),
+            success: String::new(),
+        }
+        .render()
+        .unwrap();
+        assert!(sec_setup_html.contains("data:image/svg+xml;base64,"));
+        assert!(sec_setup_html.contains("JBSW Y3DP"));
+        assert!(sec_setup_html.contains("ABCD-EFGH"));
     }
 }

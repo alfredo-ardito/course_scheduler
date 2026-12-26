@@ -8,9 +8,12 @@
     <h1>{{ tr.t("school.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("school.subtitle") }}</p>
   </div>
-  <div class="lang-toggle" role="group" aria-label="Language">
-    <a href="/lang/it?next=/school" class="{% if tr.is_it() %}active{% endif %}">IT</a>
-    <a href="/lang/en?next=/school" class="{% if tr.is_en() %}active{% endif %}">EN</a>
+  <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
+    <a href="/host-companies" class="btn btn-secondary btn-sm">{{ tr.t("nav.host_companies") }} &rarr;</a>
+    <div class="lang-toggle" role="group" aria-label="Language">
+      <a href="/lang/it?next=/school" class="{% if tr.is_it() %}active{% endif %}">IT</a>
+      <a href="/lang/en?next=/school" class="{% if tr.is_en() %}active{% endif %}">EN</a>
+    </div>
   </div>
 </div>
 
@@ -89,53 +92,6 @@
     </div>
   </form>
 </section>
-
-<div id="company-alert" class="alert" role="alert" aria-live="polite"></div>
-
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-company-heading">
-    <h2 id="add-company-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("school.add_company") }}</h2>
-    <form id="company-form" class="form-grid" action="/api/host-companies" method="POST">
-      <div class="field">
-        <label for="hc-name">{{ tr.t("school.company_name") }} <span aria-hidden="true">*</span></label>
-        <input id="hc-name" name="name" type="text" required>
-      </div>
-      <div class="field">
-        <label for="hc-desc">{{ tr.t("common.description") }}</label>
-        <textarea id="hc-desc" name="description" rows="2"></textarea>
-      </div>
-      <button type="submit" class="btn btn-primary">{{ tr.t("school.add_company") }}</button>
-    </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="companies-table-caption">{{ tr.t("school.companies_heading") }} ({{ host_companies.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("school.company_name") }}</th>
-          <th>{{ tr.t("common.notes") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if host_companies.is_empty() %}
-        <tr><td colspan="3" class="empty-state">{{ tr.t("hc.empty") }}</td></tr>
-        {% else %}
-        {% for hc in host_companies %}
-        <tr>
-          <th>{{ hc.name }}</th>
-          <td>{% match hc.description %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
-          <td>
-            <button type="button" class="btn btn-danger btn-sm delete-company-btn" data-url="/api/host-companies/{{ hc.id }}">{{ tr.t("common.delete") }}</button>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
-  </div>
-</div>
 {% endblock %}
 
 {% block scripts %}
@@ -164,34 +120,6 @@
     } catch (err) {
       showAlert('school-alert', err.message, 'error');
     }
-  });
-
-  document.getElementById('company-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    showAlert('company-alert', '');
-    const f = new FormData(e.target);
-    const payload = {
-      name: (f.get('name') || '').trim(),
-      description: (f.get('description') || '').trim() || null
-    };
-    try {
-      await apiRequest('/api/host-companies', 'POST', payload);
-      location.reload();
-    } catch (err) {
-      showAlert('company-alert', err.message, 'error');
-    }
-  });
-
-  document.querySelectorAll('.delete-company-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      showAlert('company-alert', '');
-      try {
-        await apiRequest(btn.dataset.url, 'DELETE');
-        location.reload();
-      } catch (err) {
-        showAlert('company-alert', err.message, 'error');
-      }
-    });
   });
 </script>
 {% endblock %}

@@ -50,8 +50,8 @@ course-scheduler/
 ├── Cargo.toml / Cargo.lock        # Rust dependencies & reproducible offline build lockfile
 ├── .env.example                   # Environment template (DB, cookie security, admin bootstrap, optional SMTP_* & APP_BASE_URL)
 ├── Dockerfile                     # Multi-stage Rust build + Debian Bookworm runtime (pg_dump/psql 16 + gzip)
-├── docker-compose.yml             # Local dev PostgreSQL 16 container (./persist/pgdata bind mount)
-├── docker-compose.prod.yml        # Production stack (scheduler_db + scheduler_app behind Nginx Proxy Manager)
+├── docker-compose.dev.yml         # Local dev PostgreSQL 16 container only (./persist/pgdata bind mount)
+├── docker-compose.prod.yml        # Full production stack (scheduler_db + scheduler_app with env_file: [.env])
 ├── backup.sh                      # CLI helper writing timestamped .sql.gz dumps to ./persist/backups/
 ├── AGENTS.md                      # AI coding agent conventions & repository rules
 ├── db/
@@ -63,7 +63,8 @@ course-scheduler/
 │   └── TECHNICAL_REPORT.md        # This technical report
 ├── src/
 │   ├── main.rs                    # AppState, PgPool setup, optional SmtpConfig, middleware stack, graceful shutdown
-│   ├── auth.rs                    # Login/logout, Argon2 hashing, sessions, RBAC, /account/password, /users (+ edit), /forgot-password & /reset-password (pure-Rust SHA-256 tokens)
+│   ├── auth.rs                    # Login/logout, /login/2fa, /settings/security, Argon2, sessions, RBAC, /account/password, /users (+ edit & reset-2fa), /forgot-password & /reset-password
+│   ├── totp.rs                    # Pure-Rust RFC 6238 TOTP (HMAC-SHA1), Base32, one-time recovery codes & ISO/IEC 18004 QR SVG generator
 │   ├── audit.rs                   # Application-level audit_logs helper, /admin/audit-log UI & CSV export
 │   ├── email.rs                   # Optional SMTP config, async lettre PDF mailer, email_logs schema & /admin/email-logs UI
 │   ├── pdf.rs                     # Pure-Rust in-memory A4 PDF generator (printpdf) for course & teacher schedules
@@ -84,7 +85,7 @@ course-scheduler/
 │       ├── classrooms.rs          # Classroom CRUD
 │       ├── students.rs            # Directory Student CRUD
 │       ├── holidays.rs            # Single-day & date-range recurring/specific holiday CRUD
-│       └── school.rs              # Organization settings & host_companies CRUD
+│       └── school.rs              # Organization settings, host_companies CRUD (+ email/phone) & host-company email dispatch
 └── templates/
     ├── base.html                  # Shared layout, single-row desktop navbar, mobile drawer, global CSS & JS helpers
     ├── index.html                 # Project-grouped, color-coded Courses dashboard
@@ -98,8 +99,8 @@ course-scheduler/
     ├── reports.html               # Executive Reports & Overview dashboard
     ├── staffing.html              # Course Staffing & missing-teacher overview
     ├── employee_hours.html        # Employee Assigned / Used / Remaining hours summary
-    ├── employees.html / subjects.html / classrooms.html / students.html / holidays.html / school.html
-    ├── users.html / change_password.html / admin_backup.html / admin_audit_log.html / admin_email_logs.html / login.html / forgot_password.html / reset_password.html / help.html
+    ├── employees.html / subjects.html / classrooms.html / students.html / host_companies.html / holidays.html / school.html
+    ├── users.html / change_password.html / security.html / admin_backup.html / admin_audit_log.html / admin_email_logs.html / login.html / login_2fa.html / forgot_password.html / reset_password.html / help.html
     └── partials/                  # HTMX-swappable header, calendar grids, subjects, enrollments, host companies, edit modal
 ```
 
@@ -115,7 +116,7 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
 - **`subjects`**: Training units with `default_hours` and `category` (`CLASSROOM`, `STAGE`, `ORIENTAMENTO`, `STARTUP`).
 - **`classrooms`**: Rooms and labs with optional `capacity` and `location`.
 - **`students`**, **`enrollments`**, & **`course_students`**: Global student registry (`students` + many-to-many `enrollments`) plus lightweight per-course roster table `course_students` (`id`, `course_id`, `full_name`, `email`, `phone`, `created_at`). Application queries unify both sources seamlessly and deduplicate email recipients case-insensitively.
-- **`host_companies`** & **`course_host_companies`**: Stage host companies linked many-to-many to courses with optional `max_slots` and `notes`.
+- **`host_companies`** & **`course_host_companies`**: Stage host companies (`id`, `name`, optional nullable `email TEXT` and `phone TEXT` added via idempotent migration `ensure_host_company_contact_columns` + `db/init.sql`, `description`), linked many-to-many to courses with optional `max_slots` and `notes`.
 - **`holidays`**: Unified table supporting single-day and *From → To* date ranges, both annual recurring (`is_recurring = TRUE`, including year-wrap ranges such as Dec 20 – Jan 6) and specific-year closures, guarded by check constraints and partial unique indexes.
 - **`courses`**: Course metadata, `total_hours`, `classroom_hours`, `stage_hours`, `start_date`, `session_type` (`MORNING` / `AFTERNOON`), `daily_start_time`, `daily_hours`, `classroom_id`, `active_weekdays INT[]`, `parent_course_id` (grouping main courses with afternoon tracks), and `color_code`.
 - **`course_subjects`** & **`employee_subjects`**: Per-course required subject hours and per-employee subject qualifications.
@@ -129,9 +130,14 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
   - `no_employee_overlap`: `EXCLUDE USING gist (employee_id WITH =, lesson_range WITH &&)`
   - `no_classroom_overlap`: `EXCLUDE USING gist (classroom_id WITH =, lesson_range WITH &&)`
 - **`course_progress` (View)**: Dynamically aggregates `scheduled_hours` and `remaining_hours` (`total_hours - scheduled_hours`) per course.
-- **`users`**, **`sessions`**, & **`password_reset_tokens`**: Authentication accounts (`role IN ('ADMIN', 'STAFF')`, optional `email` with partial unique index `idx_users_email_unique` on `LOWER(BTRIM(email)) WHERE email IS NOT NULL AND BTRIM(email) <> ''`, optional mobile `phone` ready for future SMS/WhatsApp integration, `is_active`, Argon2 `password_hash`), expiring session tokens (`ON DELETE CASCADE`), and single-use SHA-256 hashed 30-minute password recovery tokens (`password_reset_tokens`: `id`, `user_id` FK `ON DELETE CASCADE`, unique `token_hash`, `expires_at`, `used_at`, `created_at`).
+- **`users`**, **`sessions`**, **`password_reset_tokens`**, **`user_recovery_codes`**, & **`pending_2fa_sessions`**:
+  - `users`: Authentication accounts (`role IN ('ADMIN', 'STAFF')`, optional `email` with partial unique index `idx_users_email_unique` on `LOWER(BTRIM(email)) WHERE email IS NOT NULL AND BTRIM(email) <> ''`, optional mobile `phone` ready for future SMS/WhatsApp integration, `is_active`, Argon2 `password_hash`, plus optional TOTP 2FA columns `totp_secret TEXT`, `totp_enabled BOOLEAN NOT NULL DEFAULT FALSE`, and `totp_confirmed_at TIMESTAMPTZ`).
+  - `sessions`: Expiring authenticated session tokens (`ON DELETE CASCADE`).
+  - `password_reset_tokens`: Single-use SHA-256 hashed 30-minute password recovery tokens (`id`, `user_id` FK `ON DELETE CASCADE`, unique `token_hash`, `expires_at`, `used_at`, `created_at`).
+  - `user_recovery_codes`: Single-use SHA-256 hashed 2FA recovery codes (`id`, `user_id` FK `ON DELETE CASCADE`, `code_hash`, `used_at`, `created_at`).
+  - `pending_2fa_sessions`: Short-lived (5-minute TTL) Step-1 pending login tokens (`id`, `user_id` FK `ON DELETE CASCADE`, unique SHA-256 `token_hash`, `expires_at`, `created_at`).
 - **`audit_logs`**: Application-level activity log (`created_at`, `user_id`, `username`, `action`, `entity_type`, `entity_id`, `summary`, `old_data` / `new_data` JSONB snapshots) indexed by timestamp, user, entity, and action.
-- **`email_logs`**: Outbound email delivery audit table (`id`, `recipient`, `recipient_type IN ('test', 'staff', 'student', 'password_reset')`, `course_id`, `staff_id`, `subject`, `status IN ('sent', 'failed')`, `error_message`, `sent_at`) indexed by `sent_at DESC`, `recipient_type`, and `status`.
+- **`email_logs`**: Outbound email delivery audit table (`id`, `recipient`, `recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company')`, `course_id`, `staff_id`, `subject`, `status IN ('sent', 'failed')`, `error_message`, `sent_at`) indexed by `sent_at DESC`, `recipient_type`, and `status`.
 
 ---
 
@@ -164,10 +170,12 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 ## 6. Web Interface, Reporting, Printing & Bilingual UX
 
 - **Responsive Navigation**: Single-row desktop navbar (`Courses`, `Master Calendar`, `Staffing`, `Reports`, `Directory ▾`, `Settings ▾`, `IT | EN`, `?`, user badge, `Logout`) with parent-active highlighting, switching to a clean hamburger (`☰`) slide-down menu on screens `<= 960px`.
+- **Global Back to Top Button (`templates/base.html`)**: Pure HTML/CSS/vanilla JS floating `#back-to-top` (`↑`) button (zero new crates) fixed in the bottom-right corner (`bottom: 24px; right: 24px; z-index: 900;`) with a compact `40px × 40px` footprint to avoid interfering with sticky table `ACTIONS` buttons. Starts hidden (`opacity: 0; pointer-events: none`), fades in after scrolling past `300px`, smoothly scrolls back to the top on click (respecting `prefers-reduced-motion`), carries bilingual `Back to top` / `Torna su` tooltips and `aria-label`, and is excluded from print/PDF output via `@media print { #back-to-top { display: none !important; } }`.
 - **Full-Width Directory & Course Student Tables (Modal Forms + Inline Actions)**:
   - **Employees & Staff (`templates/employees.html`)**: Removed the permanent left-hand Add Employee sidebar so the table spans 100% width with no horizontal scrolling; **`+ Add Employee`** (`+ Aggiungi Dipendente`) in the top header bar opens the add form in a native `<dialog>` modal. `QUALIFIED SUBJECTS` pills wrap compactly (`flex-wrap: wrap; gap: 4px;`), and `ACTIONS` lays out **`Email`**, **`Edit`**, and **`Delete`** inline on a single horizontal row (sticky on the right on narrow viewports via `.emp-actions-col`), matching the Students button palette.
   - **Directory → Students (`templates/students.html`) & Course → Students (`templates/course_students.html`)**: Removed permanent side-by-side add/enroll form columns so both tables span 100% width; moved **Add Student**, **Enroll from Directory**, and **CSV Import** into top header modal buttons. Both tables use the standardized inline **`Email`**, **`Edit`**, and **`Delete` / `Remove`** action row (sticky on the right on narrow viewports), disabling **Email** when `email` is blank and logging all student sends (`POST /api/students/{id}/email` and `POST /courses/{id}/print/email`) to `email_logs` with `recipient_type = 'student'`.
-  - **Settings → Users (`templates/users.html`)**: Full-width table displaying optional **`EMAIL`** (unique when non-empty, with a subtle `(no email)` / `(nessuna email)` indicator highlighting accounts unable to use self-service password recovery) and mobile **`PHONE`** (ready for future SMS/WhatsApp integration), with inline sticky **`Edit`** (`Modifica`), password reset, Enable/Disable, and Delete actions. Clicking **Edit** opens `#edit-user-dialog` (`POST /api/users/{id}/edit`, `PUT /api/users/{id}`, `POST /users/{id}/edit`) pre-filled with `username`, `full_name`, `role`, `email`, `phone`, and an optional **New Password** field (leaving it blank keeps the existing password).
+  - **Directory → Stage Host Companies (`templates/host_companies.html`)**: Relocated from **Settings → School** into the **Directory ▾** menu (`/host-companies`, with `/school` dedicated to organization settings plus a quick link to `/host-companies`). Replaced the old left-hand sidebar form with a 100%-width `.emp-table`, top header **`+ Add Host Company`** (`+ Aggiungi Azienda Ospitante`) modal (`#add-hc-dialog`), **`EMAIL`** (with missing-email badge when blank) and **`PHONE`** columns, and sticky-right inline **`Email`**, **`Edit`** (`Modifica`, `#edit-hc-dialog` submitting to `POST /api/host-companies/{id}/edit` with full `audit_logs` snapshots), and **`Delete`** actions matching Staff and Students. Outbound emails (`POST /api/host-companies/{id}/email`) send via `lettre` and log to `email_logs` with `recipient_type = 'host_company'`. All modal labels and row fields are wired safely through HTML `data-*` attributes (`#hc-i18n` + `dataset`) with zero Askama `{{ ... }}` interpolations inside `<script>` tags, preventing inline JS quote/newline escaping issues across `IT` and `EN`.
+  - **Settings → Users (`templates/users.html`)**: Full-width table displaying optional **`EMAIL`** (unique when non-empty, with a subtle `(no email)` / `(nessuna email)` indicator highlighting accounts unable to use self-service password recovery), mobile **`PHONE`** (ready for future SMS/WhatsApp integration), and a compact **`2FA`** status badge (`On`/`Off` — `Attiva`/`Disattiva`), with inline sticky **`Edit`** (`Modifica`), password reset, Enable/Disable, and Delete actions. Clicking **Edit** opens `#edit-user-dialog` (`POST /api/users/{id}/edit`, `PUT /api/users/{id}`, `POST /users/{id}/edit`) pre-filled with `username`, `full_name`, `role`, `email`, `phone`, an optional **New Password** field (leaving it blank keeps the existing password), and—when `totp_enabled = TRUE`—an admin **`Reset 2FA`** (`Reimposta 2FA`) button (`POST /api/users/{id}/reset-2fa`).
 - **Course Toolbar & Context Menu**: Grouped 4-control single-row course toolbar (**Auto-Distribute**, **Schedule Tools ▾**, **Export ▾**, **Clear / Delete ▾**), clickable Month/Year jump popovers, 3-line lesson chips (`Time → Subject → Teacher`), persistent non-dismissible over-scheduling alert banner, live missing-instructor warnings, contextual `?` help links in complex modals, and a day/lesson quick-action context menu (`⋯` / right-click).
 - **Consistent `dd-mm-yyyy` Date Handling**: Custom `dd-mm-yyyy` display/parser controls paired with native calendar pickers ensure Italian date formatting even on `en-US` browsers.
 - **Reports & Analytics**:
@@ -209,6 +217,11 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
   - **Cryptographic Single-Use Tokens**: When an active user with a valid email matches, the backend generates a cryptographically random 32-byte token (64 hex chars), invalidates any prior unused tokens for that user, and stores **only its SHA-256 hash** (pure-Rust FIPS 180-4 implementation in `src/auth.rs`, zero new crates) in `password_reset_tokens` with a **30-minute expiration** (`expires_at`).
   - **Email Delivery & Logging**: Sends a bilingual reset link (`/reset-password?token=<raw_token>`, using `APP_BASE_URL` when configured or falling back to request `X-Forwarded-Proto` / `Host` headers) via `lettre` and logs the outcome in `email_logs` with `recipient_type = 'password_reset'`.
   - **Reset Validation & Audit**: `GET/POST /reset-password` hashes the submitted token and verifies `token_hash` match, `expires_at > NOW()`, and `used_at IS NULL` inside a transaction; on success it updates `users.password_hash` with Argon2, sets `used_at = NOW()`, revokes active sessions for that user, records the password reset in `audit_logs`, and redirects to `/login?reset=1`. Invalid or expired links show a clear bilingual error with a link back to `/forgot-password`.
+- **Optional TOTP Two-Factor Authentication (`src/totp.rs`, `user_recovery_codes`, `pending_2fa_sessions`)**:
+  - **Pure-Rust TOTP & QR SVG (Zero New Crates)**: `src/totp.rs` implements RFC 2104 HMAC-SHA1, RFC 4648 Base32, RFC 6238 6-digit TOTP (30-second window, ±1 step skew, constant-time comparison), `XXXX-XXXX` recovery code generation, and ISO/IEC 18004 Error-Correction-M QR code SVG data-URI rendering (`data:image/svg+xml;base64,...`) without adding external dependencies.
+  - **User Security Page (`/settings/security`)**: Accessible from **Settings ▾ → Security / 2FA** and the top-right user badge. Enabling 2FA generates a pending 160-bit Base32 secret, renders the scannable QR code + manual key, and requires verifying a 6-digit code before setting `totp_enabled = TRUE`, `totp_confirmed_at = NOW()`, storing SHA-256 hashes of **8 one-time recovery codes** in `user_recovery_codes`, and displaying the plaintext codes once. Enabled accounts can **Regenerate Recovery Codes** (requires current password or 6-digit TOTP code) and **Disable 2FA** (requires current password plus a current TOTP or recovery code).
+  - **Two-Step Login Session Gating (`/login` → `/login/2fa`)**: When `totp_enabled = TRUE`, `POST /login` validates credentials but **does not** create a `sessions` row or `cs_session` cookie. Instead, it writes a SHA-256 hashed 5-minute token to `pending_2fa_sessions`, sets a short-lived `HttpOnly; SameSite=Lax` `cs_pending_2fa` cookie, and redirects to `GET /login/2fa`. Only after `POST /login/2fa` verifies a valid 6-digit TOTP code or an unused single-use recovery code (marking `used_at = NOW()` inside a transaction so reuse fails) does the server delete the pending 2FA session, clear `cs_pending_2fa`, and issue the real authenticated `cs_session` cookie (redirecting to `/?recovery_left=N` with a subtle remaining-codes banner when a recovery code was used).
+  - **Admin Escape Hatch & Audit Logging**: Admins can clear a locked-out user's `totp_secret`, `totp_enabled`, `totp_confirmed_at`, `user_recovery_codes`, and `pending_2fa_sessions` via **Reset 2FA** (`POST /api/users/{id}/reset-2fa`) inside the Edit User modal. All lifecycle events are recorded in `audit_logs` (`2FA_ENABLE`, `2FA_DISABLE`, `2FA_RECOVERY_USED`, `2FA_RECOVERY_REGEN`, `2FA_RESET`), with `audit.rs` stripping any `secret`/`token`/`password` keys from JSON snapshots.
 - **Database Backup & Restore Guardrails (`src/routes/backup.rs`)**:
   - **On-Demand Backup (`POST /admin/backup`)**: Streams `pg_dump --no-owner --no-acl --format=plain` directly into `gzip -c` via OS pipes (zero temp files, zero shell interpolation), returning `application/gzip` (`course_scheduler_backup_YYYY-MM-DD_HH-MM.sql.gz`) with `Cache-Control: no-store`.
   - **Safe Restore (`POST /admin/restore`)**: Enforces `ADMIN` role, parses `multipart/form-data` uploads (`.sql.gz` or `.sql`, up to 100 MiB) with zero extra dependencies, requires typing uppercase `RESTORE`, validates archive decompression before touching the database, saves an automatic pre-restore `.sql.gz` safety snapshot, executes `psql --single-transaction -v ON_ERROR_STOP=1` (atomic rollback on any SQL error), and recycles pooled connections so the app stays online without restarting.
@@ -220,18 +233,32 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 | Area | Endpoints |
 | :--- | :--- |
 | **Health & Static** | `GET /health`, `GET /static/{*path}`, `GET/POST /lang/{code}` |
-| **Auth & Account** | `GET/POST /login`, `POST /logout`, `GET/POST /forgot-password`, `GET/POST /reset-password`, `GET/POST /account/password` |
-| **Admin Users, Backup, Audit & Email Logs** | `GET /users`, `POST /users/{id}/edit`, `GET/POST /api/users`, `PUT/DELETE /api/users/{id}`, `POST /api/users/{id}/edit`, `POST /api/users/{id}/reset-password`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv`, `GET /admin/email-logs` |
-| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/students`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /holidays`, `GET /school`, `GET /help` |
+| **Auth & Account** | `GET/POST /login`, `GET/POST /login/2fa`, `POST /logout`, `GET/POST /forgot-password`, `GET/POST /reset-password`, `GET/POST /account/password`, `GET /settings/security`, `POST /settings/security/2fa/{start,confirm,cancel,regenerate-codes,disable}` |
+| **Admin Users, Backup, Audit & Email Logs** | `GET /users`, `POST /users/{id}/edit`, `GET/POST /api/users`, `PUT/DELETE /api/users/{id}`, `POST /api/users/{id}/edit`, `POST /api/users/{id}/reset-password`, `POST /api/users/{id}/reset-2fa`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv`, `GET /admin/email-logs` |
+| **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/students`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /host-companies`, `GET /holidays`, `GET /school`, `GET /help` |
 | **HTMX Partials** | `GET /courses/{id}/partials/{header,calendar,subjects,enrollments,host-companies}`, `GET /calendar/partials/grid` |
-| **Course, Email & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, CRUD `/api/courses/{id}/students` + `/import-csv`, `POST /api/students/{id}/email`, `POST /courses/{id}/print/email`, `POST /master-calendar/email-staff`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
-| **Directory & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
+| **Course, Email & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, CRUD `/api/courses/{id}/students` + `/import-csv`, `POST /api/students/{id}/email`, `POST /api/host-companies/{id}/email`, `POST /courses/{id}/print/email`, `POST /master-calendar/email-staff`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
+| **Directory & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `POST /api/host-companies/{id}/edit`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
 
 ---
 
 ## 9. Deployment & Maintenance
 
 Full production instructions (behind Nginx Proxy Manager with Let's Encrypt HTTPS, loopback-only container binding, `./persist/pgdata` persistence, and 30-day `cron` backup rotation via `./backup.sh`) are documented in [DEPLOY.md](DEPLOY.md).
+
+### Docker Compose Environment Separation (`docker-compose.dev.yml` / `docker-compose.prod.yml`)
+Compose definitions are split cleanly by environment:
+- **`docker-compose.dev.yml`**: Starts only the local PostgreSQL 16 container (`scheduler_db` with `./persist/pgdata`) while the Rust app runs locally via `cargo run --offline`.
+- **`docker-compose.prod.yml`**: Runs the full production stack (`scheduler_db` + `scheduler_app`). The `scheduler_app` service loads `env_file: [.env]` (in addition to explicit `environment:` overrides) so `SMTP_*` and `APP_BASE_URL` are injected into the container for self-service password resets and PDF email delivery.
+
+Set `COMPOSE_FILE` in each environment's `.env` so plain `docker compose up -d` always targets the intended stack safely:
+```env
+# Development machine (.env)
+COMPOSE_FILE=docker-compose.dev.yml
+
+# Production server (.env)
+COMPOSE_FILE=docker-compose.prod.yml
+```
 
 ### Optional SMTP & App URL Environment Variables (`.env`)
 To enable built-in PDF emailing (teacher schedules, test PDFs, bulk student sends) and self-service password reset links, set these optional variables in `.env` (also listed in `.env.example`):
@@ -250,7 +277,7 @@ If `SMTP_HOST` or `SMTP_FROM` is omitted, the server still boots cleanly and log
 # Offline compile check (0 errors, 0 warnings)
 cargo check --offline && cargo build --offline
 
-# Start local PostgreSQL 16 container and application
+# Start local PostgreSQL 16 container (uses COMPOSE_FILE=docker-compose.dev.yml from .env) and application
 docker compose up -d --wait
 cargo run --offline
 ```

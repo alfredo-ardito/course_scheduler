@@ -89,7 +89,7 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS email_logs (
             id BIGSERIAL PRIMARY KEY,
             recipient TEXT NOT NULL,
-            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset')),
+            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company')),
             course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
             staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
             subject TEXT NOT NULL,
@@ -101,13 +101,13 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    // Widen recipient_type constraint on existing databases to support password_reset emails
+    // Widen recipient_type constraint on existing databases to support password_reset & host_company emails
     sqlx::query("ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check")
         .execute(pool)
         .await?;
     sqlx::query(
         "ALTER TABLE email_logs ADD CONSTRAINT email_logs_recipient_type_check
-         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset'))",
+         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company'))",
     )
     .execute(pool)
     .await?;
@@ -319,6 +319,7 @@ async fn email_logs_page(
         Some("test") => "test".to_string(),
         Some("staff") => "staff".to_string(),
         Some("student") => "student".to_string(),
+        Some("host_company") => "host_company".to_string(),
         Some("password_reset") => "password_reset".to_string(),
         _ => String::new(),
     };

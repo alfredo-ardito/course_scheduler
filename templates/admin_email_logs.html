@@ -22,6 +22,7 @@
         <option value="" {% if selected_type.is_empty() %}selected{% endif %}>{{ tr.t("common.all") }}</option>
         <option value="student" {% if selected_type == "student" %}selected{% endif %}>{{ tr.t("elog.type_student") }}</option>
         <option value="staff" {% if selected_type == "staff" %}selected{% endif %}>{{ tr.t("elog.type_staff") }}</option>
+        <option value="host_company" {% if selected_type == "host_company" %}selected{% endif %}>{{ tr.t("elog.type_host_company") }}</option>
         <option value="password_reset" {% if selected_type == "password_reset" %}selected{% endif %}>{{ tr.t("elog.type_password_reset") }}</option>
         <option value="test" {% if selected_type == "test" %}selected{% endif %}>{{ tr.t("elog.type_test") }}</option>
       </select>
@@ -72,6 +73,8 @@
           <span class="badge badge-primary">{{ tr.t("elog.type_student") }}</span>
           {% else if row.recipient_type == "staff" %}
           <span class="badge badge-neutral">{{ tr.t("elog.type_staff") }}</span>
+          {% else if row.recipient_type == "host_company" %}
+          <span class="badge badge-accent">{{ tr.t("elog.type_host_company") }}</span>
           {% else if row.recipient_type == "password_reset" %}
           <span class="badge badge-info">{{ tr.t("elog.type_password_reset") }}</span>
           {% else %}

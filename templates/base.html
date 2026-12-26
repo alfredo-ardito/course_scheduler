@@ -2793,6 +2793,56 @@
       .audit-cell-summary { min-inline-size: 0; }
       .audit-json-panels { min-inline-size: 0; max-inline-size: 100%; }
     }
+
+    /* Global Back to Top button */
+    #back-to-top {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 900;
+      inline-size: 40px;
+      block-size: 40px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 1.15rem;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22), 0 1px 3px rgba(15, 23, 42, 0.14);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(6px);
+      transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.15s ease;
+    }
+    #back-to-top.is-visible {
+      opacity: 0.92;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    #back-to-top:hover {
+      opacity: 1;
+      background: var(--primary-hover);
+    }
+    #back-to-top:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #back-to-top {
+        transition: opacity 0.15s ease;
+        transform: none;
+      }
+    }
+    @media print {
+      #back-to-top {
+        display: none !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -2811,7 +2861,7 @@
           <li class="nav-dropdown">
             <button type="button"
                     id="nav-directory-trigger"
-                    class="nav-dropdown-trigger {% if active_nav == "employees" || active_nav == "subjects" || active_nav == "classrooms" || active_nav == "students" %}is-active{% endif %}"
+                    class="nav-dropdown-trigger {% if active_nav == "employees" || active_nav == "subjects" || active_nav == "classrooms" || active_nav == "students" || active_nav == "host_companies" %}is-active{% endif %}"
                     popovertarget="nav-directory-menu"
                     aria-expanded="false"
                     aria-controls="nav-directory-menu">
@@ -2823,12 +2873,13 @@
               <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>{{ tr.t("nav.subjects") }}</a></li>
               <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>{{ tr.t("nav.classrooms") }}</a></li>
               <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>{{ tr.t("nav.students") }}</a></li>
+              <li><a href="/host-companies" {% if active_nav == "host_companies" %}aria-current="page"{% endif %}>{{ tr.t("nav.host_companies") }}</a></li>
             </ul>
           </li>
           <li class="nav-dropdown">
             <button type="button"
                     id="nav-settings-trigger"
-                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "backup" || active_nav == "audit_log" || active_nav == "email_logs" %}is-active{% endif %}"
+                    class="nav-dropdown-trigger {% if active_nav == "holidays" || active_nav == "school" || active_nav == "users" || active_nav == "account_password" || active_nav == "security" || active_nav == "backup" || active_nav == "audit_log" || active_nav == "email_logs" %}is-active{% endif %}"
                     popovertarget="nav-settings-menu"
                     aria-expanded="false"
                     aria-controls="nav-settings-menu">
@@ -2839,6 +2890,7 @@
               <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>{{ tr.t("nav.holidays") }}</a></li>
               <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>{{ tr.t("nav.school") }}</a></li>
               <li><a href="/account/password" {% if active_nav == "account_password" %}aria-current="page"{% endif %}>{{ tr.t("nav.change_password") }}</a></li>
+              <li><a href="/settings/security" {% if active_nav == "security" %}aria-current="page"{% endif %}>{{ tr.t("nav.security") }}</a></li>
               {% if current_user.is_admin() %}
               <li class="nav-dropdown-sep-item" role="separator" aria-hidden="true"></li>
               <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
@@ -2861,10 +2913,10 @@
            aria-label="{{ tr.t("nav.help") }}"
            {% if active_nav == "help" %}aria-current="page"{% endif %}>?</a>
         <div class="header-user-desktop">
-          <span class="user-badge" title="{{ current_user.display_name() }}">
+          <a href="/settings/security" class="user-badge" style="text-decoration:none;color:inherit;" title="{{ current_user.display_name() }} — {{ tr.t("nav.security") }}">
             <span>{{ current_user.username }}</span>
             {% if current_user.is_admin() %}<span class="user-badge-role">{{ tr.t("nav.admin_badge") }}</span>{% endif %}
-          </span>
+          </a>
           <form method="POST" action="/logout" style="margin:0;">
             <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("nav.logout") }}</button>
           </form>
@@ -2897,6 +2949,7 @@
           <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>{{ tr.t("nav.subjects") }}</a></li>
           <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>{{ tr.t("nav.classrooms") }}</a></li>
           <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>{{ tr.t("nav.students") }}</a></li>
+          <li><a href="/host-companies" {% if active_nav == "host_companies" %}aria-current="page"{% endif %}>{{ tr.t("nav.host_companies") }}</a></li>
         </ul>
       </div>
       <div class="mobile-nav-group" style="margin-block-end:0;">
@@ -2905,6 +2958,7 @@
           <li><a href="/holidays" {% if active_nav == "holidays" %}aria-current="page"{% endif %}>{{ tr.t("nav.holidays") }}</a></li>
           <li><a href="/school" {% if active_nav == "school" %}aria-current="page"{% endif %}>{{ tr.t("nav.school") }}</a></li>
           <li><a href="/account/password" {% if active_nav == "account_password" %}aria-current="page"{% endif %}>{{ tr.t("nav.change_password") }}</a></li>
+          <li><a href="/settings/security" {% if active_nav == "security" %}aria-current="page"{% endif %}>{{ tr.t("nav.security") }}</a></li>
           {% if current_user.is_admin() %}
           <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
           <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
@@ -2926,6 +2980,17 @@
   </header>
 
   <main class="container">
+    <div id="recovery-code-banner"
+         class="alert alert-warning no-print"
+         role="status"
+         style="display:none;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-block-end:1rem;"
+         data-msg-tpl="{{ tr.t("twofa.banner_recovery_used") }}">
+      <div>
+        <span id="recovery-code-banner-text"></span>
+        <a href="/settings/security" style="margin-inline-start:0.5rem;font-weight:600;color:inherit;text-decoration:underline;">{{ tr.t("twofa.banner_manage_link") }}</a>
+      </div>
+      <button type="button" id="recovery-code-banner-close" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">&times;</button>
+    </div>
     {% block content %}{% endblock %}
   </main>
 
@@ -2934,6 +2999,14 @@
       <span>&copy; 2026&ndash;2027 <a href="https://mediavobis.it" target="_blank" rel="noopener">Mediavobis di Ardito Alfredo</a> &middot; {{ tr.t("brand.footer_city") }}</span>
     </div>
   </footer>
+
+  <button type="button"
+          id="back-to-top"
+          class="no-print"
+          title="{{ tr.t("help.back_top") }}"
+          aria-label="{{ tr.t("help.back_top") }}">
+    <span aria-hidden="true">&uarr;</span>
+  </button>
 
   <script>
     // Progressive light-dismiss fallback for browsers without native <dialog closedby="any">
@@ -3048,6 +3121,26 @@
       link.href = `/lang/${code}?next=${next}`;
     }
 
+    // Subtle reminder banner when user just signed in with a one-time 2FA recovery code
+    (function initRecoveryCodeBanner() {
+      const banner = document.getElementById('recovery-code-banner');
+      if (!banner) return;
+      const params = new URLSearchParams(window.location.search);
+      if (!params.has('recovery_left')) return;
+      const left = params.get('recovery_left');
+      const tpl = banner.dataset.msgTpl || 'Remaining recovery codes: {count}.';
+      const textEl = document.getElementById('recovery-code-banner-text');
+      if (textEl) textEl.textContent = tpl.replace('{count}', left);
+      banner.style.display = 'flex';
+      document.getElementById('recovery-code-banner-close')?.addEventListener('click', () => {
+        banner.style.display = 'none';
+      });
+      params.delete('recovery_left');
+      const cleanQuery = params.toString();
+      const cleanUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '') + window.location.hash;
+      try { window.history.replaceState(null, '', cleanUrl); } catch (_) {}
+    })();
+
     // Desktop navbar dropdowns (aria-expanded + fallback positioning for browsers without CSS Anchor Positioning)
     (function initSiteNavbar() {
       const header = document.getElementById('site-header');
@@ -3138,6 +3231,22 @@
             if (menu.matches(':popover-open')) menu.hidePopover();
           } catch (_) {}
         }
+      });
+    })();
+
+    // Global Back to Top button (fades in cleanly after scrolling past 300px)
+    (function initBackToTop() {
+      const btn = document.getElementById('back-to-top');
+      if (!btn) return;
+      const toggle = () => {
+        const scrolled = window.scrollY || document.documentElement.scrollTop || 0;
+        btn.classList.toggle('is-visible', scrolled > 300);
+      };
+      window.addEventListener('scroll', toggle, { passive: true });
+      toggle();
+      btn.addEventListener('click', () => {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
       });
     })();
   </script>

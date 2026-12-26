@@ -6,6 +6,7 @@ mod i18n;
 mod models;
 mod pdf;
 mod routes;
+mod totp;
 
 use std::{
     env,
@@ -73,6 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     auth::bootstrap_admin_if_empty(&pool).await?;
     audit::ensure_schema(&pool).await?;
     routes::employees::ensure_contact_columns(&pool).await?;
+    routes::school::ensure_host_company_contact_columns(&pool).await?;
     email::ensure_schema(&pool).await?;
 
     let cookie_secure = parse_cookie_secure();

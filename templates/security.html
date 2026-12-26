@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("nav.security") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("sec.title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("sec.subtitle") }}</p>
+  </div>
+  <a href="/account/password" class="btn btn-secondary">{{ tr.t("nav.change_password") }}</a>
+</div>
+
+{% if !error.is_empty() %}
+<div class="alert alert-error" role="alert" style="display:block;margin-block-end:1rem;">{{ error }}</div>
+{% endif %}
+{% if !success.is_empty() %}
+<div class="alert alert-success" role="status" style="display:block;margin-block-end:1rem;">{{ success }}</div>
+{% endif %}
+
+{% if !new_recovery_codes.is_empty() %}
+<section class="card" style="margin-block-end:1.25rem;border-color:var(--warning-border);background:var(--warning-soft);">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-block-end:0.65rem;">
+    <h2 style="margin:0;font-size:1.08rem;color:var(--warning);">{{ tr.t("sec.codes_title") }}</h2>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;" class="no-print">
+      <button type="button" id="copy-recovery-codes-btn" class="btn btn-secondary btn-sm" data-copied="{{ tr.t("sec.copied") }}">{{ tr.t("sec.codes_copy_all") }}</button>
+      <button type="button" id="print-recovery-codes-btn" class="btn btn-secondary btn-sm">{{ tr.t("sec.codes_print") }}</button>
+    </div>
+  </div>
+  <p style="margin:0 0 0.85rem;font-size:0.9rem;color:var(--text);">{{ tr.t("sec.codes_warning") }}</p>
+  <div id="recovery-codes-grid"
+       style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:0.5rem;">
+    {% for code in new_recovery_codes %}
+    <code style="display:block;text-align:center;padding:0.5rem 0.65rem;background:#ffffff;border:1px solid var(--border-strong);border-radius:0.4rem;font-size:1rem;font-weight:700;letter-spacing:0.08em;color:var(--text);">{{ code }}</code>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card" style="margin-block-end:1.25rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+    <div>
+      <div style="font-size:0.82rem;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">{{ tr.t("sec.status_label") }}</div>
+      <div style="display:flex;align-items:center;gap:0.65rem;margin-block-start:0.3rem;flex-wrap:wrap;">
+        {% if totp_enabled %}
+          <span class="badge badge-success" style="font-size:0.86rem;padding:0.25rem 0.65rem;">{{ tr.t("sec.status_enabled") }}</span>
+          {% if !confirmed_at_str.is_empty() %}
+            <span style="font-size:0.86rem;color:var(--text-muted);">{{ tr.t("sec.confirmed_on") }}: <strong>{{ confirmed_at_str }}</strong></span>
+          {% endif %}
+        {% else %}
+          <span class="badge badge-neutral" style="font-size:0.86rem;padding:0.25rem 0.65rem;">{{ tr.t("sec.status_disabled") }}</span>
+        {% endif %}
+      </div>
+    </div>
+    {% if totp_enabled %}
+    <div style="text-align:right;">
+      <div style="font-size:0.8rem;color:var(--text-muted);">{{ tr.t("sec.recovery_remaining") }}</div>
+      <div style="font-size:1.35rem;font-weight:700;color:{% if recovery_remaining <= 2 %}var(--danger){% else %}var(--text){% endif %};">{{ recovery_remaining }} / 8</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if !totp_enabled && !setup_pending %}
+  <p style="margin:0.9rem 0 0.45rem;font-size:0.92rem;color:var(--text-muted);">{{ tr.t("sec.disabled_desc") }}</p>
+  <p style="margin:0 0 1rem;font-size:0.85rem;color:var(--text-muted);">{{ tr.t("sec.apps_hint") }}</p>
+  <form method="POST" action="/settings/security/2fa/start">
+    <button type="submit" class="btn btn-primary">{{ tr.t("sec.enable_btn") }}</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if !totp_enabled && setup_pending %}
+<section class="card" style="margin-block-end:1.25rem;">
+  <h2 style="margin:0 0 0.5rem;font-size:1.1rem;">{{ tr.t("sec.setup_title") }}</h2>
+  <p style="margin:0 0 0.35rem;font-size:0.9rem;color:var(--text-muted);">{{ tr.t("sec.setup_step1") }}</p>
+  <p style="margin:0 0 1rem;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("sec.apps_hint") }}</p>
+
+  <div style="display:flex;gap:1.5rem;align-items:flex-start;flex-wrap:wrap;margin-block-end:1.25rem;">
+    <div style="background:#ffffff;border:1px solid var(--border);border-radius:0.6rem;padding:0.75rem;display:inline-flex;align-items:center;justify-content:center;">
+      <img src="{{ qr_data_uri }}" alt="TOTP QR Code" width="210" height="210" style="display:block;image-rendering:pixelated;">
+    </div>
+    <div style="flex:1;min-inline-size:240px;">
+      <div style="font-size:0.82rem;font-weight:600;color:var(--text-muted);margin-block-end:0.35rem;">{{ tr.t("sec.manual_key") }}</div>
+      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-block-end:1.1rem;">
+        <code id="totp-manual-secret" style="padding:0.45rem 0.7rem;background:var(--surface-muted);border:1px solid var(--border);border-radius:0.4rem;font-size:0.95rem;font-weight:700;letter-spacing:0.06em;word-break:break-all;">{{ manual_secret }}</code>
+        <button type="button" id="copy-secret-btn" class="btn btn-secondary btn-sm" data-copied="{{ tr.t("sec.copied") }}">{{ tr.t("sec.copy_key") }}</button>
+      </div>
+
+      <p style="margin:0 0 0.65rem;font-size:0.9rem;color:var(--text-muted);">{{ tr.t("sec.setup_step2") }}</p>
+      <form method="POST" action="/settings/security/2fa/confirm" class="form-grid" style="max-inline-size:320px;">
+        <div class="field">
+          <label for="setup-totp-code">{{ tr.t("sec.verify_code_label") }} <span aria-hidden="true">*</span></label>
+          <input id="setup-totp-code"
+                 name="code"
+                 type="text"
+                 inputmode="numeric"
+                 autocomplete="one-time-code"
+                 maxlength="12"
+                 placeholder="123456"
+                 style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.05rem;letter-spacing:0.14em;text-align:center;"
+                 required
+                 autofocus>
+        </div>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary">{{ tr.t("sec.confirm_btn") }}</button>
+          <button type="submit" form="cancel-2fa-setup-form" class="btn btn-secondary">{{ tr.t("sec.cancel_setup") }}</button>
+        </div>
+      </form>
+      <form id="cancel-2fa-setup-form" method="POST" action="/settings/security/2fa/cancel" hidden></form>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if totp_enabled %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1.25rem;" class="no-print">
+  <section class="card">
+    <h2 style="margin:0 0 0.4rem;font-size:1.05rem;">{{ tr.t("sec.regen_title") }}</h2>
+    <p style="margin:0 0 1rem;font-size:0.88rem;color:var(--text-muted);">{{ tr.t("sec.regen_desc") }}</p>
+    <form method="POST" action="/settings/security/2fa/regenerate-codes" class="form-grid">
+      <div class="field">
+        <label for="regen-password">{{ tr.t("sec.current_pw_optional") }}</label>
+        <div class="password-field">
+          <input id="regen-password" name="current_password" type="password" autocomplete="current-password">
+          <button type="button"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="{{ tr.t("pw.show") }}"
+                  title="{{ tr.t("pw.show") }}"
+                  data-show-label="{{ tr.t("pw.show") }}"
+                  data-hide-label="{{ tr.t("pw.hide") }}">
+            <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+              <line x1="2" y1="2" x2="22" y2="22"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="regen-totp">{{ tr.t("sec.totp_optional") }}</label>
+        <input id="regen-totp"
+               name="totp_code"
+               type="text"
+               inputmode="numeric"
+               autocomplete="one-time-code"
+               maxlength="12"
+               placeholder="123456">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary">{{ tr.t("sec.regen_btn") }}</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" style="border-color:var(--danger-border);">
+    <h2 style="margin:0 0 0.4rem;font-size:1.05rem;color:var(--danger);">{{ tr.t("sec.disable_title") }}</h2>
+    <p style="margin:0 0 1rem;font-size:0.88rem;color:var(--text-muted);">{{ tr.t("sec.disable_desc") }}</p>
+    <form method="POST" action="/settings/security/2fa/disable" class="form-grid">
+      <div class="field">
+        <label for="disable-password">{{ tr.t("sec.current_pw") }} <span aria-hidden="true">*</span></label>
+        <div class="password-field">
+          <input id="disable-password" name="current_password" type="password" autocomplete="current-password" required>
+          <button type="button"
+                  class="password-toggle"
+                  aria-pressed="false"
+                  aria-label="{{ tr.t("pw.show") }}"
+                  title="{{ tr.t("pw.show") }}"
+                  data-show-label="{{ tr.t("pw.show") }}"
+                  data-hide-label="{{ tr.t("pw.hide") }}">
+            <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+              <line x1="2" y1="2" x2="22" y2="22"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="disable-code">{{ tr.t("sec.current_totp_or_recovery") }} <span aria-hidden="true">*</span></label>
+        <input id="disable-code"
+               name="code"
+               type="text"
+               autocomplete="one-time-code"
+               placeholder="{{ tr.t("twofa.code_placeholder") }}"
+               required>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-danger">{{ tr.t("sec.disable_btn") }}</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const copySecretBtn = document.getElementById('copy-secret-btn');
+  if (copySecretBtn) {
+    copySecretBtn.addEventListener('click', async () => {
+      const secret = (document.getElementById('totp-manual-secret')?.textContent || '').replace(/\s+/g, '');
+      if (!secret) return;
+      try {
+        await navigator.clipboard.writeText(secret);
+        const orig = copySecretBtn.textContent;
+        copySecretBtn.textContent = copySecretBtn.dataset.copied || 'Copied!';
+        setTimeout(() => { copySecretBtn.textContent = orig; }, 1800);
+      } catch (_) {}
+    });
+  }
+
+  const copyCodesBtn = document.getElementById('copy-recovery-codes-btn');
+  if (copyCodesBtn) {
+    copyCodesBtn.addEventListener('click', async () => {
+      const codes = [...document.querySelectorAll('#recovery-codes-grid code')]
+        .map(el => el.textContent.trim())
+        .join('\n');
+      if (!codes) return;
+      try {
+        await navigator.clipboard.writeText(codes);
+        const orig = copyCodesBtn.textContent;
+        copyCodesBtn.textContent = copyCodesBtn.dataset.copied || 'Copied!';
+        setTimeout(() => { copyCodesBtn.textContent = orig; }, 1800);
+      } catch (_) {}
+    });
+  }
+
+  document.getElementById('print-recovery-codes-btn')?.addEventListener('click', () => window.print());
+</script>
+{% endblock %}

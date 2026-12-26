@@ -88,18 +88,26 @@ pub struct UpsertSchoolSettings {
 pub struct HostCompany {
     pub id: i64,
     pub name: String,
+    pub email: Option<String>,
+    pub phone: Option<String>,
     pub description: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateHostCompany {
     pub name: String,
+    pub email: Option<String>,
+    pub phone: Option<String>,
     pub description: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateHostCompany {
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub email: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub phone: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub description: Option<Option<String>>,
 }

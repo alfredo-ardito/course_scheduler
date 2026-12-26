@@ -23,6 +23,7 @@
         <th>{{ tr.t("common.email") }}</th>
         <th>{{ tr.t("emp.mobile_phone") }}</th>
         <th>{{ tr.t("users.role") }}</th>
+        <th>{{ tr.t("users.col_2fa") }}</th>
         <th>{{ tr.t("users.status") }}</th>
         <th>{{ tr.t("users.created") }}</th>
         <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
@@ -50,6 +51,13 @@
           <span class="badge {% if u.role == "ADMIN" %}badge-primary{% else %}badge-neutral{% endif %}">{{ u.role }}</span>
         </td>
         <td style="white-space:nowrap;">
+          {% if u.totp_enabled %}
+          <span class="badge badge-success">{{ tr.t("users.2fa_on") }}</span>
+          {% else %}
+          <span class="badge badge-neutral">{{ tr.t("users.2fa_off") }}</span>
+          {% endif %}
+        </td>
+        <td style="white-space:nowrap;">
           {% if u.is_active %}
           <span class="badge badge-success">{{ tr.t("users.active") }}</span>
           {% else %}
@@ -66,7 +74,8 @@
                     data-fullname="{{ u.full_name }}"
                     data-email="{{ u.email }}"
                     data-phone="{{ u.phone }}"
-                    data-role="{{ u.role }}">
+                    data-role="{{ u.role }}"
+                    data-totp-enabled="{% if u.totp_enabled %}true{% else %}false{% endif %}">
               {{ tr.t("common.edit") }}
             </button>
             <button type="button"
@@ -225,6 +234,12 @@
           </button>
         </div>
       </div>
+      <div id="eu-2fa-reset-box" style="display:none;padding:0.75rem;border:1px solid var(--warning-border);background:var(--warning-soft);border-radius:0.5rem;gap:0.5rem;">
+        <p style="margin:0;font-size:0.84rem;color:var(--text);">{{ tr.t("users.reset_2fa_desc") }}</p>
+        <div>
+          <button type="button" id="eu-reset-2fa-btn" class="btn btn-danger btn-sm">{{ tr.t("users.reset_2fa_btn") }}</button>
+        </div>
+      </div>
     </form>
   </div>
   <div class="dialog-footer">
@@ -278,7 +293,9 @@
 </dialog>
   <div id="users-i18n" hidden
        data-pw-updated="{{ tr.t("users.pw_updated") }}"
-       data-confirm-disable="{{ tr.t("users.confirm_disable") }}"></div>
+       data-confirm-disable="{{ tr.t("users.confirm_disable") }}"
+       data-confirm-reset-2fa="{{ tr.t("users.confirm_reset_2fa") }}"
+       data-reset-2fa-ok="{{ tr.t("users.reset_2fa_ok") }}"></div>
 {% endblock %}
 
 {% block scripts %}
@@ -332,10 +349,28 @@
       document.getElementById('eu-phone').value = btn.dataset.phone || '';
       document.getElementById('eu-role').value = btn.dataset.role || 'STAFF';
       document.getElementById('eu-password').value = '';
+      const reset2faBox = document.getElementById('eu-2fa-reset-box');
+      if (reset2faBox) {
+        reset2faBox.style.display = btn.dataset.totpEnabled === 'true' ? 'grid' : 'none';
+      }
       resetPasswordVisibility(editDialog);
       editDialog.showModal();
     });
   }
+
+  document.getElementById('eu-reset-2fa-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('eu-id').value;
+    if (!userId) return;
+    if (!confirm(USERS_I18N.confirmReset2fa || 'Reset 2FA for this user?')) return;
+    showAlert('edit-user-alert', '');
+    try {
+      await apiRequest(`/api/users/${userId}/reset-2fa`, 'POST');
+      editDialog.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-user-alert', err.message, 'error');
+    }
+  });
 
   editForm.addEventListener('submit', async (e) => {
     e.preventDefault();

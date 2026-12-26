@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tr.t("nav.host_companies") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tr.t("hc.page_title") }}</h1>
+    <p class="page-subtitle">{{ tr.t("hc.page_subtitle") }}</p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-hc-btn" class="btn btn-primary">{{ tr.t("hc.add_modal_btn") }}</button>
+  </div>
+</div>
+
+<div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
+
+<div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrap table-wrapper">
+  <table class="emp-table">
+    <caption id="companies-table-caption">{{ tr.t("school.companies_heading") }} ({{ host_companies.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("school.company_name") }}</th>
+        <th>{{ tr.t("common.email") }}</th>
+        <th>{{ tr.t("common.phone") }}</th>
+        <th>{{ tr.t("common.notes") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if host_companies.is_empty() %}
+      <tr><td colspan="5" class="empty-state">{{ tr.t("hc.empty") }}</td></tr>
+      {% else %}
+      {% for row in host_companies %}
+      <tr>
+        <th>{{ row.company.name }}</th>
+        <td>
+          {% match row.company.email %}
+          {% when Some with (v) %}
+            {% if !v.trim().is_empty() %}
+              <span style="word-break:break-word;">&#9993; {{ v }}</span>
+            {% else %}
+              <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+            {% endif %}
+          {% when None %}
+            <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+          {% endmatch %}
+        </td>
+        <td style="white-space:nowrap;">
+          {% match row.company.phone %}
+          {% when Some with (v) %}{% if !v.trim().is_empty() %}{{ v }}{% else %}—{% endif %}
+          {% when None %}—
+          {% endmatch %}
+        </td>
+        <td>
+          {% match row.company.description %}
+          {% when Some with (v) %}{% if !v.trim().is_empty() %}{{ v }}{% else %}—{% endif %}
+          {% when None %}—
+          {% endmatch %}
+        </td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            {% if row.has_email %}
+            <button type="button"
+                    class="btn btn-sm email-hc-btn"
+                    style="background:#0f766e;color:#fff;border-color:#0d9488;"
+                    data-id="{{ row.company.id }}"
+                    data-name="{{ row.company.name }}"
+                    data-email="{% match row.company.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    title="{{ tr.t("hc.email_modal_title") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% else %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled
+                    style="opacity:0.45;cursor:not-allowed;"
+                    title="{{ tr.t("stud.no_email_tip") }}">
+              &#9993; {{ tr.t("stud.email_btn") }}
+            </button>
+            {% endif %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-hc-btn"
+                    data-id="{{ row.company.id }}"
+                    data-name="{{ row.company.name }}"
+                    data-email="{% match row.company.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-phone="{% match row.company.phone %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-description="{% match row.company.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-hc-btn"
+                    data-name="{{ row.company.name }}"
+                    data-url="/api/host-companies/{{ row.company.id }}">
+              {{ tr.t("common.delete") }}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-hc-dialog" closedby="any" aria-labelledby="add-hc-title">
+  <div class="dialog-header">
+    <h1 id="add-hc-title">{{ tr.t("school.add_company") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-hc-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="add-hc-form" class="form-grid" action="/api/host-companies" method="POST">
+      <div class="field">
+        <label for="hc-add-name">{{ tr.t("school.company_name") }} <span aria-hidden="true">*</span></label>
+        <input id="hc-add-name" name="name" type="text" required autofocus>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="hc-add-email">{{ tr.t("common.email") }}</label>
+          <input id="hc-add-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="hc-add-phone">{{ tr.t("common.phone") }}</label>
+          <input id="hc-add-phone" name="phone" type="tel" autocomplete="tel">
+        </div>
+      </div>
+      <div class="field">
+        <label for="hc-add-desc">{{ tr.t("hc.desc_notes_label") }}</label>
+        <textarea id="hc-add-desc" name="description" rows="3"></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-hc" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="add-hc-form" class="btn btn-primary">{{ tr.t("school.add_company") }}</button>
+  </div>
+</dialog>
+
+<dialog id="edit-hc-dialog" closedby="any" aria-labelledby="edit-hc-title">
+  <div class="dialog-header">
+    <h1 id="edit-hc-title">{{ tr.t("hc.edit_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="edit-hc-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="edit-hc-form" class="form-grid">
+      <input type="hidden" id="ehc-id">
+      <div class="field">
+        <label for="ehc-name">{{ tr.t("school.company_name") }} <span aria-hidden="true">*</span></label>
+        <input id="ehc-name" type="text" required autofocus>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="ehc-email">{{ tr.t("common.email") }}</label>
+          <input id="ehc-email" type="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="ehc-phone">{{ tr.t("common.phone") }}</label>
+          <input id="ehc-phone" type="tel">
+        </div>
+      </div>
+      <div class="field">
+        <label for="ehc-desc">{{ tr.t("hc.desc_notes_label") }}</label>
+        <textarea id="ehc-desc" rows="3"></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-edit-hc" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-hc-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
+  </div>
+</dialog>
+
+<dialog id="email-hc-dialog" closedby="any" aria-labelledby="email-hc-title">
+  <div class="dialog-header">
+    <h1 id="email-hc-title">&#9993; {{ tr.t("hc.email_modal_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="email-hc-recipient-box" style="padding:0.55rem 0.75rem;border-radius:6px;background:var(--surface-muted,#f8fafc);border:1px solid var(--border);font-size:0.86rem;margin-block-end:0.75rem;"></div>
+    {% if !smtp_configured %}
+    <div class="alert alert-warning" style="display:block;margin-block-end:0.75rem;" role="note">
+      &#9888; {{ tr.t("print.email_smtp_missing_hint") }}
+    </div>
+    {% endif %}
+    <div id="email-hc-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="email-hc-form" class="form-grid">
+      <input type="hidden" id="em-hc-id">
+      <div class="field">
+        <label for="em-hc-subject">{{ tr.t("print.email_subject") }} <span aria-hidden="true">*</span></label>
+        <input id="em-hc-subject" type="text" required>
+      </div>
+      <div class="field">
+        <label for="em-hc-body">{{ tr.t("print.email_message") }} <span aria-hidden="true">*</span></label>
+        <textarea id="em-hc-body" rows="5" required></textarea>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-email-hc" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="email-hc-form" id="submit-email-hc" class="btn btn-primary" style="background:#0f766e;border-color:#0d9488;">&#9993; {{ tr.t("print.send_email_btn") }}</button>
+  </div>
+</dialog>
+
+<div id="hc-i18n" hidden
+     data-confirm-delete="{{ tr.t("hc.confirm_delete") }}"
+     data-default-subject="{{ tr.t("hc.email_default_subject") }}"
+     data-default-body="{{ tr.t("hc.email_default_body") }}"
+     data-send-btn="{{ tr.t("print.send_email_btn") }}"
+     data-sending-btn="{{ tr.t("print.email_sending") }}"
+     data-email-sent-ok="{{ tr.t("hc.email_sent_ok") }}"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const HC_I18N = { ...(document.getElementById('hc-i18n')?.dataset || {}) };
+
+  // Add Host Company modal
+  const addDialog = document.getElementById('add-hc-dialog');
+  const addForm = document.getElementById('add-hc-form');
+  document.getElementById('open-add-hc-btn')?.addEventListener('click', () => {
+    showAlert('add-hc-alert', '');
+    addForm?.reset();
+    addDialog?.showModal();
+  });
+  document.getElementById('cancel-add-hc')?.addEventListener('click', () => addDialog?.close());
+
+  addForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('add-hc-alert', '');
+    const f = new FormData(e.target);
+    const payload = {
+      name: (f.get('name') || '').trim(),
+      email: (f.get('email') || '').trim() || null,
+      phone: (f.get('phone') || '').trim() || null,
+      description: (f.get('description') || '').trim() || null
+    };
+    try {
+      await apiRequest('/api/host-companies', 'POST', payload);
+      addDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('add-hc-alert', err.message, 'error');
+    }
+  });
+
+  // Edit Host Company modal
+  const editDialog = document.getElementById('edit-hc-dialog');
+  document.getElementById('cancel-edit-hc')?.addEventListener('click', () => editDialog?.close());
+
+  document.querySelectorAll('.edit-hc-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('edit-hc-alert', '');
+      document.getElementById('ehc-id').value = btn.dataset.id || '';
+      document.getElementById('ehc-name').value = btn.dataset.name || '';
+      document.getElementById('ehc-email').value = btn.dataset.email || '';
+      document.getElementById('ehc-phone').value = btn.dataset.phone || '';
+      document.getElementById('ehc-desc').value = btn.dataset.description || '';
+      editDialog?.showModal();
+    });
+  });
+
+  document.getElementById('edit-hc-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('edit-hc-alert', '');
+    const id = document.getElementById('ehc-id').value;
+    const payload = {
+      name: (document.getElementById('ehc-name').value || '').trim(),
+      email: (document.getElementById('ehc-email').value || '').trim(),
+      phone: (document.getElementById('ehc-phone').value || '').trim(),
+      description: (document.getElementById('ehc-desc').value || '').trim()
+    };
+    try {
+      await apiRequest(`/api/host-companies/${id}/edit`, 'POST', payload);
+      editDialog?.close();
+      location.reload();
+    } catch (err) {
+      showAlert('edit-hc-alert', err.message, 'error');
+    }
+  });
+
+  // Delete Host Company
+  document.querySelectorAll('.delete-hc-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const name = btn.dataset.name || '';
+      const confirmLabel = HC_I18N.confirmDelete || 'Delete host company';
+      if (!confirm(`${confirmLabel} "${name}"?`)) return;
+      showAlert('page-alert', '');
+      try {
+        await apiRequest(btn.dataset.url, 'DELETE');
+        location.reload();
+      } catch (err) {
+        showAlert('page-alert', err.message, 'error');
+      }
+    });
+  });
+
+  // Email Host Company modal
+  const emailDialog = document.getElementById('email-hc-dialog');
+  const emailSubjectInput = document.getElementById('em-hc-subject');
+  const emailBodyInput = document.getElementById('em-hc-body');
+  const emailSubmitBtn = document.getElementById('submit-email-hc');
+  const defaultSubject = HC_I18N.defaultSubject || '';
+  const defaultBody = HC_I18N.defaultBody || '';
+  const sendBtnLabel = HC_I18N.sendBtn || 'Send Email';
+  const sendingBtnLabel = HC_I18N.sendingBtn || 'Sending...';
+  const emailSentOkLabel = HC_I18N.emailSentOk || 'Email sent successfully.';
+
+  document.getElementById('cancel-email-hc')?.addEventListener('click', () => emailDialog?.close());
+
+  document.querySelectorAll('.email-hc-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAlert('email-hc-alert', '');
+      document.getElementById('em-hc-id').value = btn.dataset.id || '';
+      const recipientBox = document.getElementById('email-hc-recipient-box');
+      if (recipientBox) {
+        recipientBox.textContent = `${btn.dataset.name || ''} <${btn.dataset.email || ''}>`;
+      }
+      emailSubjectInput.value = defaultSubject;
+      emailBodyInput.value = defaultBody;
+      emailDialog?.showModal();
+    });
+  });
+
+  document.getElementById('email-hc-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAlert('email-hc-alert', '');
+    const id = document.getElementById('em-hc-id').value;
+    const payload = {
+      subject: (emailSubjectInput.value || '').trim(),
+      body: (emailBodyInput.value || '').trim()
+    };
+    if (emailSubmitBtn) {
+      emailSubmitBtn.disabled = true;
+      emailSubmitBtn.textContent = sendingBtnLabel;
+    }
+    try {
+      const resp = await fetch(`/api/host-companies/${id}/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        showAlert('email-hc-alert', data.error || `Request failed (${resp.status})`, 'error');
+      } else {
+        emailDialog?.close();
+        showAlert('page-alert', data.message || emailSentOkLabel, 'success');
+      }
+    } catch (err) {
+      showAlert('email-hc-alert', err?.message || 'Network error', 'error');
+    } finally {
+      if (emailSubmitBtn) {
+        emailSubmitBtn.disabled = false;
+        emailSubmitBtn.textContent = `✉ ${sendBtnLabel}`;
+      }
+    }
+  });
+</script>
+{% endblock %}

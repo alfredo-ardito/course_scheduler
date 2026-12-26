@@ -89,6 +89,7 @@ pub fn router() -> Router<AppState> {
         .route("/subjects", get(subjects_page))
         .route("/classrooms", get(classrooms_page))
         .route("/students", get(students_page))
+        .route("/host-companies", get(host_companies_page))
         .route("/api/students/{id}/email", post(email_directory_student))
         .route("/holidays", get(holidays_page))
         .route("/help", get(help_page))
@@ -343,7 +344,21 @@ struct SchoolPageTemplate {
     current_user: AuthUser,
     tr: I18n,
     school: SchoolSettings,
-    host_companies: Vec<HostCompany>,
+}
+
+struct HostCompanyRowView {
+    company: HostCompany,
+    has_email: bool,
+}
+
+#[derive(Template)]
+#[template(path = "host_companies.html")]
+struct HostCompaniesPageTemplate {
+    active_nav: &'static str,
+    current_user: AuthUser,
+    tr: I18n,
+    host_companies: Vec<HostCompanyRowView>,
+    smtp_configured: bool,
 }
 
 #[derive(Template)]
@@ -1381,7 +1396,7 @@ async fn fetch_host_companies_split(
     let linked_ids: HashSet<i64> = linked.iter().map(|c| c.host_company_id).collect();
 
     let all_companies = sqlx::query_as::<_, HostCompany>(
-        "SELECT id, name, description
+        "SELECT id, name, email, phone, description
          FROM host_companies
          ORDER BY name ASC, id ASC",
     )
@@ -1832,20 +1847,41 @@ async fn school_page(
         default_language: "it".to_string(),
     });
 
-    let host_companies = sqlx::query_as::<_, HostCompany>(
-        "SELECT id, name, description
+    Ok(HtmlTemplate(SchoolPageTemplate {
+        active_nav: "school",
+        current_user,
+        tr,
+        school,
+    }))
+}
+
+async fn host_companies_page(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+) -> Result<impl IntoResponse, AppError> {
+    let raw = sqlx::query_as::<_, HostCompany>(
+        "SELECT id, name, email, phone, description
          FROM host_companies
          ORDER BY name ASC, id ASC",
     )
     .fetch_all(&state.pool)
     .await?;
 
-    Ok(HtmlTemplate(SchoolPageTemplate {
-        active_nav: "school",
+    let host_companies = raw
+        .into_iter()
+        .map(|company| {
+            let has_email = course_students::normalize_valid_email(&company.email).is_some();
+            HostCompanyRowView { company, has_email }
+        })
+        .collect();
+
+    Ok(HtmlTemplate(HostCompaniesPageTemplate {
+        active_nav: "host_companies",
         current_user,
         tr,
-        school,
         host_companies,
+        smtp_configured: state.smtp.is_some(),
     }))
 }
 
@@ -6392,5 +6428,67 @@ mod master_calendar_tests {
         assert!(html.contains("class=\"emp-subjects-pills\""));
         assert!(html.contains("background:#0f766e;color:#fff;border-color:#0d9488;"));
         assert!(html.contains("&#9993; Email"));
+    }
+
+    #[test]
+    fn host_companies_page_is_in_directory_full_width_with_inline_actions() {
+        let html = HostCompaniesPageTemplate {
+            active_nav: "host_companies",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            smtp_configured: true,
+            host_companies: vec![
+                HostCompanyRowView {
+                    company: HostCompany {
+                        id: 1,
+                        name: "Acme S.r.l.".to_string(),
+                        email: Some("stage@acme.it".to_string()),
+                        phone: Some("+39 080 123456".to_string()),
+                        description: Some("Office administration host".to_string()),
+                    },
+                    has_email: true,
+                },
+                HostCompanyRowView {
+                    company: HostCompany {
+                        id: 2,
+                        name: "Beta Logistics".to_string(),
+                        email: None,
+                        phone: None,
+                        description: None,
+                    },
+                    has_email: false,
+                },
+            ],
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-hc-btn\""));
+        assert!(html.contains("+ Add Host Company"));
+        assert!(html.contains("id=\"add-hc-dialog\""));
+        assert!(html.contains("id=\"edit-hc-dialog\""));
+        assert!(html.contains("id=\"email-hc-dialog\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("stage@acme.it"));
+        assert!(html.contains("+39 080 123456"));
+        assert!(html.contains("href=\"/host-companies\""));
+        assert!(html.contains("No email address"));
+        assert!(html.contains("background:#0f766e;color:#fff;border-color:#0d9488;"));
+        assert!(html.contains("id=\"hc-i18n\""));
+        // Verify no raw HTML-escaped or multiline template strings leaked into the page's script block
+        let last_script = html.rsplit("<script>").next().unwrap();
+        assert!(!last_script.contains("&#x27;"));
+        assert!(!last_script.contains("Gentile Referente"));
+        assert!(!last_script.contains("Dear Partner"));
     }
 }

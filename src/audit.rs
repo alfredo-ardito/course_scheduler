@@ -359,13 +359,14 @@ struct AuditLogTemplate {
 
 fn action_badge_class(action: &str) -> &'static str {
     match action {
-        "CREATE" | "USER_ENABLE" | "LOGIN" => "badge-audit-create",
-        "DELETE" | "DELETE_RANGE" | "CLEAR_SCHEDULE" | "USER_DISABLE" | "LOGIN_FAILED" => {
-            "badge-audit-delete"
-        }
+        "CREATE" | "USER_ENABLE" | "LOGIN" | "2FA_ENABLE" => "badge-audit-create",
+        "DELETE" | "DELETE_RANGE" | "CLEAR_SCHEDULE" | "USER_DISABLE" | "LOGIN_FAILED"
+        | "2FA_DISABLE" | "2FA_RESET" => "badge-audit-delete",
         "BACKUP" | "RESTORE" => "badge-audit-system",
         "AUTO_DISTRIBUTE" | "BULK_FILL" | "BULK_SHIFT" | "SHIFT_START" | "SWAP" | "RIPPLE_SHIFT"
-        | "UPDATE_TIMES" | "REPLACE_STAFF" => "badge-audit-schedule",
+        | "UPDATE_TIMES" | "REPLACE_STAFF" | "2FA_RECOVERY_USED" | "2FA_RECOVERY_REGEN" => {
+            "badge-audit-schedule"
+        }
         "LOGOUT" => "badge-audit-update",
         _ => "badge-audit-update",
     }

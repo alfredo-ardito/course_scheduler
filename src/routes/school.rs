@@ -1,19 +1,36 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
+    response::{IntoResponse, Response},
+    routing::{get, post},
     Extension, Json, Router,
 };
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::PgPool;
 
 use crate::{
     audit,
     auth::AuthUser,
+    email,
     errors::AppError,
+    i18n::I18n,
     models::{
         CreateHostCompany, HostCompany, SchoolSettings, UpdateHostCompany, UpsertSchoolSettings,
     },
+    routes::course_students,
     AppState,
 };
+
+pub async fn ensure_host_company_contact_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("ALTER TABLE host_companies ADD COLUMN IF NOT EXISTS email TEXT NULL")
+        .execute(pool)
+        .await?;
+    sqlx::query("ALTER TABLE host_companies ADD COLUMN IF NOT EXISTS phone TEXT NULL")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -42,6 +59,8 @@ pub fn router() -> Router<AppState> {
                 .patch(update_host_company)
                 .delete(delete_host_company),
         )
+        .route("/api/host-companies/{id}/edit", post(update_host_company))
+        .route("/api/host-companies/{id}/email", post(email_host_company))
 }
 
 fn trim_opt(opt: &Option<String>) -> Option<String> {
@@ -378,11 +397,23 @@ async fn delete_school_settings(
 
 // --- Host Companies CRUD ---
 
+fn sanitize_optional_email(opt: &Option<String>) -> Result<Option<String>, AppError> {
+    let Some(cleaned) = trim_opt(opt) else {
+        return Ok(None);
+    };
+    if !cleaned.contains('@') || cleaned.starts_with('@') || cleaned.ends_with('@') || cleaned.contains(char::is_whitespace) {
+        return Err(AppError::BadRequest(
+            "Please enter a valid email address.".to_string(),
+        ));
+    }
+    Ok(Some(cleaned))
+}
+
 async fn list_host_companies(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<HostCompany>>, AppError> {
     let companies = sqlx::query_as::<_, HostCompany>(
-        "SELECT id, name, description
+        "SELECT id, name, email, phone, description
          FROM host_companies
          ORDER BY name ASC, id ASC",
     )
@@ -397,7 +428,7 @@ async fn get_host_company(
     Path(id): Path<i64>,
 ) -> Result<Json<HostCompany>, AppError> {
     let company = sqlx::query_as::<_, HostCompany>(
-        "SELECT id, name, description
+        "SELECT id, name, email, phone, description
          FROM host_companies
          WHERE id = $1",
     )
@@ -419,15 +450,19 @@ async fn create_host_company(
             "Host company name is required.".to_string(),
         ));
     }
+    let email = sanitize_optional_email(&payload.email)?;
+    let phone = trim_opt(&payload.phone);
 
     let mut tx = state.pool.begin().await?;
 
     let company = sqlx::query_as::<_, HostCompany>(
-        "INSERT INTO host_companies (name, description)
-         VALUES ($1, $2)
-         RETURNING id, name, description",
+        "INSERT INTO host_companies (name, email, phone, description)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, name, email, phone, description",
     )
     .bind(name)
+    .bind(&email)
+    .bind(&phone)
     .bind(trim_opt(&payload.description))
     .fetch_one(&mut *tx)
     .await?;
@@ -469,6 +504,16 @@ async fn update_host_company(
         None => None,
     };
 
+    let (set_email, email_val) = match payload.email {
+        Some(v) => (true, sanitize_optional_email(&v)?),
+        None => (false, None),
+    };
+
+    let (set_phone, phone_val) = match payload.phone {
+        Some(v) => (true, trim_opt(&v)),
+        None => (false, None),
+    };
+
     let (set_desc, desc_val) = match payload.description {
         Some(v) => (true, trim_opt(&v)),
         None => (false, None),
@@ -477,7 +522,7 @@ async fn update_host_company(
     let mut tx = state.pool.begin().await?;
 
     let old_company = sqlx::query_as::<_, HostCompany>(
-        "SELECT id, name, description
+        "SELECT id, name, email, phone, description
          FROM host_companies
          WHERE id = $1
          FOR UPDATE",
@@ -489,11 +534,17 @@ async fn update_host_company(
     let company = sqlx::query_as::<_, HostCompany>(
         "UPDATE host_companies
          SET name        = COALESCE($1, name),
-             description = CASE WHEN $2 THEN $3 ELSE description END
-         WHERE id = $4
-         RETURNING id, name, description",
+             email       = CASE WHEN $2 THEN $3 ELSE email END,
+             phone       = CASE WHEN $4 THEN $5 ELSE phone END,
+             description = CASE WHEN $6 THEN $7 ELSE description END
+         WHERE id = $8
+         RETURNING id, name, email, phone, description",
     )
     .bind(&trimmed_name)
+    .bind(set_email)
+    .bind(&email_val)
+    .bind(set_phone)
+    .bind(&phone_val)
     .bind(set_desc)
     .bind(&desc_val)
     .bind(id)
@@ -528,7 +579,7 @@ async fn delete_host_company(
     let deleted = sqlx::query_as::<_, HostCompany>(
         "DELETE FROM host_companies
          WHERE id = $1
-         RETURNING id, name, description",
+         RETURNING id, name, email, phone, description",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -551,4 +602,113 @@ async fn delete_host_company(
     tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct HostCompanyEmailRequest {
+    subject: String,
+    body: String,
+}
+
+async fn email_host_company(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Path(id): Path<i64>,
+    Json(req): Json<HostCompanyEmailRequest>,
+) -> Response {
+    let Some(smtp_cfg) = &state.smtp else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_smtp_not_configured")
+            })),
+        )
+            .into_response();
+    };
+
+    let company = match sqlx::query_as::<_, HostCompany>(
+        "SELECT id, name, email, phone, description
+         FROM host_companies
+         WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return AppError::NotFound(format!("Host company {id} not found.")).into_response()
+        }
+        Err(err) => return AppError::from(err).into_response(),
+    };
+
+    let Some(to_email) = course_students::normalize_valid_email(&company.email) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_invalid_recipient")
+            })),
+        )
+            .into_response();
+    };
+
+    let subject = req.subject.trim();
+    let body = req.body.trim();
+    if subject.is_empty() || body.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("hc.email_subject_body_required")
+            })),
+        )
+            .into_response();
+    }
+
+    match email::send_plain_email(smtp_cfg, &to_email, subject, body).await {
+        Ok(()) => {
+            email::record_email_log(
+                &state.pool,
+                &to_email,
+                "host_company",
+                None,
+                None,
+                subject,
+                "sent",
+                None,
+            )
+            .await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "message": format!("{} ({} <{}>)", tr.t("hc.email_sent_ok"), company.name, to_email)
+                })),
+            )
+                .into_response()
+        }
+        Err(err) => {
+            email::record_email_log(
+                &state.pool,
+                &to_email,
+                "host_company",
+                None,
+                None,
+                subject,
+                "failed",
+                Some(&err),
+            )
+            .await;
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({
+                    "ok": false,
+                    "error": err
+                })),
+            )
+                .into_response()
+        }
+    }
 }

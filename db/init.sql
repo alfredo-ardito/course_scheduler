@@ -92,6 +92,8 @@ CREATE UNIQUE INDEX idx_holidays_specific
 CREATE TABLE host_companies (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
+    email TEXT NULL,
+    phone TEXT NULL,
     description TEXT
 );
 
@@ -105,12 +107,43 @@ CREATE TABLE users (
     role TEXT NOT NULL DEFAULT 'STAFF' CHECK (role IN ('ADMIN', 'STAFF')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_secret TEXT NULL,
+    totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_confirmed_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX idx_users_email_unique
     ON users (LOWER(BTRIM(email)))
     WHERE email IS NOT NULL AND BTRIM(email) <> '';
+
+CREATE TABLE user_recovery_codes (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_user_recovery_codes_user_id
+    ON user_recovery_codes (user_id);
+
+CREATE INDEX idx_user_recovery_codes_lookup
+    ON user_recovery_codes (user_id, code_hash);
+
+CREATE TABLE pending_2fa_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_pending_2fa_sessions_user_id
+    ON pending_2fa_sessions (user_id);
+
+CREATE INDEX idx_pending_2fa_sessions_expires_at
+    ON pending_2fa_sessions (expires_at);
 
 CREATE TABLE password_reset_tokens (
     id BIGSERIAL PRIMARY KEY,
@@ -190,7 +223,7 @@ CREATE INDEX idx_course_students_course_id ON course_students (course_id);
 CREATE TABLE email_logs (
     id BIGSERIAL PRIMARY KEY,
     recipient TEXT NOT NULL,
-    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset')),
+    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company')),
     course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
     staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
     subject TEXT NOT NULL,
