@@ -12,7 +12,7 @@
 </div>
 
 {% if enforce_2fa_notice %}
-<div class="alert alert-warning no-print" role="alert" style="display:block;margin-block-end:1rem;font-weight:600;">
+<div class="alert alert-warning no-print" data-alert-static="1" role="alert" style="display:block;margin-block-end:1rem;font-weight:600;">
   &#9888; {{ tr.t("sec.enforce_2fa_notice") }}
 </div>
 {% endif %}

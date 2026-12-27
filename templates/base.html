@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ tr.code() }}">
+<html lang="{{ tr.code() }}" data-close-label="{{ tr.t("common.close") }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -592,6 +592,22 @@
       background: var(--warning-soft);
       color: #92400e;
       border-color: var(--warning-border);
+    }
+    .alert-info {
+      background: #ecfeff;
+      color: #0e7490;
+      border-color: #a5f3fc;
+    }
+    .alert.is-dismissible {
+      display: flex !important;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: opacity 0.2s ease;
+    }
+    .alert-text {
+      flex: 1 1 auto;
+      min-width: 0;
     }
     .alert-dismissible {
       display: flex;
@@ -2846,6 +2862,8 @@
       .emp-actions-col,
       dialog,
       .alert,
+      .alert-close,
+      .alert-dismiss-btn,
       .dir-cols-popover {
         display: none !important;
       }
@@ -3205,6 +3223,7 @@
       color: var(--text-muted);
       white-space: nowrap;
     }
+    .alert-close,
     .alert-dismiss-btn {
       flex-shrink: 0;
       display: inline-flex;
@@ -3219,14 +3238,16 @@
       font-size: 1.25rem;
       font-weight: 700;
       line-height: 1;
-      opacity: 0.72;
+      opacity: 0.7;
       cursor: pointer;
       transition: opacity 0.15s ease, background-color 0.15s ease;
     }
+    .alert-close:hover,
     .alert-dismiss-btn:hover {
       opacity: 1;
       background: rgb(15 23 42 / 0.08);
     }
+    .alert-close:focus-visible,
     .alert-dismiss-btn:focus-visible {
       opacity: 1;
       outline: 2px solid currentColor;
@@ -3479,12 +3500,117 @@
       return data;
     }
 
+    function getAlertCloseLabel() {
+      return document.documentElement.dataset.closeLabel || 'Close';
+    }
+
+    function stripFlashQueryParams() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        let changed = false;
+        for (const k of ['saved', 'msg', 'policy_saved', 'lang_saved', 'recovery_left', 'reset']) {
+          if (params.has(k)) {
+            params.delete(k);
+            changed = true;
+          }
+        }
+        if (changed) {
+          const qs = params.toString();
+          window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+        }
+      } catch (_) {}
+    }
+
+    function dismissAlertElement(el, removeFromDom) {
+      if (!el || el.dataset.dismissing === '1') return;
+      el.dataset.dismissing = '1';
+      el.style.transition = 'opacity 0.2s ease';
+      el.style.opacity = '0';
+      stripFlashQueryParams();
+      setTimeout(() => {
+        delete el.dataset.dismissing;
+        if (removeFromDom) {
+          el.remove();
+        } else {
+          el.innerHTML = '';
+          el.className = 'alert';
+          el.style.opacity = '';
+        }
+      }, 200);
+    }
+
     function showAlert(id, message, type = 'error') {
       const el = document.getElementById(id);
       if (!el) return;
-      el.className = `alert alert-${type}`;
-      el.textContent = message || '';
+      delete el.dataset.dismissing;
+      el.style.opacity = '';
+      if (!message) {
+        el.className = 'alert';
+        el.innerHTML = '';
+        return;
+      }
+      el.className = `alert alert-${type} is-dismissible`;
+      el.innerHTML = '';
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'alert-text';
+      textSpan.textContent = message;
+      el.appendChild(textSpan);
+
+      const closeLabel = getAlertCloseLabel();
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'alert-close';
+      closeBtn.setAttribute('aria-label', closeLabel);
+      closeBtn.title = closeLabel;
+      closeBtn.innerHTML = '&times;';
+      closeBtn.addEventListener('click', () => dismissAlertElement(el, false));
+      el.appendChild(closeBtn);
     }
+
+    // Automatically add a clean close (×) button to server-rendered flash banners (skipping static notes)
+    document.addEventListener('DOMContentLoaded', () => {
+      const staticIds = new Set([
+        'course-overscheduled-alert',
+        'course-persistent-warnings',
+        'day-holiday-alert',
+        'scs-date-note',
+        'dr-preview-box'
+      ]);
+      const closeLabel = getAlertCloseLabel();
+      const candidates = document.querySelectorAll(
+        '.alert.alert-success, .alert.alert-error, .alert.alert-warning, .alert.alert-info'
+      );
+
+      for (const el of candidates) {
+        if (el.getAttribute('role') === 'note') continue;
+        if (el.dataset.alertStatic === '1') continue;
+        if (el.id && staticIds.has(el.id)) continue;
+        if (el.closest('#reports-warnings')) continue;
+        if (el.querySelector('.alert-close, .alert-dismiss-btn')) continue;
+        if (el.style.display === 'none' || !el.textContent.trim()) continue;
+
+        const textWrap = document.createElement('span');
+        textWrap.className = 'alert-text';
+        while (el.firstChild) {
+          textWrap.appendChild(el.firstChild);
+        }
+        el.appendChild(textWrap);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'alert-close';
+        closeBtn.setAttribute('aria-label', closeLabel);
+        closeBtn.title = closeLabel;
+        closeBtn.innerHTML = '&times;';
+        closeBtn.addEventListener('click', () => dismissAlertElement(el, true));
+        el.appendChild(closeBtn);
+        el.classList.add('is-dismissible');
+      }
+
+      // Clean one-shot URL flash params after rendering so page reload does not resurrect dismissed banners
+      stripFlashQueryParams();
+    });
 
     function formatDateIt(iso) {
       if (!iso || typeof iso !== 'string') return iso || '';
