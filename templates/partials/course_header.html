@@ -29,6 +29,16 @@
                 data-color-code="{{ header.color_code }}">
           {{ tr.t("cal.edit_course") }}
         </button>
+        {% if current_user.is_admin() %}
+        <button type="button"
+                class="btn btn-secondary btn-sm clone-course-btn no-print"
+                data-id="{{ header.id }}"
+                data-name="{{ header.name }}"
+                data-start-date="{{ header.start_date }}"
+                data-copy-suffix="{{ tr.t("clone.copy_suffix") }}">
+          &#10697; {{ tr.t("clone.btn") }}
+        </button>
+        {% endif %}
       </div>
       {% if !header.description.is_empty() %}
       <p style="margin:0.3rem 0 0;font-size:0.9rem;color:var(--text-muted);">{{ header.description }}</p>
@@ -176,9 +186,19 @@
             <span aria-hidden="true">&#128196;</span>
             <span>{{ tr.t("cal.export_csv") }}</span>
           </a>
+          <a href="/courses/{{ header.id }}/export.ics"
+             class="toolbar-dropdown-item">
+            <span aria-hidden="true">&#128197;</span>
+            <span>{{ tr.t("ical.export_btn") }}</span>
+          </a>
         </div>
       </div>
     </div>
+
+    <a href="/courses/{{ header.id }}/export.ics"
+       class="btn btn-secondary btn-sm no-print">
+      &#128197; {{ tr.t("ical.export_btn") }}
+    </a>
 
     <div class="toolbar-dropdown toolbar-dropdown-end">
       <button type="button"

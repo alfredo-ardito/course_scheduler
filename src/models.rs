@@ -495,6 +495,17 @@ pub struct CourseSubjectProgress {
     pub remaining_hours: Decimal,
 }
 
+impl CourseSubjectProgress {
+    pub fn cap_status(&self) -> &'static str {
+        crate::conflicts::compute_hours_cap_status(self.scheduled_hours, self.required_hours)
+            .as_str()
+    }
+
+    pub fn cap_pct(&self) -> i32 {
+        crate::conflicts::compute_hours_cap_pct(self.scheduled_hours, self.required_hours)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LinkCourseSubjectRequest {
     pub subject_id: i64,
@@ -592,6 +603,9 @@ pub struct ScheduleEntryView {
     pub end_time: NaiveTime,
     pub hours_count: Decimal,
     pub notes: Option<String>,
+    #[sqlx(skip)]
+    #[serde(default)]
+    pub conflicts: Vec<crate::conflicts::ConflictBadge>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -611,12 +625,43 @@ pub struct CreateScheduleEntry {
     pub collision_mode: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateScheduleEntry {
+    pub employee_id: i32,
+    pub subject_id: i32,
+    pub classroom_id: i32,
+    pub lesson_date: NaiveDate,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub start_time: NaiveTime,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub end_time: NaiveTime,
+    pub hours_count: Option<Decimal>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CheckConflictsQuery {
+    pub course_id: i32,
+    pub lesson_date: NaiveDate,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub start_time: NaiveTime,
+    #[serde(deserialize_with = "deserialize_flexible_time")]
+    pub end_time: NaiveTime,
+    pub subject_id: i32,
+    pub employee_id: i32,
+    pub classroom_id: i32,
+    #[serde(default)]
+    pub exclude_entry_id: Option<i32>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CreateScheduleOutcome {
     #[serde(flatten)]
     pub entry: ScheduleEntry,
     pub replaced_count: usize,
     pub shifted_count: usize,
+    #[serde(default)]
+    pub warnings: Vec<crate::conflicts::ConflictBadge>,
 }
 
 #[derive(Debug, Clone, Serialize)]

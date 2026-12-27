@@ -53,6 +53,19 @@
       </button>
     </div>
     <div class="calendar-legend">
+      {% if cal.conflict_lessons_count > 0 %}
+      <button type="button"
+              class="conflict-counter-btn no-print"
+              data-conflict-filter-toggle="1"
+              data-base-label="&#9888; {{ tr.t("conflict.counter_label") }}: {{ cal.conflict_lessons_count }}"
+              data-active-label="&#10005; {{ tr.t("conflict.filter_active") }} ({{ cal.conflict_lessons_count }})"
+              aria-pressed="false"
+              title="{{ tr.t("conflict.filter_title") }}">
+        &#9888; {{ tr.t("conflict.counter_label") }}: {{ cal.conflict_lessons_count }}
+      </button>
+      {% else %}
+      <span class="conflict-counter-clean no-print">&#10003; {{ tr.t("conflict.counter_label") }}: 0</span>
+      {% endif %}
       <span class="badge badge-warning">{{ tr.t("cal.legend_holiday") }}</span>
       <span class="badge badge-neutral">{{ tr.t("cal.legend_inactive") }}</span>
       <span>{{ tr.t("cal.legend_tap") }}</span>
@@ -100,7 +113,7 @@
       {% endif %}
 
       {% for e in day.entries %}
-      <div class="lesson-chip"
+      <div class="lesson-chip {% if e.has_danger_conflict %}has-conflict-danger has-any-conflict{% else if e.has_warning_conflict %}has-conflict-warning has-any-conflict{% endif %}"
            draggable="true"
            data-entry-chip="1"
            data-entry-id="{{ e.id }}"
@@ -113,10 +126,17 @@
            data-time="{{ e.time_window }}"
            data-color="{{ e.employee_color }}"
            style="--chip-color: {{ e.employee_color }};"
-           title="{{ e.time_window }} · {{ e.subject_name }} · {{ e.employee_name }}">
+           title="{{ e.time_window }} · {{ e.subject_name }} · {{ e.employee_name }}{% if !e.conflict_tooltip.is_empty() %} — {{ e.conflict_tooltip }}{% endif %}">
         <div class="lesson-chip-time">{{ e.time_window }}</div>
         <div class="lesson-chip-subject">{{ e.subject_name }}</div>
         <div class="lesson-chip-teacher">{{ e.employee_name }}</div>
+        {% if !e.conflicts.is_empty() %}
+        <div class="conflict-badge-row">
+          {% for c in e.conflicts %}
+          <span class="conflict-badge {% if c.severity == "danger" %}conflict-badge-danger{% else %}conflict-badge-warning{% endif %}" title="{{ c.detail }}">{% if c.severity == "danger" %}&#9888;{% else %}&#9432;{% endif %} {{ c.label }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
       </div>
       {% endfor %}
     </div>

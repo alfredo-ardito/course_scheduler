@@ -57,10 +57,25 @@
     </div>
   </div>
 
-  <div class="master-summary" role="status" aria-live="polite">
+  <div class="master-summary" role="status" aria-live="polite" style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
     <span>{{ tr.t("dash.showing") }} <strong>{{ cal.total_lessons }}</strong> {{ tr.t("master.lessons_word") }}</span>
     <span aria-hidden="true">·</span>
     <span><strong>{{ cal.total_hours }}</strong> {{ tr.t("master.total_hours_across") }} <strong>{{ cal.active_days }}</strong> {{ tr.t("master.active_days") }}</span>
+    {% if cal.conflict_lessons_count > 0 %}
+    <span aria-hidden="true" class="no-print">·</span>
+    <button type="button"
+            class="conflict-counter-btn no-print"
+            data-conflict-filter-toggle="1"
+            data-base-label="&#9888; {{ tr.t("conflict.counter_label") }}: {{ cal.conflict_lessons_count }}"
+            data-active-label="&#10005; {{ tr.t("conflict.filter_active") }} ({{ cal.conflict_lessons_count }})"
+            aria-pressed="false"
+            title="{{ tr.t("conflict.filter_title") }}">
+      &#9888; {{ tr.t("conflict.counter_label") }}: {{ cal.conflict_lessons_count }}
+    </button>
+    {% else %}
+    <span aria-hidden="true" class="no-print">·</span>
+    <span class="conflict-counter-clean no-print">&#10003; {{ tr.t("conflict.counter_label") }}: 0</span>
+    {% endif %}
   </div>
 
   {% if cal.layout == "holland" %}
@@ -82,10 +97,10 @@
             <span class="holland-holiday-pill" title="{{ day.holiday_name }}">{{ day.holiday_name }}</span>
             {% endif %}
             {% for e in day.entries %}
-            <a class="holland-lesson"
+            <a class="holland-lesson {% if e.has_danger_conflict %}has-conflict-danger has-any-conflict{% else if e.has_warning_conflict %}has-conflict-warning has-any-conflict{% endif %}"
                href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
                style="--chip-color: {{ e.course_color }};"
-               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
+               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}{% if !e.conflict_tooltip.is_empty() %} — {{ e.conflict_tooltip }}{% endif %}">
               {% if !cal.is_single_course %}
               <div class="holland-lesson-course"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {{ e.course_name }}</div>
               <div class="holland-lesson-row1">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
@@ -93,6 +108,13 @@
               {% else %}
               <div class="holland-lesson-row1"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
               <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% endif %}
+              {% if !e.conflicts.is_empty() %}
+              <div class="conflict-badge-row">
+                {% for c in e.conflicts %}
+                <span class="conflict-badge {% if c.severity == "danger" %}conflict-badge-danger{% else %}conflict-badge-warning{% endif %}" title="{{ c.detail }}">{% if c.severity == "danger" %}&#9888;{% else %}&#9432;{% endif %} {{ c.label }}</span>
+                {% endfor %}
+              </div>
               {% endif %}
             </a>
             {% endfor %}
@@ -113,10 +135,10 @@
             <span class="holland-holiday-pill" title="{{ day.holiday_name }}">{{ day.holiday_name }}</span>
             {% endif %}
             {% for e in day.entries %}
-            <a class="holland-lesson"
+            <a class="holland-lesson {% if e.has_danger_conflict %}has-conflict-danger has-any-conflict{% else if e.has_warning_conflict %}has-conflict-warning has-any-conflict{% endif %}"
                href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
                style="--chip-color: {{ e.course_color }};"
-               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
+               title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}{% if !e.conflict_tooltip.is_empty() %} — {{ e.conflict_tooltip }}{% endif %}">
               {% if !cal.is_single_course %}
               <div class="holland-lesson-course"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {{ e.course_name }}</div>
               <div class="holland-lesson-row1">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
@@ -124,6 +146,13 @@
               {% else %}
               <div class="holland-lesson-row1"><span class="holland-lesson-time">{{ e.start_time }}–{{ e.end_time }}</span> · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
               <div class="holland-lesson-row2">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+              {% endif %}
+              {% if !e.conflicts.is_empty() %}
+              <div class="conflict-badge-row">
+                {% for c in e.conflicts %}
+                <span class="conflict-badge {% if c.severity == "danger" %}conflict-badge-danger{% else %}conflict-badge-warning{% endif %}" title="{{ c.detail }}">{% if c.severity == "danger" %}&#9888;{% else %}&#9432;{% endif %} {{ c.label }}</span>
+                {% endfor %}
+              </div>
               {% endif %}
             </a>
             {% endfor %}
@@ -155,10 +184,10 @@
       {% endif %}
 
       {% for e in day.entries %}
-      <a class="lesson-chip"
+      <a class="lesson-chip {% if e.has_danger_conflict %}has-conflict-danger has-any-conflict{% else if e.has_warning_conflict %}has-conflict-warning has-any-conflict{% endif %}"
          href="/courses/{{ e.course_id }}?year={{ cal.year }}&month={{ cal.month }}"
          style="--chip-color: {% if cal.is_single_course %}{{ e.employee_color }}{% else %}{{ e.course_color }}{% endif %};"
-         title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}">
+         title="{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }} · {{ e.subject_name }} · {{ e.classroom_name }} · {{ e.employee_name }}{% if !e.conflict_tooltip.is_empty() %} — {{ e.conflict_tooltip }}{% endif %}">
         {% if !cal.is_single_course %}
         <div class="lesson-chip-time">{{ e.start_time }}–{{ e.end_time }} · {{ e.course_name }}</div>
         <div class="lesson-chip-subject">{% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
@@ -166,6 +195,13 @@
         {% else %}
         <div class="lesson-chip-subject">{{ e.start_time }}–{{ e.end_time }} · {% if cal.entry_order == "staff_first" %}{{ e.employee_name }}{% else %}{{ e.subject_name }}{% endif %}</div>
         <div class="lesson-chip-meta">{{ e.classroom_name }} · {% if cal.entry_order == "staff_first" %}{{ e.subject_name }}{% else %}{{ e.employee_name }}{% endif %}</div>
+        {% endif %}
+        {% if !e.conflicts.is_empty() %}
+        <div class="conflict-badge-row">
+          {% for c in e.conflicts %}
+          <span class="conflict-badge {% if c.severity == "danger" %}conflict-badge-danger{% else %}conflict-badge-warning{% endif %}" title="{{ c.detail }}">{% if c.severity == "danger" %}&#9888;{% else %}&#9432;{% endif %} {{ c.label }}</span>
+          {% endfor %}
+        </div>
         {% endif %}
       </a>
       {% endfor %}

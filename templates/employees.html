@@ -15,6 +15,14 @@
   </div>
 </div>
 
+<div id="import-summary-banner"
+     class="alert alert-success no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;">
+  <span id="import-summary-text"></span>
+  <button type="button" id="dismiss-import-banner" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
 <div class="dir-toolbar no-print"
@@ -35,7 +43,12 @@
     </div>
     <span class="dir-count-badge" aria-live="polite"></span>
   </div>
-  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="staff">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+    {% if current_user.is_admin() %}
+    <button type="button" class="btn btn-secondary btn-sm no-print" data-open-csv-import="staff">&#11014; {{ tr.t("import.btn") }}</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-export="staff">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  </div>
 </div>
 
 <div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
@@ -141,6 +154,12 @@
               &#9993; {{ tr.t("stud.email_btn") }}
             </button>
             {% endmatch %}
+            <a href="/staff/{{ row.employee.id }}/export.ics"
+               class="btn btn-secondary btn-sm no-print"
+               title="{{ tr.t("ical.export_btn") }}"
+               aria-label="{{ tr.t("ical.export_btn") }} — {{ row.employee.first_name }} {{ row.employee.last_name }}">
+              &#128197; .ics
+            </a>
             <button type="button"
                     class="btn btn-secondary btn-sm edit-emp-btn"
                     data-id="{{ row.employee.id }}"
@@ -348,6 +367,10 @@
     <button type="submit" form="edit-emp-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>
+
+{% if current_user.is_admin() %}
+{% include "partials/csv_import_modal.html" %}
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

@@ -61,7 +61,16 @@
               <button type="submit" class="btn btn-secondary btn-sm">{{ tr.t("common.save") }}</button>
             </form>
           </td>
-          <td><strong style="color:var(--primary);">{{ s.scheduled_hours }}h</strong></td>
+          <td>
+            <strong style="color:var(--primary);">{{ s.scheduled_hours }}h</strong>
+            {% if s.cap_status() == "overload" %}
+            <span class="conflict-badge conflict-badge-danger" style="margin-inline-start:0.35rem;">&#9888; {{ tr.t("conflict.badge_overload") }} ({{ s.cap_pct() }}%)</span>
+            {% else if s.cap_status() == "near_cap" %}
+            <span class="conflict-badge conflict-badge-warning" style="margin-inline-start:0.35rem;">&#9432; {{ tr.t("conflict.badge_near_cap") }} ({{ s.cap_pct() }}%)</span>
+            {% else if s.cap_status() == "complete" %}
+            <span class="conflict-badge conflict-badge-complete" style="margin-inline-start:0.35rem;">&#10003; {{ tr.t("conflict.badge_complete") }}</span>
+            {% endif %}
+          </td>
           <td><strong>{{ s.remaining_hours }}h</strong></td>
           <td>
             <button type="button"

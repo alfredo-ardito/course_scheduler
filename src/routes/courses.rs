@@ -3,9 +3,9 @@ use std::collections::{HashMap, HashSet};
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
-    Extension, Json, Router,
+    Extension, Form, Json, Router,
 };
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
@@ -109,6 +109,7 @@ pub fn router() -> Router<AppState> {
             post(replace_employee_course),
         )
         .route("/api/courses/{id}/export/csv", get(export_course_csv))
+        .route("/courses/{id}/clone", post(clone_course))
 }
 
 fn validate_active_weekdays(weekdays: &[i32]) -> Result<(), AppError> {
@@ -3799,4 +3800,305 @@ async fn shift_course_start(
         new_projected_end_date,
         conflicts: Vec::new(),
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct CloneCourseForm {
+    name: String,
+    start_date: NaiveDate,
+    include_subjects: Option<String>,
+    include_lessons: Option<String>,
+    skip_holidays_weekends: Option<String>,
+}
+
+fn form_flag_is_on(val: Option<&str>) -> bool {
+    matches!(
+        val.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1") | Some("true") | Some("on") | Some("yes")
+    )
+}
+
+fn is_weekend_or_holiday(date: NaiveDate, holidays: &[Holiday]) -> bool {
+    date.weekday().number_from_monday() >= 6 || holidays.iter().any(|h| h.matches_date(date))
+}
+
+/// Pure helper mapping distinct chronological lesson dates to their proportionally
+/// shifted target dates, optionally advancing past weekends & configured holidays
+/// while preserving chronological separation between distinct original dates.
+fn compute_cloned_date_map(
+    distinct_orig_dates: &[NaiveDate],
+    anchor_date: NaiveDate,
+    new_start_date: NaiveDate,
+    skip_holidays_weekends: bool,
+    holidays: &[Holiday],
+) -> (HashMap<NaiveDate, NaiveDate>, usize) {
+    let mut map = HashMap::new();
+    let mut dates_shifted: usize = 0;
+    let mut last_target: Option<NaiveDate> = None;
+
+    for &orig_d in distinct_orig_dates {
+        let proportional = new_start_date + (orig_d - anchor_date);
+        let mut target = proportional;
+
+        if skip_holidays_weekends {
+            if let Some(prev) = last_target {
+                if target <= prev {
+                    target = prev + Duration::days(1);
+                }
+            }
+            while is_weekend_or_holiday(target, holidays) {
+                target += Duration::days(1);
+            }
+            if target != proportional {
+                dates_shifted += 1;
+            }
+        }
+
+        last_target = Some(target);
+        map.insert(orig_d, target);
+    }
+
+    (map, dates_shifted)
+}
+
+#[derive(Debug, FromRow)]
+struct OrigScheduleRow {
+    employee_id: i32,
+    subject_id: i32,
+    classroom_id: i32,
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+    hours_count: Decimal,
+    notes: Option<String>,
+}
+
+async fn clone_course(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Form(form): Form<CloneCourseForm>,
+) -> Result<Response, AppError> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden(tr.t("clone.forbidden").to_string()));
+    }
+
+    let new_name = form.name.trim();
+    if new_name.is_empty() {
+        return Err(AppError::BadRequest(
+            "Course name is required.".to_string(),
+        ));
+    }
+
+    let include_subjects = form_flag_is_on(form.include_subjects.as_deref());
+    let include_lessons = form_flag_is_on(form.include_lessons.as_deref());
+    let skip_holidays_weekends = form_flag_is_on(form.skip_holidays_weekends.as_deref());
+
+    let mut tx = state.pool.begin().await?;
+
+    let orig = sqlx::query_as::<_, Course>(
+        "SELECT id, name, description, total_hours, classroom_hours, stage_hours,
+                start_date, session_type, daily_start_time, daily_hours,
+                classroom_id, active_weekdays, parent_course_id, color_code
+         FROM courses
+         WHERE id = $1",
+    )
+    .bind(course_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Course {course_id} not found.")))?;
+
+    let cloned = sqlx::query_as::<_, Course>(
+        "INSERT INTO courses (
+             name, description, total_hours, classroom_hours, stage_hours,
+             start_date, session_type, daily_start_time, daily_hours,
+             classroom_id, active_weekdays, parent_course_id, color_code
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         RETURNING id, name, description, total_hours, classroom_hours, stage_hours,
+                   start_date, session_type, daily_start_time, daily_hours,
+                   classroom_id, active_weekdays, parent_course_id, color_code",
+    )
+    .bind(new_name)
+    .bind(&orig.description)
+    .bind(orig.total_hours)
+    .bind(orig.classroom_hours)
+    .bind(orig.stage_hours)
+    .bind(form.start_date)
+    .bind(orig.session_type)
+    .bind(orig.daily_start_time)
+    .bind(orig.daily_hours)
+    .bind(orig.classroom_id)
+    .bind(&orig.active_weekdays)
+    .bind(orig.parent_course_id)
+    .bind(&orig.color_code)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let mut subjects_copied: u64 = 0;
+    if include_subjects {
+        let res = sqlx::query(
+            "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+             SELECT $1, subject_id, required_hours
+             FROM course_subjects
+             WHERE course_id = $2",
+        )
+        .bind(i64::from(cloned.id))
+        .bind(i64::from(orig.id))
+        .execute(&mut *tx)
+        .await?;
+        subjects_copied = res.rows_affected();
+    }
+
+    let mut lessons_created: usize = 0;
+    let mut dates_shifted: usize = 0;
+
+    if include_lessons {
+        let orig_lessons = sqlx::query_as::<_, OrigScheduleRow>(
+            "SELECT employee_id, subject_id, classroom_id, lesson_date,
+                    start_time, end_time, hours_count, notes
+             FROM schedule_entries
+             WHERE course_id = $1
+             ORDER BY lesson_date ASC, start_time ASC, id ASC",
+        )
+        .bind(orig.id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if !orig_lessons.is_empty() {
+            let holidays = if skip_holidays_weekends {
+                sqlx::query_as::<_, Holiday>(
+                    "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+                     FROM holidays",
+                )
+                .fetch_all(&mut *tx)
+                .await?
+            } else {
+                Vec::new()
+            };
+
+            let anchor_date = orig_lessons[0].lesson_date;
+            let mut distinct_dates: Vec<NaiveDate> = Vec::new();
+            for row in &orig_lessons {
+                if distinct_dates.last() != Some(&row.lesson_date) {
+                    distinct_dates.push(row.lesson_date);
+                }
+            }
+
+            let (date_map, shifted_cnt) = compute_cloned_date_map(
+                &distinct_dates,
+                anchor_date,
+                form.start_date,
+                skip_holidays_weekends,
+                &holidays,
+            );
+            dates_shifted = shifted_cnt;
+
+            for row in &orig_lessons {
+                let target_date = *date_map.get(&row.lesson_date).unwrap_or(&form.start_date);
+                sqlx::query(
+                    "INSERT INTO schedule_entries (
+                         course_id, employee_id, subject_id, classroom_id,
+                         lesson_date, start_time, end_time, hours_count, notes
+                     )
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                )
+                .bind(cloned.id)
+                .bind(row.employee_id)
+                .bind(row.subject_id)
+                .bind(row.classroom_id)
+                .bind(target_date)
+                .bind(row.start_time)
+                .bind(row.end_time)
+                .bind(row.hours_count)
+                .bind(&row.notes)
+                .execute(&mut *tx)
+                .await?;
+                lessons_created += 1;
+            }
+        }
+    }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CLONE",
+        "course",
+        Some(&cloned.id.to_string()),
+        &format!(
+            "Cloned course '{}' (#{}) -> '{}' (#{}) starting {} ({} subjects, {} lessons, {} dates shifted)",
+            orig.name,
+            orig.id,
+            cloned.name,
+            cloned.id,
+            format_date_it(cloned.start_date),
+            subjects_copied,
+            lessons_created,
+            dates_shifted
+        ),
+        None,
+        Some(json!({
+            "source_course_id": orig.id,
+            "cloned_course_id": cloned.id,
+            "new_name": cloned.name,
+            "new_start_date": cloned.start_date,
+            "include_subjects": include_subjects,
+            "subjects_copied": subjects_copied,
+            "include_lessons": include_lessons,
+            "lessons_created": lessons_created,
+            "skip_holidays_weekends": skip_holidays_weekends,
+            "dates_shifted": dates_shifted
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let target = format!(
+        "/courses/{}?cloned=1&lessons={}&shifted={}",
+        cloned.id, lessons_created, dates_shifted
+    );
+    Ok(Redirect::to(&target).into_response())
+}
+
+#[cfg(test)]
+mod clone_tests {
+    use super::*;
+
+    #[test]
+    fn cloned_dates_shift_proportionally_and_skip_weekends_and_holidays() {
+        let anchor = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(); // Tuesday
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(); // +2 days
+        let d3 = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap(); // +3 days
+
+        // New start: Thu 2026-12-24 -> +2 days = Sat Dec 26 (weekend + St Stephen),
+        // Dec 27 = Sun -> advances to Mon Dec 28; +3 days = Sun Dec 27 -> advances past Dec 28 to Tue Dec 29
+        let new_start = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+        let holidays = vec![Holiday {
+            id: 1,
+            name: "Christmas".to_string(),
+            day: 25,
+            month: 12,
+            year: None,
+            end_day: Some(26),
+            end_month: Some(12),
+            end_year: None,
+            is_recurring: true,
+        }];
+
+        let (map, shifted) = compute_cloned_date_map(
+            &[anchor, d2, d3],
+            anchor,
+            new_start,
+            true,
+            &holidays,
+        );
+
+        assert_eq!(map[&anchor], NaiveDate::from_ymd_opt(2026, 12, 24).unwrap());
+        assert_eq!(map[&d2], NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+        assert_eq!(map[&d3], NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+        assert_eq!(shifted, 2);
+    }
 }

@@ -188,6 +188,10 @@ pub struct CalendarEntryChip {
     pub classroom_name: String,
     pub lesson_date: String,
     pub time_window: String,
+    pub conflicts: Vec<crate::conflicts::ConflictBadge>,
+    pub has_danger_conflict: bool,
+    pub has_warning_conflict: bool,
+    pub conflict_tooltip: String,
 }
 
 pub struct CalendarDayView {
@@ -217,6 +221,7 @@ pub struct CalendarMonthView {
     pub next_month: u32,
     pub year_options: Vec<YearOption>,
     pub days: Vec<CalendarDayView>,
+    pub conflict_lessons_count: usize,
 }
 
 pub struct HolidayRowView {
@@ -299,6 +304,7 @@ struct CourseCalendarTemplate {
 #[template(path = "partials/course_header.html")]
 struct CourseHeaderPartialTemplate {
     tr: I18n,
+    current_user: AuthUser,
     header: CourseHeaderView,
 }
 
@@ -428,6 +434,10 @@ pub struct MasterEntryChip {
     pub start_time: String,
     pub end_time: String,
     pub hours_count: Decimal,
+    pub conflicts: Vec<crate::conflicts::ConflictBadge>,
+    pub has_danger_conflict: bool,
+    pub has_warning_conflict: bool,
+    pub conflict_tooltip: String,
 }
 
 #[derive(Clone)]
@@ -459,6 +469,7 @@ pub struct MasterCalendarMonthView {
     pub layout: &'static str,
     pub entry_order: &'static str,
     pub is_single_course: bool,
+    pub conflict_lessons_count: usize,
 }
 
 #[derive(Debug, FromRow)]
@@ -1208,8 +1219,25 @@ async fn build_calendar_month(
     .fetch_all(pool)
     .await?;
 
+    let mut conflicts_map =
+        crate::conflicts::detect_conflicts_for_range(pool, grid_start, grid_end, tr).await?;
+    let mut conflict_lessons_count: usize = 0;
+
     let mut entries_by_date: HashMap<NaiveDate, Vec<CalendarEntryChip>> = HashMap::new();
     for e in entries {
+        let conflicts = conflicts_map.remove(&e.id).unwrap_or_default();
+        let has_danger_conflict = conflicts.iter().any(|c| c.severity == "danger");
+        let has_warning_conflict = !has_danger_conflict && !conflicts.is_empty();
+        if !conflicts.is_empty() && e.lesson_date.month() == month && e.lesson_date.year() == year
+        {
+            conflict_lessons_count += 1;
+        }
+        let conflict_tooltip = conflicts
+            .iter()
+            .map(|c| c.detail.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+
         entries_by_date
             .entry(e.lesson_date)
             .or_default()
@@ -1227,6 +1255,10 @@ async fn build_calendar_month(
                     e.start_time.format("%H:%M"),
                     e.end_time.format("%H:%M")
                 ),
+                conflicts,
+                has_danger_conflict,
+                has_warning_conflict,
+                conflict_tooltip,
             });
     }
 
@@ -1276,6 +1308,7 @@ async fn build_calendar_month(
         next_month,
         year_options,
         days,
+        conflict_lessons_count,
     })
 }
 
@@ -1745,12 +1778,17 @@ async fn course_calendar_page(
 
 async fn course_header_partial(
     State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
     let header = build_course_header(&state.pool, &course, tr).await?;
-    Ok(HtmlTemplate(CourseHeaderPartialTemplate { tr, header }))
+    Ok(HtmlTemplate(CourseHeaderPartialTemplate {
+        tr,
+        current_user,
+        header,
+    }))
 }
 
 async fn course_calendar_partial(
@@ -2518,6 +2556,7 @@ async fn resolve_master_month(
 
 #[derive(Debug, FromRow)]
 struct MasterScheduleRow {
+    id: i32,
     course_id: i32,
     course_name: String,
     course_color: Option<String>,
@@ -2588,6 +2627,7 @@ async fn build_master_calendar(
 
     let rows = sqlx::query_as::<_, MasterScheduleRow>(
         "SELECT
+             se.id,
              se.course_id,
              c.name AS course_name,
              c.color_code AS course_color,
@@ -2622,16 +2662,32 @@ async fn build_master_calendar(
     .fetch_all(pool)
     .await?;
 
+    let mut conflicts_map =
+        crate::conflicts::detect_conflicts_for_range(pool, grid_start, grid_end, tr).await?;
+    let mut conflict_lessons_count: usize = 0;
+
     let mut total_lessons: usize = 0;
     let mut total_hours = Decimal::ZERO;
     let mut active_day_set: HashSet<NaiveDate> = HashSet::new();
     let mut entries_by_date: HashMap<NaiveDate, Vec<MasterEntryChip>> = HashMap::new();
 
     for r in rows {
+        let conflicts = conflicts_map.remove(&r.id).unwrap_or_default();
+        let has_danger_conflict = conflicts.iter().any(|c| c.severity == "danger");
+        let has_warning_conflict = !has_danger_conflict && !conflicts.is_empty();
+        let conflict_tooltip = conflicts
+            .iter()
+            .map(|c| c.detail.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+
         if r.lesson_date.year() == year && r.lesson_date.month() == month {
             total_lessons += 1;
             total_hours += r.hours_count;
             active_day_set.insert(r.lesson_date);
+            if !conflicts.is_empty() {
+                conflict_lessons_count += 1;
+            }
         }
         let course_short = abbreviate_course_name(&r.course_name);
         let course_color =
@@ -2651,6 +2707,10 @@ async fn build_master_calendar(
                 start_time: r.start_time.format("%H:%M").to_string(),
                 end_time: r.end_time.format("%H:%M").to_string(),
                 hours_count: r.hours_count,
+                conflicts,
+                has_danger_conflict,
+                has_warning_conflict,
+                conflict_tooltip,
             });
     }
 
@@ -2718,6 +2778,7 @@ async fn build_master_calendar(
         layout,
         entry_order,
         is_single_course: course_id.is_some(),
+        conflict_lessons_count,
     })
 }
 
@@ -2876,6 +2937,7 @@ fn filter_master_calendar_for_course(
         layout: base.layout,
         entry_order: base.entry_order,
         is_single_course: true,
+        conflict_lessons_count: 0,
     }
 }
 
@@ -5509,6 +5571,10 @@ mod master_calendar_tests {
                     start_time: "08:30".to_string(),
                     end_time: "12:30".to_string(),
                     hours_count: Decimal::from(4),
+                    conflicts: Vec::new(),
+                    has_danger_conflict: false,
+                    has_warning_conflict: false,
+                    conflict_tooltip: String::new(),
                 }]
             } else {
                 Vec::new()
@@ -5548,6 +5614,7 @@ mod master_calendar_tests {
             layout,
             entry_order,
             is_single_course,
+            conflict_lessons_count: 0,
         }
     }
 

@@ -17,6 +17,9 @@
     <a href="/employees" class="btn btn-secondary btn-sm">&larr; {{ tr.t("nav.employees") }}</a>
     <a href="/staffing" class="btn btn-secondary btn-sm">{{ tr.t("nav.staffing") }}</a>
     <a href="{{ csv_export_url }}" class="btn btn-secondary btn-sm">{{ tr.t("eh.export_csv") }}</a>
+    {% if selected_employee_id > 0 %}
+    <a href="/staff/{{ selected_employee_id }}/export.ics" class="btn btn-secondary btn-sm no-print">&#128197; {{ tr.t("ical.export_btn") }}</a>
+    {% endif %}
     <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">{{ tr.t("eh.print_btn") }}</button>
   </div>
 </div>
@@ -107,18 +110,19 @@
         <th scope="col">{{ tr.t("eh.col_used") }}</th>
         <th scope="col">{{ tr.t("eh.col_remaining") }}</th>
         <th scope="col" style="min-inline-size:165px;">{{ tr.t("eh.col_utilization") }}</th>
+        <th scope="col" class="no-print" style="text-align:right;white-space:nowrap;">{{ tr.t("common.actions") }}</th>
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
       <tr class="eh-summary-row" data-eh-toggle="eh-detail-{{ row.id }}" tabindex="0" aria-expanded="false">
-        <td>
-          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <td style="white-space:nowrap;">
+          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;">
             <span class="eh-chevron no-print" aria-hidden="true">&#9656;</span>
-            <span class="color-swatch" style="background:{{ row.color_code }};" aria-hidden="true"></span>
+            <span class="color-swatch" style="background:{{ row.color_code }};flex-shrink:0;" aria-hidden="true"></span>
             <strong>{{ row.full_name }}</strong>
             {% if row.has_shared_subjects %}
-            <span class="badge badge-neutral" style="font-size:0.7rem;">{{ tr.t("eh.shared_badge") }}</span>
+            <span class="badge badge-neutral" style="font-size:0.7rem;flex-shrink:0;">{{ tr.t("eh.shared_badge") }}</span>
             {% endif %}
           </div>
         </td>
@@ -152,9 +156,17 @@
             </span>
           </div>
         </td>
+        <td class="no-print" style="text-align:right;white-space:nowrap;">
+          <a href="/staff/{{ row.id }}/export.ics"
+             class="btn btn-secondary btn-sm"
+             onclick="event.stopPropagation();"
+             title="{{ tr.t("ical.export_btn") }}">
+            &#128197; {{ tr.t("ical.export_short") }}
+          </a>
+        </td>
       </tr>
       <tr id="eh-detail-{{ row.id }}" class="eh-detail-row" hidden>
-        <td colspan="6" style="padding:0.75rem 1rem 0.95rem 2.2rem;background:var(--surface-muted);">
+        <td colspan="7" style="padding:0.75rem 1rem 0.95rem 2.2rem;background:var(--surface-muted);">
           <div style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-block-end:0.5rem;">
             {{ tr.t("eh.breakdown_title") }} — {{ row.full_name }}
           </div>

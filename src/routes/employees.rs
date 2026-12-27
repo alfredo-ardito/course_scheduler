@@ -1,15 +1,19 @@
+use std::collections::HashSet;
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::{delete, get},
+    routing::{delete, get, post},
     Extension, Json, Router,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
     audit,
     auth::AuthUser,
     errors::AppError,
+    i18n::I18n,
     models::{
         CreateEmployee, Employee, EmployeeSubject, LinkEmployeeSubjectRequest, Subject,
         UpdateEmployee,
@@ -32,6 +36,7 @@ pub async fn ensure_contact_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/employees", get(list_employees).post(create_employee))
+        .route("/staff/import", post(import_staff_bulk))
         .route(
             "/api/employees/{id}",
             get(get_employee)
@@ -444,4 +449,141 @@ async fn unlink_employee_subject(
     tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkImportStaffRow {
+    first_name: Option<String>,
+    last_name: Option<String>,
+    email: Option<String>,
+    phone: Option<String>,
+    employment_type: Option<String>,
+    role_function: Option<String>,
+    contract_role: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkImportStaffRequest {
+    rows: Vec<BulkImportStaffRow>,
+}
+
+#[derive(Debug, Serialize)]
+struct BulkImportStaffSummary {
+    imported: usize,
+    skipped_duplicates: usize,
+    skipped_invalid: usize,
+}
+
+async fn import_staff_bulk(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<BulkImportStaffRequest>,
+) -> Result<(StatusCode, Json<BulkImportStaffSummary>), AppError> {
+    if !user.is_admin() {
+        return Err(AppError::Forbidden(tr.t("import.forbidden").to_string()));
+    }
+
+    let mut tx = state.pool.begin().await?;
+
+    let existing_emails: Vec<String> = sqlx::query_scalar(
+        "SELECT LOWER(BTRIM(email))
+         FROM employees
+         WHERE email IS NOT NULL AND BTRIM(email) <> ''",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut seen_emails: HashSet<String> = existing_emails.into_iter().collect();
+    let mut imported: usize = 0;
+    let mut skipped_duplicates: usize = 0;
+    let mut skipped_invalid: usize = 0;
+
+    for row in payload.rows {
+        let first_name = row.first_name.as_deref().map(str::trim).unwrap_or("");
+        let last_name = row.last_name.as_deref().map(str::trim).unwrap_or("");
+        if first_name.is_empty() || last_name.is_empty() {
+            skipped_invalid += 1;
+            continue;
+        }
+
+        let email = trim_opt(&row.email);
+        let phone = trim_opt(&row.phone);
+
+        if let Some(ref em) = email {
+            let norm = em.to_ascii_lowercase();
+            if !seen_emails.insert(norm) {
+                skipped_duplicates += 1;
+                continue;
+            }
+        }
+
+        let employment_type = match row
+            .employment_type
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_uppercase)
+            .as_deref()
+        {
+            Some("INTERNO") | Some("INTERNAL") => "INTERNO",
+            _ => "ESTERNO",
+        };
+
+        let role_function = trim_opt(&row.role_function).unwrap_or_else(|| "Docente".to_string());
+        let contract_role = trim_opt(&row.contract_role);
+        let profile_description = trim_opt(&row.notes);
+
+        sqlx::query(
+            "INSERT INTO employees (
+                 first_name, last_name, email, phone, color_code,
+                 employment_type, role_function, contract_role,
+                 holds_corporate_office, profile_description, assigned_units
+             )
+             VALUES ($1, $2, $3, $4, '#3B82F6', $5, $6, $7, FALSE, $8, NULL)",
+        )
+        .bind(first_name)
+        .bind(last_name)
+        .bind(&email)
+        .bind(&phone)
+        .bind(employment_type)
+        .bind(&role_function)
+        .bind(&contract_role)
+        .bind(&profile_description)
+        .execute(&mut *tx)
+        .await?;
+
+        imported += 1;
+    }
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "IMPORT",
+        "employee",
+        None,
+        &format!(
+            "Bulk CSV import: {} staff member(s) imported, {} duplicate(s) skipped, {} invalid skipped",
+            imported, skipped_duplicates, skipped_invalid
+        ),
+        None,
+        Some(json!({
+            "imported": imported,
+            "skipped_duplicates": skipped_duplicates,
+            "skipped_invalid": skipped_invalid
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(BulkImportStaffSummary {
+            imported,
+            skipped_duplicates,
+            skipped_invalid,
+        }),
+    ))
 }

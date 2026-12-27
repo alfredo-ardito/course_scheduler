@@ -6,17 +6,20 @@
 <div class="page-header">
   <div>
     <h1>{{ tr.t("audit.title") }}</h1>
-    <p class="subtitle">{{ tr.t("audit.subtitle") }}</p>
+    <p class="page-subtitle">{{ tr.t("audit.subtitle") }}</p>
   </div>
-  <div class="btn-group">
-    <a href="{{ csv_url }}" class="btn btn-secondary">
-      &#11015; {{ tr.t("audit.export_csv") }}
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+    <span class="badge badge-neutral">{{ tr.t("audit.total_badge") }}: {{ total_count }}</span>
+    {% if total_pages > 1 %}
+    <a href="{{ csv_url }}" class="btn btn-secondary btn-sm no-print">
+      &#11015; {{ tr.t("audit.export_all_csv") }}
     </a>
+    {% endif %}
   </div>
 </div>
 
-<section class="card" style="margin-block-end:1.25rem;">
-  <form id="audit-filter-form" method="GET" action="/admin/audit-log" class="audit-filter-grid">
+<section class="card no-print" style="margin-block-end:1rem;">
+  <form id="audit-filter-form" method="GET" action="/settings/audit-logs" class="audit-filter-grid">
     <div class="form-group" style="margin:0;">
       <label for="audit-from-display">{{ tr.t("audit.filter_from") }}</label>
       <div class="it-date-input-wrap">
@@ -69,7 +72,7 @@
 
     <div class="form-group" style="margin:0;">
       <label for="audit-filter-user">{{ tr.t("audit.filter_user") }}</label>
-      <select id="audit-filter-user" name="username">
+      <select id="audit-filter-user" name="username" onchange="this.form.requestSubmit()">
         <option value="">{{ tr.t("audit.filter_all") }}</option>
         {% for uname in available_usernames %}
         <option value="{{ uname }}" {% if filter_username == uname.as_str() %}selected{% endif %}>{{ uname }}</option>
@@ -79,7 +82,7 @@
 
     <div class="form-group" style="margin:0;">
       <label for="audit-filter-action">{{ tr.t("audit.filter_action") }}</label>
-      <select id="audit-filter-action" name="action">
+      <select id="audit-filter-action" name="action" onchange="this.form.requestSubmit()">
         <option value="">{{ tr.t("audit.filter_all") }}</option>
         {% for item in available_actions %}
         <option value="{{ item.0 }}" {% if filter_action == item.0.as_str() %}selected{% endif %}>{{ item.1 }}</option>
@@ -89,7 +92,7 @@
 
     <div class="form-group" style="margin:0;">
       <label for="audit-filter-entity">{{ tr.t("audit.filter_entity") }}</label>
-      <select id="audit-filter-entity" name="entity_type">
+      <select id="audit-filter-entity" name="entity_type" onchange="this.form.requestSubmit()">
         <option value="">{{ tr.t("audit.filter_all") }}</option>
         {% for item in available_entity_types %}
         <option value="{{ item.0 }}" {% if filter_entity_type == item.0.as_str() %}selected{% endif %}>{{ item.1 }}</option>
@@ -97,137 +100,123 @@
       </select>
     </div>
 
-    <div class="form-group" style="margin:0;">
-      <label for="audit-filter-q">{{ tr.t("audit.filter_search") }}</label>
-      <input type="search"
-             id="audit-filter-q"
-             name="q"
-             value="{{ filter_q }}"
-             placeholder="{{ tr.t("audit.filter_search_placeholder") }}">
-    </div>
+    {% if !filter_q.is_empty() %}
+    <input type="hidden" name="q" value="{{ filter_q }}">
+    {% endif %}
 
     <div class="audit-filter-actions">
-      <button type="submit" class="btn btn-primary">{{ tr.t("audit.apply_filters") }}</button>
+      <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("audit.apply_filters") }}</button>
       {% if has_filters %}
-      <a href="/admin/audit-log" class="btn btn-secondary">{{ tr.t("audit.reset_filters") }}</a>
+      <a href="/settings/audit-logs" class="btn btn-secondary btn-sm">{{ tr.t("audit.reset_filters") }}</a>
       {% endif %}
     </div>
   </form>
 </section>
 
-<section class="card" style="padding:0;overflow:hidden;">
-  <div class="audit-meta-bar">
-    <div id="audit-table-caption" class="audit-meta-summary">
-      {% if total_count == 0 %}
-        {{ tr.t("audit.empty_count") }}
-      {% else %}
-        {{ tr.t("audit.showing") }} <strong>{{ showing_from }}&ndash;{{ showing_to }}</strong> {{ tr.t("audit.of") }} <strong>{{ total_count }}</strong>
-      {% endif %}
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="audit-logs-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_audit_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_audit_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
     </div>
-    {% if total_pages > 1 %}
-    <nav class="audit-pagination" aria-label="Pagination">
-      {% if !prev_url.is_empty() %}
-      <a href="{{ prev_url }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("audit.prev") }}</a>
-      {% else %}
-      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">&larr; {{ tr.t("audit.prev") }}</span>
-      {% endif %}
-      <span class="audit-page-indicator">{{ tr.t("audit.page") }} {{ page }} / {{ total_pages }}</span>
-      {% if !next_url.is_empty() %}
-      <a href="{{ next_url }}" class="btn btn-secondary btn-sm">{{ tr.t("audit.next") }} &rarr;</a>
-      {% else %}
-      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">{{ tr.t("audit.next") }} &rarr;</span>
-      {% endif %}
-    </nav>
-    {% endif %}
+    <span class="dir-count-badge" aria-live="polite"></span>
   </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="audit_logs">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
 
-  {% if entries.is_empty() %}
-  <div style="padding:2rem 1.25rem;text-align:center;color:var(--text-muted);">
-    {{ tr.t("audit.empty") }}
-  </div>
-  {% else %}
-  <div tabindex="0" role="region" aria-labelledby="audit-table-caption" class="audit-table-wrapper">
-    <table class="audit-table"
-           style="--lbl-time:'{{ tr.t("audit.col_time") }}';--lbl-user:'{{ tr.t("audit.col_user") }}';--lbl-action:'{{ tr.t("audit.col_action") }}';--lbl-entity:'{{ tr.t("audit.col_entity") }}';--lbl-summary:'{{ tr.t("audit.col_summary") }}';--lbl-details:'{{ tr.t("audit.col_details") }}';">
-      <thead>
-        <tr>
-          <th scope="col">{{ tr.t("audit.col_time") }}</th>
-          <th scope="col">{{ tr.t("audit.col_user") }}</th>
-          <th scope="col">{{ tr.t("audit.col_action") }}</th>
-          <th scope="col">{{ tr.t("audit.col_entity") }}</th>
-          <th scope="col">{{ tr.t("audit.col_summary") }}</th>
-          <th scope="col">{{ tr.t("audit.col_details") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in entries %}
-        <tr>
-          <th scope="row" class="audit-cell-time">
-            <span>{{ row.timestamp_display }}</span>
-            <span class="audit-row-id">#{{ row.id }}</span>
-          </th>
-          <td class="audit-cell-user"><strong>{{ row.username }}</strong></td>
-          <td class="audit-cell-action">
-            <span class="badge {{ row.action_badge_class }}" title="{{ row.action }}">{{ row.action_label }}</span>
-          </td>
-          <td class="audit-cell-entity">
-            <span class="audit-entity-type">{{ row.entity_label }}</span>
-            {% if !row.entity_id.is_empty() %}
-            <code class="audit-entity-id">#{{ row.entity_id }}</code>
-            {% endif %}
-          </td>
-          <td class="audit-cell-summary">{{ row.summary }}</td>
-          <td class="audit-cell-details">
-            {% if row.has_details %}
-            <details class="audit-details">
-              <summary>{{ tr.t("audit.view_json") }}</summary>
-              <div class="audit-json-panels">
-                {% if !row.old_data_pretty.is_empty() %}
-                <div>
-                  <div class="audit-json-label">{{ tr.t("audit.old_data") }}</div>
-                  <pre class="audit-json-pre">{{ row.old_data_pretty }}</pre>
-                </div>
-                {% endif %}
-                {% if !row.new_data_pretty.is_empty() %}
-                <div>
-                  <div class="audit-json-label">{{ tr.t("audit.new_data") }}</div>
-                  <pre class="audit-json-pre">{{ row.new_data_pretty }}</pre>
-                </div>
-                {% endif %}
+<div tabindex="0" role="region" aria-labelledby="audit-logs-caption" class="table-wrap table-wrapper">
+  <table id="audit-logs-table">
+    <caption id="audit-logs-caption">{{ tr.t("audit.recent_caption") }} ({{ entries.len() }})</caption>
+    <thead>
+      <tr>
+        <th scope="col">{{ tr.t("audit.col_time") }}</th>
+        <th scope="col">{{ tr.t("audit.col_user") }}</th>
+        <th scope="col">{{ tr.t("audit.col_action") }}</th>
+        <th scope="col">{{ tr.t("audit.col_entity") }}</th>
+        <th scope="col">{{ tr.t("audit.col_details") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if entries.is_empty() %}
+      <tr>
+        <td colspan="5" class="empty-state">{{ tr.t("audit.empty") }}</td>
+      </tr>
+      {% else %}
+      {% for row in entries %}
+      <tr data-dir-row="1">
+        <td style="white-space:nowrap;font-variant-numeric:tabular-nums;" data-export-val="{{ row.timestamp_display }}">
+          <span>{{ row.timestamp_display }}</span>
+          <span class="audit-row-id">#{{ row.id }}</span>
+        </td>
+        <td><strong>{{ row.username }}</strong></td>
+        <td style="white-space:nowrap;">
+          <span class="badge {{ row.action_badge_class }}" title="{{ row.action }}">{{ row.action_label }}</span>
+        </td>
+        <td style="white-space:nowrap;">
+          <span class="audit-entity-type">{{ row.entity_label }}</span>
+          {% if !row.entity_id.is_empty() %}
+          <code class="audit-entity-id">#{{ row.entity_id }}</code>
+          {% endif %}
+        </td>
+        <td data-export-val="{{ row.summary }}" style="min-inline-size:260px;">
+          <div style="word-break:break-word;">{{ row.summary }}</div>
+          {% if row.has_details %}
+          <details class="audit-details no-print" style="margin-top:0.35rem;">
+            <summary>{{ tr.t("audit.view_json") }}</summary>
+            <div class="audit-json-panels">
+              {% if !row.old_data_pretty.is_empty() %}
+              <div>
+                <div class="audit-json-label">{{ tr.t("audit.old_data") }}</div>
+                <pre class="audit-json-pre">{{ row.old_data_pretty }}</pre>
               </div>
-            </details>
-            {% else %}
-            <span style="color:var(--text-muted);">&mdash;</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
+              {% endif %}
+              {% if !row.new_data_pretty.is_empty() %}
+              <div>
+                <div class="audit-json-label">{{ tr.t("audit.new_data") }}</div>
+                <pre class="audit-json-pre">{{ row.new_data_pretty }}</pre>
+              </div>
+              {% endif %}
+            </div>
+          </details>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
 
-  {% if total_pages > 1 %}
-  <div class="audit-meta-bar audit-meta-bar-bottom">
-    <div class="audit-meta-summary">
-      {{ tr.t("audit.showing") }} <strong>{{ showing_from }}&ndash;{{ showing_to }}</strong> {{ tr.t("audit.of") }} <strong>{{ total_count }}</strong>
-    </div>
-    <nav class="audit-pagination" aria-label="Pagination">
-      {% if !prev_url.is_empty() %}
-      <a href="{{ prev_url }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("audit.prev") }}</a>
-      {% else %}
-      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">&larr; {{ tr.t("audit.prev") }}</span>
-      {% endif %}
-      <span class="audit-page-indicator">{{ tr.t("audit.page") }} {{ page }} / {{ total_pages }}</span>
-      {% if !next_url.is_empty() %}
-      <a href="{{ next_url }}" class="btn btn-secondary btn-sm">{{ tr.t("audit.next") }} &rarr;</a>
-      {% else %}
-      <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">{{ tr.t("audit.next") }} &rarr;</span>
-      {% endif %}
-    </nav>
+{% if total_pages > 1 %}
+<div class="audit-meta-bar audit-meta-bar-bottom no-print" style="margin-top:0.75rem;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);">
+  <div class="audit-meta-summary">
+    {{ tr.t("audit.showing") }} <strong>{{ showing_from }}&ndash;{{ showing_to }}</strong> {{ tr.t("audit.of") }} <strong>{{ total_count }}</strong>
   </div>
-  {% endif %}
-</section>
+  <nav class="audit-pagination" aria-label="Pagination">
+    {% if !prev_url.is_empty() %}
+    <a href="{{ prev_url }}" class="btn btn-secondary btn-sm">&larr; {{ tr.t("audit.prev") }}</a>
+    {% else %}
+    <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">&larr; {{ tr.t("audit.prev") }}</span>
+    {% endif %}
+    <span class="audit-page-indicator">{{ tr.t("audit.page") }} {{ page }} / {{ total_pages }}</span>
+    {% if !next_url.is_empty() %}
+    <a href="{{ next_url }}" class="btn btn-secondary btn-sm">{{ tr.t("audit.next") }} &rarr;</a>
+    {% else %}
+    <span class="btn btn-secondary btn-sm" aria-disabled="true" style="opacity:0.45;pointer-events:none;">{{ tr.t("audit.next") }} &rarr;</span>
+    {% endif %}
+  </nav>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

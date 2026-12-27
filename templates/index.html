@@ -125,6 +125,16 @@
                     data-color-code="{{ c.color_code }}">
               {{ tr.t("common.edit") }}
             </button>
+            {% if current_user.is_admin() %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm clone-course-btn no-print"
+                    data-id="{{ c.id }}"
+                    data-name="{{ c.name }}"
+                    data-start-date="{{ c.start_date }}"
+                    data-copy-suffix="{{ tr.t("clone.copy_suffix") }}">
+              &#10697; {{ tr.t("clone.btn") }}
+            </button>
+            {% endif %}
           </div>
           <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">{{ tr.t("common.delete") }}</button>
         </div>
@@ -217,6 +227,16 @@
                     data-color-code="{{ c.color_code }}">
               {{ tr.t("common.edit") }}
             </button>
+            {% if current_user.is_admin() %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm clone-course-btn no-print"
+                    data-id="{{ c.id }}"
+                    data-name="{{ c.name }}"
+                    data-start-date="{{ c.start_date }}"
+                    data-copy-suffix="{{ tr.t("clone.copy_suffix") }}">
+              &#10697; {{ tr.t("clone.btn") }}
+            </button>
+            {% endif %}
           </div>
           <button type="button" class="btn btn-danger btn-sm delete-course-btn" data-url="/api/courses/{{ c.id }}">{{ tr.t("common.delete") }}</button>
         </div>
@@ -336,6 +356,9 @@
 </dialog>
 
 {% include "partials/edit_course_modal.html" %}
+{% if current_user.is_admin() %}
+{% include "partials/clone_course_modal.html" %}
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

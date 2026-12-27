@@ -10,6 +10,16 @@
   {% include "partials/course_header.html" %}
 </div>
 
+<div id="clone-success-banner"
+     class="alert alert-success no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;"
+     data-tpl-lessons="{{ tr.t("clone.success_banner") }}"
+     data-tpl-none="{{ tr.t("clone.success_no_lessons") }}">
+  <span id="clone-success-text"></span>
+  <button type="button" id="dismiss-clone-banner" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
 <div id="calendar-action-alert" class="alert" role="status" aria-live="polite"></div>
 
 <section class="card" style="margin-block-end:1.25rem;" aria-label="Course Monthly Calendar">
@@ -96,12 +106,13 @@
 
     <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;">
 
-    <h2 style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
+    <h2 id="sched-form-heading" style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
       {{ tr.t("cal.add_new_lesson") }}
     </h2>
 
     <form id="schedule-form" class="form-grid" action="/api/schedule" method="POST">
       <input type="hidden" id="sched-date" name="lesson_date">
+      <input type="hidden" id="sched-edit-id" value="">
 
       <div class="form-row">
         <div class="field">
@@ -144,16 +155,22 @@
         <label for="sched-notes">{{ tr.t("common.notes") }}</label>
         <input id="sched-notes" name="notes" type="text" placeholder="{{ tr.t("cal.notes_placeholder") }}">
       </div>
+
+      <div id="sched-conflict-banner" class="sched-conflict-banner" role="alert" aria-live="polite" hidden></div>
     </form>
   </div>
 
   <div class="dialog-footer">
     <button type="button" id="cancel-day-modal" class="btn btn-secondary">{{ tr.t("common.close") }}</button>
-    <button type="submit" form="schedule-form" class="btn btn-primary">{{ tr.t("cal.schedule_submit") }}</button>
+    <button type="button" id="sched-cancel-edit-btn" class="btn btn-secondary" hidden>{{ tr.t("conflict.cancel_edit") }}</button>
+    <button type="submit" id="sched-submit-btn" form="schedule-form" class="btn btn-primary">{{ tr.t("cal.schedule_submit") }}</button>
   </div>
 </dialog>
 
 {% include "partials/edit_course_modal.html" %}
+{% if current_user.is_admin() %}
+{% include "partials/clone_course_modal.html" %}
+{% endif %}
 
 <dialog id="clear-calendar-dialog" closedby="any" aria-labelledby="clear-cal-title">
   <div class="dialog-header">
@@ -662,6 +679,7 @@
   </div>
   <div class="dialog-footer" style="flex-wrap:wrap;">
     <button type="button" id="cancel-slot-collision" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-coll-allow-btn" class="btn btn-secondary">{{ tr.t("conflict.allow_overlap_btn") }}</button>
     <button type="button" id="confirm-coll-overwrite-btn" class="btn btn-danger">{{ tr.t("coll.overwrite_btn") }}</button>
     <button type="button" id="confirm-coll-shift-btn" class="btn btn-primary">{{ tr.t("coll.shift_btn") }}</button>
   </div>
@@ -812,6 +830,17 @@
      data-success="{{ tr.t("swap.success") }}"
      data-same-entry="{{ tr.t("swap.same_entry") }}"
      data-delete-btn="{{ tr.t("common.delete") }}"
+     data-edit-btn="{{ tr.t("common.edit") }}"
+     data-add-new-lesson="{{ tr.t("cal.add_new_lesson") }}"
+     data-schedule-submit="{{ tr.t("cal.schedule_submit") }}"
+     data-edit-lesson-title="{{ tr.t("conflict.edit_lesson_title") }}"
+     data-update-submit="{{ tr.t("conflict.update_submit") }}"
+     data-conflict-warning-title="{{ tr.t("conflict.modal_warning_title") }}"
+     data-conflict-save-note="{{ tr.t("conflict.modal_save_note") }}"
+     data-saved-with-warnings="{{ tr.t("conflict.saved_with_warnings") }}"
+     data-updated-with-warnings="{{ tr.t("conflict.updated_with_warnings") }}"
+     data-updated-ok="{{ tr.t("conflict.updated_ok") }}"
+     data-allow-overlap-success="{{ tr.t("conflict.allow_overlap_success") }}"
      data-close-label="{{ tr.t("common.close") }}"
      data-shift-btn="{{ tr.t("shift.btn") }}"
      data-shift-with-another="{{ tr.t("shift.with_another") }}"
@@ -1512,8 +1541,105 @@
 
   syncSwapUI();
 
+  const schedEditIdInput = document.getElementById('sched-edit-id');
+  const schedFormHeading = document.getElementById('sched-form-heading');
+  const schedSubmitBtn = document.getElementById('sched-submit-btn');
+  const schedCancelEditBtn = document.getElementById('sched-cancel-edit-btn');
+  const schedConflictBanner = document.getElementById('sched-conflict-banner');
+  let conflictCheckSeq = 0;
+
+  function renderModalConflictBanner(warnings, hasDanger) {
+    if (!schedConflictBanner) return;
+    if (!warnings || warnings.length === 0) {
+      schedConflictBanner.hidden = true;
+      schedConflictBanner.innerHTML = '';
+      schedConflictBanner.classList.remove('is-danger');
+      return;
+    }
+    schedConflictBanner.classList.toggle('is-danger', Boolean(hasDanger));
+    schedConflictBanner.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.className = 'sched-conflict-banner-title';
+    title.textContent = `⚠ ${SWAP_I18N.conflictWarningTitle || 'Conflict / Overload Warning'}`;
+    schedConflictBanner.appendChild(title);
+
+    const ul = document.createElement('ul');
+    for (const w of warnings) {
+      const li = document.createElement('li');
+      const badge = document.createElement('span');
+      badge.className = `conflict-badge ${w.severity === 'danger' ? 'conflict-badge-danger' : 'conflict-badge-warning'}`;
+      badge.style.marginInlineEnd = '0.35rem';
+      badge.textContent = w.label;
+      li.appendChild(badge);
+      li.appendChild(document.createTextNode(w.detail));
+      ul.appendChild(li);
+    }
+    schedConflictBanner.appendChild(ul);
+
+    const note = document.createElement('div');
+    note.className = 'sched-conflict-banner-note';
+    note.textContent = SWAP_I18N.conflictSaveNote || 'You can still save this lesson — conflicts will remain highlighted on the calendar.';
+    schedConflictBanner.appendChild(note);
+    schedConflictBanner.hidden = false;
+  }
+
+  async function checkLiveModalConflicts() {
+    if (!schedConflictBanner) return;
+    const lessonDate = schedDateInput.value;
+    const startTime = schedStartInput.value;
+    const endTime = schedEndInput.value;
+    const subjectId = parseInt(schedSubjectSelect.value, 10);
+    const employeeId = parseInt(schedEmployeeSelect.value, 10);
+    const classroomId = parseInt(schedClassroomSelect.value, 10);
+
+    if (!lessonDate || !startTime || !endTime || endTime <= startTime || !subjectId || !employeeId || !classroomId) {
+      renderModalConflictBanner([], false);
+      return;
+    }
+
+    const seq = ++conflictCheckSeq;
+    const params = new URLSearchParams({
+      course_id: String(COURSE_ID),
+      lesson_date: lessonDate,
+      start_time: startTime,
+      end_time: endTime,
+      subject_id: String(subjectId),
+      employee_id: String(employeeId),
+      classroom_id: String(classroomId)
+    });
+    const editId = schedEditIdInput?.value ? parseInt(schedEditIdInput.value, 10) : 0;
+    if (editId > 0) params.set('exclude_entry_id', String(editId));
+
+    try {
+      const data = await apiRequest(`/api/schedule/check-conflicts?${params.toString()}`, 'GET');
+      if (seq !== conflictCheckSeq) return;
+      renderModalConflictBanner(data.warnings || [], Boolean(data.has_danger));
+    } catch (_) {
+      if (seq === conflictCheckSeq) renderModalConflictBanner([], false);
+    }
+  }
+
+  function resetLessonEditMode() {
+    if (schedEditIdInput) schedEditIdInput.value = '';
+    if (schedFormHeading) schedFormHeading.textContent = SWAP_I18N.addNewLesson || 'Add New Lesson';
+    if (schedSubmitBtn) schedSubmitBtn.textContent = SWAP_I18N.scheduleSubmit || 'Schedule Lesson';
+    if (schedCancelEditBtn) schedCancelEditBtn.hidden = true;
+  }
+
+  schedCancelEditBtn?.addEventListener('click', async () => {
+    resetLessonEditMode();
+    schedStartInput.value = defaultStart;
+    schedEndInput.value = defaultEnd;
+    document.getElementById('sched-notes').value = '';
+    await loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
+    checkLiveModalConflicts();
+  });
+
   async function openDayModal(isoDate, holidayName, isActiveWeekday) {
     showAlert('day-modal-alert', '');
+    resetLessonEditMode();
+    renderModalConflictBanner([], false);
     dayTitle.textContent = `Schedule for ${formatDateIt(isoDate)}`;
     schedDateInput.value = isoDate;
     schedStartInput.value = defaultStart;
@@ -1586,6 +1712,19 @@
 
         info.appendChild(title);
         info.appendChild(meta);
+
+        if (Array.isArray(entry.conflicts) && entry.conflicts.length > 0) {
+          const badgeRow = document.createElement('div');
+          badgeRow.className = 'conflict-badge-row';
+          for (const c of entry.conflicts) {
+            const b = document.createElement('span');
+            b.className = `conflict-badge ${c.severity === 'danger' ? 'conflict-badge-danger' : 'conflict-badge-warning'}`;
+            b.title = c.detail || '';
+            b.textContent = `${c.severity === 'danger' ? '⚠' : 'ℹ'} ${c.label}`;
+            badgeRow.appendChild(b);
+          }
+          info.appendChild(badgeRow);
+        }
 
         const activeSwapSrc = getSwapSource();
         const entryInfo = {
@@ -1668,6 +1807,37 @@
           }
         });
 
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-secondary btn-sm';
+        editBtn.textContent = `✎ ${SWAP_I18N.editBtn || 'Edit'}`;
+        editBtn.addEventListener('click', async () => {
+          showAlert('day-modal-alert', '');
+          if (schedEditIdInput) schedEditIdInput.value = String(entry.id);
+          if (schedFormHeading) {
+            schedFormHeading.textContent = `${SWAP_I18N.editLessonTitle || 'Edit lesson'} #${entry.id}`;
+          }
+          if (schedSubmitBtn) schedSubmitBtn.textContent = SWAP_I18N.updateSubmit || 'Save Changes';
+          if (schedCancelEditBtn) schedCancelEditBtn.hidden = false;
+
+          schedDateInput.value = isoDate;
+          schedStartInput.value = entry.start_time.slice(0, 5);
+          schedEndInput.value = entry.end_time.slice(0, 5);
+          schedSubjectSelect.value = String(entry.subject_id);
+          document.getElementById('sched-notes').value = entry.notes || '';
+          await loadAvailability(
+            isoDate,
+            schedStartInput.value,
+            schedEndInput.value,
+            String(entry.subject_id),
+            String(entry.employee_id),
+            String(entry.classroom_id)
+          );
+          checkLiveModalConflicts();
+          schedStartInput.focus();
+        });
+
+        actions.appendChild(editBtn);
         actions.appendChild(swapBtn);
         actions.appendChild(shiftBtn);
         if (entry.employee_id && entry.employee_id > 0) {
@@ -1700,15 +1870,16 @@
     }
   }
 
-  async function loadAvailability(isoDate, startTime, endTime, subjectId) {
+  async function loadAvailability(isoDate, startTime, endTime, subjectId, forceEmpId, forceRoomId) {
     if (!isoDate || !startTime || !endTime || endTime <= startTime) {
       employeeHint.textContent = 'End time must be after start time.';
       roomHint.textContent = '';
+      renderModalConflictBanner([], false);
       return;
     }
 
-    const prevEmp = schedEmployeeSelect.value;
-    const prevRoom = schedClassroomSelect.value;
+    const prevEmp = forceEmpId || schedEmployeeSelect.value;
+    const prevRoom = forceRoomId || schedClassroomSelect.value;
 
     let url = `/api/availability?date=${encodeURIComponent(isoDate)}&start_time=${encodeURIComponent(startTime)}&end_time=${encodeURIComponent(endTime)}&course_id=${COURSE_ID}`;
     if (subjectId) {
@@ -1742,8 +1913,8 @@
           opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag}${sameCourseTag}`;
         } else {
           busyEmployees++;
-          opt.disabled = true;
-          opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag} — Busy: ${emp.conflict_info || 'Booked'}`;
+          opt.dataset.busy = '1';
+          opt.textContent = `⚠ ${emp.first_name} ${emp.last_name}${roleTag}${qualTag} — Busy: ${emp.conflict_info || 'Booked'}`;
         }
         return opt;
       };
@@ -1771,7 +1942,7 @@
         }
       }
 
-      if (prevEmp && [...schedEmployeeSelect.options].some((o) => o.value === prevEmp && !o.disabled)) {
+      if (prevEmp && [...schedEmployeeSelect.options].some((o) => o.value === prevEmp)) {
         schedEmployeeSelect.value = prevEmp;
       }
 
@@ -1779,7 +1950,7 @@
         ? `${qualifiedCount} qualified for this subject. `
         : '';
       employeeHint.textContent = busyEmployees > 0
-        ? `${qualHint}${busyEmployees} employee(s) booked during ${startTime}–${endTime} (disabled).`
+        ? `${qualHint}${busyEmployees} employee(s) booked during ${startTime}–${endTime} (marked ⚠).`
         : `${qualHint}All employees available in this time window.`;
 
       schedClassroomSelect.innerHTML = '';
@@ -1799,19 +1970,20 @@
           opt.textContent = (r.capacity ? `${r.name} (${r.capacity} seats)` : r.name) + sameCourseTag;
         } else {
           busyRooms++;
-          opt.disabled = true;
-          opt.textContent = `${r.name} — Busy: ${r.conflict_info || 'Booked'}`;
+          opt.dataset.busy = '1';
+          opt.textContent = `⚠ ${r.name} — Busy: ${r.conflict_info || 'Booked'}`;
         }
         schedClassroomSelect.appendChild(opt);
       }
 
       const preferredRoom = prevRoom || (defaultClassroomId ? String(defaultClassroomId) : '');
-      if (preferredRoom && [...schedClassroomSelect.options].some((o) => o.value === preferredRoom && !o.disabled)) {
+      if (preferredRoom && [...schedClassroomSelect.options].some((o) => o.value === preferredRoom)) {
         schedClassroomSelect.value = preferredRoom;
       }
       roomHint.textContent = busyRooms > 0
-        ? `${busyRooms} classroom(s) already booked during ${startTime}–${endTime} (disabled above).`
+        ? `${busyRooms} classroom(s) already booked during ${startTime}–${endTime} (marked ⚠).`
         : 'All classrooms available in this time window.';
+      checkLiveModalConflicts();
     } catch (err) {
       showAlert('day-modal-alert', err.message, 'error');
     }
@@ -1826,6 +1998,12 @@
   schedSubjectSelect.addEventListener('change', () => {
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });
+  schedEmployeeSelect.addEventListener('change', () => {
+    checkLiveModalConflicts();
+  });
+  schedClassroomSelect.addEventListener('change', () => {
+    checkLiveModalConflicts();
+  });
 
   // --- Slot Collision Modal (Overwrite vs. Shift Right) ---
   const slotCollisionDialog = document.getElementById('slot-collision-dialog');
@@ -1836,6 +2014,7 @@
   const collShiftSummary = document.getElementById('coll-shift-summary');
   const collShiftPreviewWrap = document.getElementById('coll-shift-preview-wrap');
   const collShiftTbody = document.getElementById('coll-shift-tbody');
+  const collAllowBtn = document.getElementById('confirm-coll-allow-btn');
   const collOverwriteBtn = document.getElementById('confirm-coll-overwrite-btn');
   const collShiftBtn = document.getElementById('confirm-coll-shift-btn');
   let pendingCollisionPayload = null;
@@ -1984,15 +2163,15 @@
   async function resolveSlotCollision(mode) {
     if (!pendingCollisionPayload) return;
     showAlert('coll-modal-alert', '');
-    const activeBtn = mode === 'overwrite' ? collOverwriteBtn : collShiftBtn;
-    const otherBtn = mode === 'overwrite' ? collShiftBtn : collOverwriteBtn;
+    const activeBtn = mode === 'overwrite' ? collOverwriteBtn : (mode === 'allow' ? collAllowBtn : collShiftBtn);
+    const otherBtns = [collAllowBtn, collOverwriteBtn, collShiftBtn].filter((b) => b && b !== activeBtn);
     const origActiveText = activeBtn.textContent;
-    const prevOtherDisabled = otherBtn.disabled;
+    const prevStates = otherBtns.map((b) => b.disabled);
     activeBtn.disabled = true;
-    otherBtn.disabled = true;
+    otherBtns.forEach((b) => { b.disabled = true; });
     activeBtn.textContent = mode === 'overwrite'
       ? (SWAP_I18N.collOverwritingBtn || 'Overwriting...')
-      : (SWAP_I18N.collShiftingBtn || 'Shifting...');
+      : (mode === 'allow' ? '...' : (SWAP_I18N.collShiftingBtn || 'Shifting...'));
 
     try {
       const res = await apiRequest('/api/schedule', 'POST', {
@@ -2004,20 +2183,25 @@
       slotCollisionDialog.close();
       dayModal.close();
       document.getElementById('sched-notes').value = '';
+      const warns = Array.isArray(res.warnings) ? res.warnings : [];
+      const warnDetails = warns.map((w) => w.detail);
       const msg = mode === 'overwrite'
         ? `${SWAP_I18N.collOverwriteSuccess || 'Lesson overwritten successfully.'} (${dateStr})`
-        : `${SWAP_I18N.collShiftSuccessPrefix || 'Lesson inserted and'} ${res.shifted_count || 0} ${SWAP_I18N.collShiftSuccessSuffix || 'lesson(s) shifted forward by 1 active day.'} (${dateStr})`;
-      showCalendarActionBanner(msg, [], 'success');
+        : (mode === 'allow'
+            ? `${SWAP_I18N.allowOverlapSuccess || 'Lesson saved with overlap flagged.'} (${dateStr})`
+            : `${SWAP_I18N.collShiftSuccessPrefix || 'Lesson inserted and'} ${res.shifted_count || 0} ${SWAP_I18N.collShiftSuccessSuffix || 'lesson(s) shifted forward by 1 active day.'} (${dateStr})`);
+      showCalendarActionBanner(msg, warnDetails, warnDetails.length > 0 ? 'warning' : 'success');
       if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
     } catch (err) {
       showAlert('coll-modal-alert', err.message, 'error');
       activeBtn.disabled = false;
-      otherBtn.disabled = prevOtherDisabled;
+      otherBtns.forEach((b, idx) => { b.disabled = prevStates[idx]; });
     } finally {
       activeBtn.textContent = origActiveText;
     }
   }
 
+  collAllowBtn?.addEventListener('click', () => resolveSlotCollision('allow'));
   collOverwriteBtn?.addEventListener('click', () => resolveSlotCollision('overwrite'));
   collShiftBtn?.addEventListener('click', () => resolveSlotCollision('shift'));
 
@@ -2025,6 +2209,7 @@
     e.preventDefault();
     showAlert('day-modal-alert', '');
     const f = new FormData(e.target);
+    const editId = schedEditIdInput?.value ? parseInt(schedEditIdInput.value, 10) : 0;
     const payload = {
       course_id: COURSE_ID,
       lesson_date: f.get('lesson_date'),
@@ -2036,8 +2221,10 @@
       notes: f.get('notes').trim() || null
     };
     try {
-      const res = await fetch('/api/schedule', {
-        method: 'POST',
+      const url = editId > 0 ? `/api/schedule/${editId}` : '/api/schedule';
+      const method = editId > 0 ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -2058,7 +2245,23 @@
         throw new Error((data && data.error) || `Request failed (HTTP ${res.status})`);
       }
 
-      showAlert('day-modal-alert', 'Lesson scheduled successfully.', 'success');
+      const warns = Array.isArray(data?.warnings) ? data.warnings : [];
+      if (warns.length > 0) {
+        const prefix = editId > 0
+          ? (SWAP_I18N.updatedWithWarnings || 'Lesson updated with warnings:')
+          : (SWAP_I18N.savedWithWarnings || 'Lesson saved with warnings:');
+        const details = warns.map((w) => `[${w.label}] ${w.detail}`).join(' ');
+        showAlert('day-modal-alert', `${prefix} ${details}`, 'warning');
+        showCalendarActionBanner(prefix, warns.map((w) => w.detail), 'warning');
+      } else {
+        showAlert(
+          'day-modal-alert',
+          editId > 0 ? (SWAP_I18N.updatedOk || 'Lesson updated successfully.') : 'Lesson scheduled successfully.',
+          'success'
+        );
+      }
+
+      resetLessonEditMode();
       document.getElementById('sched-notes').value = '';
       if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
       await Promise.all([
@@ -2070,6 +2273,35 @@
       showAlert('day-modal-alert', err.message, 'error');
     }
   });
+
+  // Show dismissible success banner when arriving from Course Clone
+  (function initCloneBanner() {
+    const banner = document.getElementById('clone-success-banner');
+    const textEl = document.getElementById('clone-success-text');
+    const closeBtn = document.getElementById('dismiss-clone-banner');
+    if (!banner || !textEl) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('cloned') === '1') {
+      const lessons = parseInt(params.get('lessons') || '0', 10) || 0;
+      const shifted = parseInt(params.get('shifted') || '0', 10) || 0;
+      const tpl = lessons > 0 ? (banner.dataset.tplLessons || '') : (banner.dataset.tplNone || '');
+      textEl.textContent = tpl
+        .replace('{lessons}', String(lessons))
+        .replace('{shifted}', String(shifted));
+      banner.style.display = 'flex';
+    }
+    closeBtn?.addEventListener('click', () => {
+      banner.remove();
+      try {
+        const clean = new URLSearchParams(window.location.search);
+        clean.delete('cloned');
+        clean.delete('lessons');
+        clean.delete('shifted');
+        const qs = clean.toString();
+        window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+      } catch (_) {}
+    });
+  })();
 
   // Helper for collapsible disclosure sections
   function wireDisclosure(toggleId, panelId, iconId) {

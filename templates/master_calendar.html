@@ -200,11 +200,18 @@
     <h1>{{ tr.t("master.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("master.subtitle") }}</p>
   </div>
-  <a id="mc-print-poster-btn"
-     href="/calendar/print?month={{ cal.month_ym }}"
-     class="btn btn-primary">
-    {{ tr.t("master.print_poster") }}
-  </a>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;" class="no-print">
+    <a id="mc-export-ics-btn"
+       href="/schedule/export.ics?month={{ cal.month_ym }}"
+       class="btn btn-secondary">
+      &#128197; {{ tr.t("ical.export_btn") }}
+    </a>
+    <a id="mc-print-poster-btn"
+       href="/calendar/print?month={{ cal.month_ym }}"
+       class="btn btn-primary">
+      {{ tr.t("master.print_poster") }}
+    </a>
+  </div>
 </div>
 
 <section class="card" style="margin-block-end:1.15rem;" aria-label="Calendar Filters">
@@ -293,6 +300,7 @@
   const layoutSel = document.getElementById('mc-layout');
   const orderSel = document.getElementById('mc-entry-order');
   const printPosterBtn = document.getElementById('mc-print-poster-btn');
+  const exportIcsBtn = document.getElementById('mc-export-ics-btn');
 
   function readMasterPrefs() {
     try {
@@ -345,6 +353,16 @@
       if (saved.compact === '1') pParams.set('compact', '1');
       if (!courseId && saved.page_per_course === '1') pParams.set('page_per_course', '1');
       printPosterBtn.href = `/calendar/print?${pParams.toString()}`;
+    }
+
+    if (exportIcsBtn) {
+      const icsParams = new URLSearchParams();
+      if (m) icsParams.set('month', m);
+      if (courseId) icsParams.set('course_id', courseId);
+      if (roomId) icsParams.set('classroom_id', roomId);
+      if (empId) icsParams.set('employee_id', empId);
+      if (sess && sess !== 'ALL') icsParams.set('session', sess);
+      exportIcsBtn.href = `/schedule/export.ics?${icsParams.toString()}`;
     }
   }
 

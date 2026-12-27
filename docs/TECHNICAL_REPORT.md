@@ -62,11 +62,13 @@ course-scheduler/
 │   ├── DEPLOY.md                  # Production deployment & Nginx Proxy Manager guide
 │   └── TECHNICAL_REPORT.md        # This technical report
 ├── src/
-│   ├── main.rs                    # AppState, PgPool setup, optional SmtpConfig, middleware stack, graceful shutdown
-│   ├── auth.rs                    # Login/logout, /login/2fa, /settings/security, Argon2, sessions, RBAC, /account/password, /users (+ edit & reset-2fa), /forgot-password & /reset-password
+│   ├── main.rs                    # AppState, PgPool setup, optional SmtpConfig, /health JSON probe, middleware stack, graceful shutdown
+│   ├── auth.rs                    # Login/logout, /login/2fa, rate limiter, /settings/security (+ superuser 2FA policy), Argon2, sessions, RBAC, /users, /forgot-password & /reset-password
 │   ├── totp.rs                    # Pure-Rust RFC 6238 TOTP (HMAC-SHA1), Base32, one-time recovery codes & ISO/IEC 18004 QR SVG generator
-│   ├── audit.rs                   # Application-level audit_logs helper, /admin/audit-log UI & CSV export
-│   ├── email.rs                   # Optional SMTP config, async lettre PDF mailer, email_logs schema & /admin/email-logs UI
+│   ├── conflicts.rs               # Shared real-time conflict & overload detection engine (clashes, holidays, >=90% near-cap, >100% overload)
+│   ├── ical.rs                    # Pure-Rust RFC 5545 iCal (.ics) generator (Europe/Rome VTIMEZONE, CRLF, 75-octet UTF-8 folding)
+│   ├── audit.rs                   # Application-level audit_logs helper, /settings/audit-logs read-only viewer & CSV export
+│   ├── email.rs                   # Optional SMTP config, async lettre PDF mailer, email_logs schema & /settings/email-logs UI + SMTP test
 │   ├── pdf.rs                     # Pure-Rust in-memory A4 PDF generator (printpdf) for course & teacher schedules
 │   ├── i18n.rs                    # IT/EN dictionary, dd-mm-yyyy date helpers, /lang/{code} middleware/route
 │   ├── errors.rs                  # AppError -> HTTP status & JSON mapping (incl. PG 23P01, 23505, 23503)
@@ -78,30 +80,30 @@ course-scheduler/
 │       ├── course_students.rs     # /courses/{id}/students UI, unified enrollments+course_students roster, CRUD & CSV import
 │       ├── reports.rs             # /reports executive dashboard + courses/teachers CSV exports
 │       ├── backup.rs              # Admin-only /admin/backup-restore, /admin/backup (.sql.gz), /admin/restore
-│       ├── courses.rs             # Course CRUD, projections, auto-distribute, bulk/shift/delete/time/replace ops, CSV
-│       ├── schedule.rs            # Single-entry creation (with Overwrite/Shift collision modes), swap, ripple shift, availability
-│       ├── employees.rs           # Employee CRUD (incl. email/phone) & employee_subjects qualification links
+│       ├── courses.rs             # Course CRUD, projections, auto-distribute, one-click /courses/{id}/clone, bulk/shift/delete/time/replace ops, CSV
+│       ├── schedule.rs            # Single-entry create/update (Overwrite/Shift/Allow modes), /api/schedule/check-conflicts, swap, ripple shift, availability
+│       ├── employees.rs           # Employee CRUD (incl. email/phone), /staff/import bulk CSV, & employee_subjects qualification links
 │       ├── subjects.rs            # Subject CRUD (CLASSROOM / STAGE / ORIENTAMENTO / STARTUP)
 │       ├── classrooms.rs          # Classroom CRUD
-│       ├── students.rs            # Directory Student CRUD
+│       ├── students.rs            # Directory Student CRUD & /students/import bulk CSV
 │       ├── holidays.rs            # Single-day & date-range recurring/specific holiday CRUD
 │       └── school.rs              # Organization settings, host_companies CRUD (+ email/phone) & host-company email dispatch
 └── templates/
-    ├── base.html                  # Shared layout, single-row desktop navbar, mobile drawer, global CSS & JS helpers
-    ├── index.html                 # Project-grouped, color-coded Courses dashboard
-    ├── course_calendar.html       # Interactive course calendar, context menu, and all scheduling modals
+    ├── base.html                  # Shared layout, single-row desktop navbar, mobile drawer, global CSS, CSV parser & JS helpers
+    ├── index.html                 # Project-grouped, color-coded Courses dashboard (+ Clone modal trigger)
+    ├── course_calendar.html       # Interactive course calendar, context menu, conflict badges & all scheduling modals
     ├── course_matrix.html         # Interactive monthly spreadsheet editor (Staff/Subject rows, Quick-Fill)
     ├── course_matrix_print.html   # Clean A4 auto-apply two-row toolbar Matrix Print view
     ├── course_students.html       # Per-course unified student roster (Directory enrollments + course_students + CSV import)
-    ├── master_calendar.html       # School-wide calendar (Standard Grid / Holland Calendar, Entry Order, HTMX filters)
+    ├── master_calendar.html       # School-wide calendar (Standard Grid / Holland Calendar, Entry Order, conflict filter, iCal export)
     ├── master_calendar_print.html # Clean A4 Master Calendar print/poster view (Grid/Holland, Compact Mode, 1 page/course, Email Staff)
     ├── course_print.html          # Clean A4 Course Print Preview (2-row auto-apply filters, All/Group by month, CSV, unified Send Email)
     ├── reports.html               # Executive Reports & Overview dashboard
     ├── staffing.html              # Course Staffing & missing-teacher overview
-    ├── employee_hours.html        # Employee Assigned / Used / Remaining hours summary
+    ├── employee_hours.html        # Employee Assigned / Used / Remaining hours summary (dedicated right-aligned Actions column for iCal)
     ├── employees.html / subjects.html / classrooms.html / students.html / host_companies.html / holidays.html / school.html
     ├── users.html / change_password.html / security.html / admin_backup.html / admin_audit_log.html / admin_email_logs.html / login.html / login_2fa.html / forgot_password.html / reset_password.html / help.html
-    └── partials/                  # HTMX-swappable header, calendar grids, subjects, enrollments, host companies, edit modal
+    └── partials/                  # HTMX-swappable header, calendar grids, subjects, enrollments, host companies, edit/clone/CSV-import modals
 ```
 
 ---
@@ -120,15 +122,13 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
 - **`holidays`**: Unified table supporting single-day and *From → To* date ranges, both annual recurring (`is_recurring = TRUE`, including year-wrap ranges such as Dec 20 – Jan 6) and specific-year closures, guarded by check constraints and partial unique indexes.
 - **`courses`**: Course metadata, `total_hours`, `classroom_hours`, `stage_hours`, `start_date`, `session_type` (`MORNING` / `AFTERNOON`), `daily_start_time`, `daily_hours`, `classroom_id`, `active_weekdays INT[]`, `parent_course_id` (grouping main courses with afternoon tracks), and `color_code`.
 - **`course_subjects`** & **`employee_subjects`**: Per-course required subject hours and per-employee subject qualifications.
-- **`schedule_entries`**: Scheduled lessons containing a stored generated timestamp range:
+- **`schedule_entries`**: Scheduled lessons containing a stored generated timestamp range indexed with GiST (`idx_schedule_entries_lesson_range`) for fast overlap queries:
   ```sql
   lesson_range TSRANGE GENERATED ALWAYS AS (
       tsrange(lesson_date + start_time, lesson_date + end_time, '[)')
   ) STORED
   ```
-  Enforced by two GiST exclusion constraints:
-  - `no_employee_overlap`: `EXCLUDE USING gist (employee_id WITH =, lesson_range WITH &&)`
-  - `no_classroom_overlap`: `EXCLUDE USING gist (classroom_id WITH =, lesson_range WITH &&)`
+  Legacy hard GiST exclusion constraints (`no_employee_overlap`, `no_classroom_overlap`) are dropped idempotently on startup (`conflicts::ensure_soft_conflict_schema`) so schedulers can intentionally override overlaps when needed while `src/conflicts.rs` flags all clashes and overloads visually across every calendar view.
 - **`course_progress` (View)**: Dynamically aggregates `scheduled_hours` and `remaining_hours` (`total_hours - scheduled_hours`) per course.
 - **`users`**, **`sessions`**, **`password_reset_tokens`**, **`user_recovery_codes`**, & **`pending_2fa_sessions`**:
   - `users`: Authentication accounts (`role IN ('ADMIN', 'STAFF')`, optional `email` with partial unique index `idx_users_email_unique` on `LOWER(BTRIM(email)) WHERE email IS NOT NULL AND BTRIM(email) <> ''`, optional mobile `phone` ready for future SMS/WhatsApp integration, `is_active`, Argon2 `password_hash`, optional `preferred_language TEXT` constrained to `'it'`, `'en'`, or `NULL` for organization default, plus optional TOTP 2FA columns `totp_secret TEXT`, `totp_enabled BOOLEAN NOT NULL DEFAULT FALSE`, and `totp_confirmed_at TIMESTAMPTZ`).
@@ -164,6 +164,17 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
    - `POST /api/courses/{id}/schedule/update-times`: Bulk-updates start/end times with total-hours delta preview and conflict checks.
    - `POST /api/courses/{id}/schedule/replace-employee`: Bulk-reassigns lessons from one employee to another (filtered by date range, subject, and role), accessible both from the toolbar and pre-filled directly from any lesson's context menu.
    - `POST /api/courses/{id}/schedule/delete-range`: Filtered deletion with mandatory filter guard and preview breakdown.
+8. **Real-Time Conflict & Overload Detection (`src/conflicts.rs`, `GET /api/schedule/check-conflicts`, `PUT /api/schedule/{id}`)**:
+   - Shared pure-Rust conflict-checking helper reused across Course Calendar, Master Calendar (Grid & Holland), Course Subjects, `GET /api/schedule`, `GET /api/schedule/check-conflicts`, `POST /api/schedule` (including `collision_mode: "allow"`), and `PUT /api/schedule/{id}`.
+   - Batched range detection (`detect_conflicts_for_range`) and candidate lesson preview (`check_candidate_lesson_conflicts`) flag:
+     - **Instructor Clash** (`Conflitto Docente`, red), **Room Clash** (`Conflitto Aula`, red), and **Group Clash** (`Conflitto Corso`, red) on overlapping time windows (`start_time < other.end_time AND end_time > other.start_time`) across any course on the same date.
+     - **Holiday / Closure Warning** (`Festività`, amber) matching both fixed recurring `MM-DD` and specific/date-range entries in `holidays`.
+     - **Hours Cap / Overload**: compares scheduled vs. planned subject/module and course hours (`>= 90%` & `< 100%` → amber **Near Cap**, `== 100%` → green **Complete** on the subjects table and clean on lesson chips, `> 100%` → red **Overload**). Normal non-conflicting lessons render clean with zero badges.
+   - Calendar headers display a clickable `Conflicts: N` / `Conflitti: N` filter pill (`.no-print`), and the Create / Edit Lesson modal shows a live inline yellow/red warning banner with exact conflict details while keeping saves non-blocking and recording conflict warnings in `audit_logs`.
+9. **One-Click Course Cloning (`POST /courses/{id}/clone`)**:
+   - Restricted to `ADMIN` users (`403 Forbidden` otherwise) and wrapped in a single PostgreSQL transaction (atomic rollback on failure).
+   - Duplicates the course metadata, optionally copies linked `course_subjects`, and optionally clones `schedule_entries` shifted proportionally from the original course's first lesson date to the chosen **New Start Date**.
+   - When **Skip configured holidays & weekends** is checked, `compute_cloned_date_map` advances any shifted date landing on Saturday/Sunday or a configured `holidays` entry to the next valid working day while preserving original start/end times and preventing distinct original dates from collapsing onto the same day. Records a `CLONE` entry in `audit_logs` and redirects to `/courses/{new_id}?cloned=1&lessons=N&shifted=M` with a dismissible success banner.
 
 ---
 
@@ -180,7 +191,10 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 - **Consistent `dd-mm-yyyy` Date Handling**: Custom `dd-mm-yyyy` display/parser controls paired with native calendar pickers ensure Italian date formatting even on `en-US` browsers.
 - **Reports & Analytics**:
   - **Reports & Overview (`/reports`)**: Live KPI cards, clickable Warnings & Health Checks panel, client-side filterable Course Progress table, tabbed **By Teacher** (expandable per-course breakdown) & **By Subject** views, UTF-8 BOM CSV exports (`/reports/export/courses.csv`, `/reports/export/teachers.csv`), and print styles.
-  - **Staffing (`/staffing`) & Employee Hours (`/employees/hours`)**: Subject coverage alerts, deduplicated shared-subject KPIs, utilization bars, and CSV/print exports.
+  - **Directory CSV Import with Preview (`POST /students/import`, `POST /staff/import`, `templates/partials/csv_import_modal.html`)**: `ADMIN`-only (`403` for non-admins) two-step bulk import modal opened from **`Import CSV`** next to **`Export CSV`** in `.dir-toolbar.no-print` on both `/students` and `/employees`. Uses a shared RFC-4180 client-side parser (`window.parseCsvText` in `templates/base.html`) handling UTF-8 with or without BOM and auto-detecting `,` and `;` delimiters, displaying a preview table flagging duplicate emails (amber, against existing records and in-file duplicates) and missing required fields (red) before committing inside a single PostgreSQL transaction, skipping invalid/duplicate rows, logging an `IMPORT` entry in `audit_logs`, and showing a dismissible summary banner.
+  - **Read-Only Audit Log Viewer (`GET /settings/audit-logs`, `src/audit.rs`, `templates/admin_audit_log.html`)**: `ADMIN`-only (`403 Forbidden` for non-admins, with `/admin/audit-log` kept as a backward-compatible alias), querying the latest **200** `audit_logs` rows per page ordered by timestamp descending, with server-side date-range (`From`/`To`), user, action, and entity filters, shared client-side instant search (`data-dir-toolbar="audit-logs-table"`), live count badge, expandable JSON before/after snapshots, and filtered UTF-8 BOM CSV export (`audit_logs_YYYY-MM-DD.csv`). All filter/toolbar controls hide under `@media print`.
+  - **One-Click Pure-Rust RFC 5545 iCal (`.ics`) Export (`src/ical.rs`)**: Authenticated routes `GET /courses/{id}/export.ics`, `GET /staff/{id}/export.ics`, and `GET /schedule/export.ics` (honoring active Master Calendar filters) generate RFC 5545 calendars in pure Rust (zero new crates) with strict CRLF (`\r\n`) endings, `,`/`;`/`\`/newline escaping, UTF-8–safe 75-octet line folding, an embedded `VTIMEZONE` for `Europe/Rome` (`DTSTART;TZID=Europe/Rome` / `DTEND;TZID=Europe/Rome`), stable `UID:lesson-<id>@<host>`, `DTSTAMP` (UTC), `SUMMARY`, `LOCATION`, and localized `DESCRIPTION`. Export buttons appear on the Course header/export menu, Master Calendar header, Employees directory, and in a dedicated right-aligned **`ACTIONS`** column (`.no-print`, with `onclick="event.stopPropagation();"` and `colspan="7"` on expanded detail rows) on the **Employee Hours / Staffing** table (`templates/employee_hours.html`) so rows remain compact and single-line without toggling the accordion on click.
+  - **Staffing (`/staffing`) & Employee Hours (`/employees/hours`)**: Subject coverage alerts, deduplicated shared-subject KPIs, utilization bars, dedicated right-aligned `ACTIONS` column for per-staff `.ics` export (hidden in print), and CSV/print exports.
 - **Spreadsheet Matrix View & Print (`/courses/{id}/matrix`, `/courses/{id}/matrix/print`)**:
   - Horizontal monthly scheduling grid (`1–31`, sticky `TOT HRS` column and totals footer) built directly on `schedule_entries`, switchable between **Staff** (`Personale`) and **Subject** (`Materia`) rows with independent `show_subject` / `show_teacher` subtitle toggles, `hide_empty` filtering, Quick-Fill mode, and per-course `localStorage` persistence (`matrix_prefs_{id}`, `matrix_print_prefs_{id}`).
   - **Matrix Print** opens in the **same browser tab** (returning via **← Back to Matrix**), features a standardized **two-row print toolbar** with **auto-apply on change** (no Apply button), a `Last Course Month` shortcut, optional per-month page breaks, and clean fixed **A4** scaling (`Landscape` default / `Portrait` selector).
@@ -200,7 +214,7 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
   - **Optional SMTP Configuration (`.env` / `src/email.rs`)**: Reads `SMTP_HOST`, `SMTP_PORT` (default `587`), `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` via `SmtpConfig::from_env()`. The application starts cleanly even if SMTP is unconfigured and surfaces a clear bilingual warning when an email action is attempted.
   - **Pure-Rust In-Memory PDF Generator (`src/pdf.rs`)**: Built with `printpdf 0.7`, generating multi-page A4 course schedules (`All`, single-month `All`, and `Group by month` modes with balanced `8.5pt` standalone day numbers, dynamic Staff/Subject column hiding, and header filter lines) and monthly teacher schedules directly into `Vec<u8>` in memory with zero temporary files and zero external binaries (no Chromium, no `weasyprint`, no `wkhtmltopdf`), preserving the minimal Docker runtime image.
   - **Staff Contacts & One-Click Teacher Schedule Email**: Optional `email` and mobile `phone` columns on `employees` (displayed with missing-email indicators and an inline **`✉ Email`** button on `/employees`), paired with **Email Schedule** (`POST /master-calendar/email-staff`) on `/calendar/print` whenever filtered to a single staff member.
-  - **Unified Student Roster, Multi-Recipient `Send Email` Modal & Email Logs**: `/courses/{id}/students` manages `course_students` (`full_name`, `email`, `phone`, add/edit/delete + comma/semicolon CSV import) unified seamlessly with `enrollments JOIN students`. On Row 2 of `/courses/{id}/print`, a single **`Send Email`** (`Invia Email`) button opens a unified modal (`POST /courses/{id}/print/email`) with three recipient sections—**Students** (**Select All / None**, disabled `(no email)` rows), **Staff** (**Select All / None**, automatically pre-checking the currently filtered teacher), and optional **Additional / Test Email** (single or comma-separated addresses)—plus a live **`Send (N)`** counter. On submit, the backend generates the filtered A4 PDF once in memory, sends individual emails via `lettre` (never exposing addresses across recipients and deduplicating repeated addresses), and logs every attempt in `email_logs` with `recipient_type` (`student`, `staff`, or `test`), viewable under the read-only **Email Logs** page (`GET /admin/email-logs`).
+  - **Unified Student Roster, Multi-Recipient `Send Email` Modal & Email Logs**: `/courses/{id}/students` manages `course_students` (`full_name`, `email`, `phone`, add/edit/delete + comma/semicolon CSV import) unified seamlessly with `enrollments JOIN students`. On Row 2 of `/courses/{id}/print`, a single **`Send Email`** (`Invia Email`) button opens a unified modal (`POST /courses/{id}/print/email`) with three recipient sections—**Students** (**Select All / None**, disabled `(no email)` rows), **Staff** (**Select All / None**, automatically pre-checking the currently filtered teacher), and optional **Additional / Test Email** (single or comma-separated addresses)—plus a live **`Send (N)`** counter. On submit, the backend generates the filtered A4 PDF once in memory, sends individual emails via `lettre` (never exposing addresses across recipients and deduplicating repeated addresses), and logs every attempt in `email_logs` with `recipient_type` (`student`, `staff`, or `test`), viewable under the read-only **Email Logs** page (`GET /settings/email-logs`, with `/admin/email-logs` alias and an ADMIN-only `POST /settings/smtp-test` SMTP Health Check).
 - **Built-in Bilingual Manual (`/help`)**: Complete `IT` and `EN` operational manual with 13-section TOC (including Email & PDF workflows), modal deep-link anchors, 6-step Recommended Setup Order, and print-to-PDF layout.
 
 ---
@@ -244,11 +258,11 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
 | :--- | :--- |
 | **Health & Static** | `GET /health`, `GET /static/{*path}`, `GET/POST /lang/{code}` |
 | **Auth & Account** | `GET/POST /login`, `GET/POST /login/2fa`, `POST /logout`, `GET/POST /forgot-password`, `GET/POST /reset-password`, `GET/POST /account/password`, `GET /settings/security`, `POST /settings/security/language`, `POST /settings/security/enforce-admin-2fa`, `POST /settings/security/2fa/{start,confirm,cancel,regenerate-codes,disable}` |
-| **Admin Users, Backup, Audit & Email Logs** | `GET /users`, `POST /users/{id}/edit`, `GET/POST /api/users`, `PUT/DELETE /api/users/{id}`, `POST /api/users/{id}/edit`, `POST /api/users/{id}/reset-password`, `POST /api/users/{id}/reset-2fa`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /admin/audit-log`, `GET /admin/audit-log/export.csv`, `GET /admin/email-logs` |
+| **Admin Users, Backup, Audit & Email Logs** | `GET /users`, `POST /users/{id}/edit`, `GET/POST /api/users`, `PUT/DELETE /api/users/{id}`, `POST /api/users/{id}/edit`, `POST /api/users/{id}/reset-password`, `POST /api/users/{id}/reset-2fa`, `POST/PATCH /api/users/{id}/status`, `GET /admin/backup-restore`, `GET/POST /admin/backup`, `POST /admin/restore`, `GET /settings/audit-logs` (+ `/admin/audit-log` alias), `GET /settings/audit-logs/export.csv`, `GET /settings/email-logs` (+ `/admin/email-logs` alias), `POST /settings/smtp-test` |
 | **Pages & Print Views** | `GET /`, `GET /courses`, `GET /courses/{id}`, `GET /courses/{id}/students`, `GET /courses/{id}/matrix`, `GET /courses/{id}/matrix/print`, `GET /courses/{id}/print`, `GET /calendar`, `GET /calendar/print`, `GET /staffing`, `GET /reports`, `GET /employees`, `GET /employees/hours`, `GET /subjects`, `GET /classrooms`, `GET /students`, `GET /host-companies`, `GET /holidays`, `GET /school`, `GET /help` |
 | **HTMX Partials** | `GET /courses/{id}/partials/{header,calendar,subjects,enrollments,host-companies}`, `GET /calendar/partials/grid` |
-| **Course, Email & Schedule APIs** | CRUD `/api/courses`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, CRUD `/api/courses/{id}/students` + `/import-csv`, `POST /api/students/{id}/email`, `POST /api/host-companies/{id}/email`, `POST /courses/{id}/print/email`, `POST /master-calendar/email-staff`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `/api/schedule`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
-| **Directory & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `POST /api/host-companies/{id}/edit`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
+| **Course, Email, Cloning, iCal & Schedule APIs** | CRUD `/api/courses`, `POST /courses/{id}/clone`, `/api/courses/{id}/{projected-end-date,enrollments,host-companies,subjects,scheduled-employees,auto-distribute,export/csv}`, `GET /courses/{id}/export.ics`, `GET /staff/{id}/export.ics`, `GET /schedule/export.ics`, CRUD `/api/courses/{id}/students` + `/import-csv`, `POST /api/students/{id}/email`, `POST /api/host-companies/{id}/email`, `POST /courses/{id}/print/email`, `POST /master-calendar/email-staff`, `/api/courses/{id}/matrix/cell`, `/api/courses/{id}/schedule/{bulk,shift-start,shift-block,delete-range,update-times,replace-employee}`, `GET/POST /api/schedule`, `PUT/DELETE /api/schedule/{id}`, `GET /api/schedule/check-conflicts`, `/api/schedule/{swap,shift}`, `GET /api/availability` |
+| **Directory, Bulk Import & Export APIs** | CRUD `/api/{employees,subjects,classrooms,students,holidays,school,host-companies}`, `POST /students/import`, `POST /staff/import`, `POST /api/host-companies/{id}/edit`, `GET /employees/hours/export.csv`, `GET /reports/export/{courses,teachers}.csv` |
 
 ---
 
@@ -269,6 +283,10 @@ COMPOSE_FILE=docker-compose.dev.yml
 # Production server (.env)
 COMPOSE_FILE=docker-compose.prod.yml
 ```
+
+### Health Check Endpoint (`GET /health`) & Docker `HEALTHCHECK`
+- **Unauthenticated JSON Health Probe (`src/main.rs`)**: `GET /health` executes a lightweight `SELECT 1` against the PostgreSQL pool and returns `200 OK` with `{"status":"ok","db":"connected"}` when healthy, or `503 Service Unavailable` with `{"status":"error","db":"unreachable"}` if PostgreSQL is unreachable. Successful probes produce zero `INFO`-level log noise (failures log only at `debug`).
+- **Docker Container Monitoring (`docker-compose.prod.yml`)**: `scheduler_app` defines an automated container `healthcheck` polling `/health` every 30s (`test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health || exit 1"]`, `interval: 30s`, `timeout: 5s`, `retries: 3`).
 
 ### Optional SMTP & App URL Environment Variables (`.env`)
 To enable built-in PDF emailing (teacher schedules, test PDFs, bulk student sends) and self-service password reset links, set these optional variables in `.env` (also listed in `.env.example`):

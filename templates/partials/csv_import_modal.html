@@ -1,0 +1,322 @@
+<dialog id="csv-import-dialog" closedby="any" aria-labelledby="csv-import-title" style="max-inline-size:740px;inline-size:94vw;">
+  <div class="dialog-header">
+    <h1 id="csv-import-title"></h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="csv-import-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <div class="field" style="margin-block-end:0.85rem;">
+      <label for="csv-import-file" style="font-weight:700;">{{ tr.t("import.step1_label") }}</label>
+      <input id="csv-import-file" type="file" accept=".csv,text/csv">
+      <div id="csv-import-hint" style="font-size:0.8rem;color:var(--text-muted);margin-top:0.25rem;"></div>
+    </div>
+
+    <div id="csv-preview-section" hidden>
+      <div style="font-weight:700;font-size:0.9rem;margin-bottom:0.45rem;">{{ tr.t("import.step2_label") }}</div>
+      <div id="csv-stats-bar" class="csv-stats-bar"></div>
+      <div class="csv-preview-wrap">
+        <table class="csv-preview-table">
+          <thead id="csv-preview-thead"></thead>
+          <tbody id="csv-preview-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-csv-import" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-csv-import" class="btn btn-primary" disabled>&#11014; {{ tr.t("import.confirm_btn") }}</button>
+  </div>
+</dialog>
+
+<div id="csv-import-i18n" hidden
+     data-students-title="{{ tr.t("import.students_title") }}"
+     data-staff-title="{{ tr.t("import.staff_title") }}"
+     data-students-hint="{{ tr.t("import.students_hint") }}"
+     data-staff-hint="{{ tr.t("import.staff_hint") }}"
+     data-total-rows="{{ tr.t("import.total_rows") }}"
+     data-valid-rows="{{ tr.t("import.valid_rows") }}"
+     data-dup-rows="{{ tr.t("import.dup_rows") }}"
+     data-invalid-rows="{{ tr.t("import.invalid_rows") }}"
+     data-status-ok="{{ tr.t("import.status_ok") }}"
+     data-status-dup="{{ tr.t("import.status_dup") }}"
+     data-status-missing="{{ tr.t("import.status_missing") }}"
+     data-col-name="{{ tr.t("common.name") }}"
+     data-col-email="{{ tr.t("common.email") }}"
+     data-col-phone="{{ tr.t("common.phone") }}"
+     data-col-role="{{ tr.t("emp.col_type_role") }}"
+     data-col-status="{{ tr.t("import.col_status") }}"
+     data-confirm-btn="{{ tr.t("import.confirm_btn") }}"
+     data-importing="{{ tr.t("import.importing") }}"
+     data-empty-csv="{{ tr.t("import.empty_csv") }}"
+     data-no-valid="{{ tr.t("import.no_valid_rows") }}"
+     data-summary-tpl="{{ tr.t("import.summary_banner") }}"></div>
+
+<script>
+  (function initCsvImportModal() {
+    const dialog = document.getElementById('csv-import-dialog');
+    const titleEl = document.getElementById('csv-import-title');
+    const hintEl = document.getElementById('csv-import-hint');
+    const fileInput = document.getElementById('csv-import-file');
+    const previewSection = document.getElementById('csv-preview-section');
+    const statsBar = document.getElementById('csv-stats-bar');
+    const thead = document.getElementById('csv-preview-thead');
+    const tbody = document.getElementById('csv-preview-tbody');
+    const confirmBtn = document.getElementById('confirm-csv-import');
+    const i18nEl = document.getElementById('csv-import-i18n');
+    if (!dialog || !i18nEl) return;
+
+    const T = { ...i18nEl.dataset };
+    let currentMode = 'students';
+    let parsedRowsForSubmit = [];
+    let validCount = 0;
+
+    // Show dismissible summary banner after successful import reload
+    (function showImportSummaryBanner() {
+      const banner = document.getElementById('import-summary-banner');
+      const textEl = document.getElementById('import-summary-text');
+      const closeBtn = document.getElementById('dismiss-import-banner');
+      if (!banner || !textEl) return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('imported')) {
+        const imported = params.get('imported') || '0';
+        const dup = params.get('skipped_dup') || '0';
+        const inv = params.get('skipped_inv') || '0';
+        textEl.textContent = (T.summaryTpl || 'Import complete: {imported} imported, {dup} duplicate(s) skipped, {inv} invalid row(s) skipped.')
+          .replace('{imported}', imported)
+          .replace('{dup}', dup)
+          .replace('{inv}', inv);
+        banner.style.display = 'flex';
+      }
+      closeBtn?.addEventListener('click', () => {
+        banner.remove();
+        try {
+          const clean = new URLSearchParams(window.location.search);
+          clean.delete('imported');
+          clean.delete('skipped_dup');
+          clean.delete('skipped_inv');
+          const qs = clean.toString();
+          window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+        } catch (_) {}
+      });
+    })();
+
+    function getExistingEmails(mode) {
+      const selector = mode === 'staff'
+        ? '#employees-table tbody tr[data-dir-row="1"] .edit-emp-btn'
+        : '#students-table tbody tr[data-dir-row="1"] .edit-student-btn';
+      const set = new Set();
+      document.querySelectorAll(selector).forEach((btn) => {
+        const em = (btn.dataset.email || '').trim().toLowerCase();
+        if (em) set.add(em);
+      });
+      return set;
+    }
+
+    function pickField(rec, aliases) {
+      for (const key of aliases) {
+        if (rec[key] !== undefined && String(rec[key]).trim() !== '') {
+          return String(rec[key]).trim();
+        }
+      }
+      return '';
+    }
+
+    function normalizeRecord(rec, mode) {
+      let first = pickField(rec, ['first_name', 'firstname', 'nome', 'given_name']);
+      let last = pickField(rec, ['last_name', 'lastname', 'cognome', 'surname', 'family_name']);
+      if (!first && !last) {
+        const full = pickField(rec, ['full_name', 'fullname', 'name', 'nome_completo']);
+        if (full) {
+          const parts = full.split(/\s+/);
+          first = parts[0] || '';
+          last = parts.slice(1).join(' ');
+        }
+      }
+      const email = pickField(rec, ['email', 'e_mail', 'mail']);
+      const phone = pickField(rec, ['phone', 'telefono', 'cellulare', 'mobile', 'tel']);
+      if (mode === 'staff') {
+        const role_function = pickField(rec, ['role_function', 'role', 'ruolo', 'funzione']);
+        const employment_type = pickField(rec, ['employment_type', 'type', 'tipo', 'contratto']);
+        const contract_role = pickField(rec, ['contract_role', 'ruolo_contratto']);
+        const notes = pickField(rec, ['notes', 'note', 'profile_description', 'descrizione']);
+        return { first_name: first, last_name: last, email, phone, role_function, employment_type, contract_role, notes };
+      }
+      return { first_name: first, last_name: last, email, phone };
+    }
+
+    function resetModal(mode) {
+      currentMode = mode;
+      parsedRowsForSubmit = [];
+      validCount = 0;
+      showAlert('csv-import-alert', '');
+      if (titleEl) titleEl.textContent = mode === 'staff' ? T.staffTitle : T.studentsTitle;
+      if (hintEl) hintEl.textContent = mode === 'staff' ? T.staffHint : T.studentsHint;
+      if (fileInput) fileInput.value = '';
+      if (previewSection) previewSection.hidden = true;
+      if (statsBar) statsBar.innerHTML = '';
+      if (thead) thead.innerHTML = '';
+      if (tbody) tbody.innerHTML = '';
+      if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = `⬆ ${T.confirmBtn}`;
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-csv-import]');
+      if (!btn) return;
+      const mode = btn.dataset.openCsvImport === 'staff' ? 'staff' : 'students';
+      resetModal(mode);
+      dialog.showModal();
+    });
+
+    document.getElementById('cancel-csv-import')?.addEventListener('click', () => dialog.close());
+
+    fileInput?.addEventListener('change', async () => {
+      showAlert('csv-import-alert', '');
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        previewSection.hidden = true;
+        confirmBtn.disabled = true;
+        return;
+      }
+
+      const rawText = await file.text();
+      const { records } = window.parseCsvText(rawText);
+      if (!records || records.length === 0) {
+        previewSection.hidden = true;
+        confirmBtn.disabled = true;
+        showAlert('csv-import-alert', T.emptyCsv || 'No data rows found in CSV.', 'warning');
+        return;
+      }
+
+      const seenEmails = getExistingEmails(currentMode);
+      let okCnt = 0;
+      let dupCnt = 0;
+      let invCnt = 0;
+      parsedRowsForSubmit = [];
+
+      thead.innerHTML = '';
+      const hRow = document.createElement('tr');
+      const cols = currentMode === 'staff'
+        ? [T.colName, T.colEmail, T.colPhone, T.colRole, T.colStatus]
+        : [T.colName, T.colEmail, T.colPhone, T.colStatus];
+      for (const c of cols) {
+        const th = document.createElement('th');
+        th.textContent = c;
+        hRow.appendChild(th);
+      }
+      thead.appendChild(hRow);
+
+      tbody.innerHTML = '';
+      for (const rawRec of records) {
+        const norm = normalizeRecord(rawRec, currentMode);
+        let status = 'ok';
+        let statusLabel = T.statusOk || 'OK';
+        let badgeCls = 'badge badge-success';
+        let rowCls = '';
+
+        if (!norm.first_name || !norm.last_name) {
+          status = 'invalid';
+          statusLabel = T.statusMissing || 'Missing first/last name';
+          badgeCls = 'badge badge-danger';
+          rowCls = 'csv-row-invalid';
+          invCnt++;
+        } else if (norm.email) {
+          const lower = norm.email.toLowerCase();
+          if (seenEmails.has(lower)) {
+            status = 'dup';
+            statusLabel = T.statusDup || 'Duplicate email';
+            badgeCls = 'badge badge-warning';
+            rowCls = 'csv-row-dup';
+            dupCnt++;
+          } else {
+            seenEmails.add(lower);
+            okCnt++;
+          }
+        } else {
+          okCnt++;
+        }
+
+        // Send all parsed rows so server-side transaction double-checks & logs exact skipped counts
+        parsedRowsForSubmit.push(norm);
+
+        const tr = document.createElement('tr');
+        if (rowCls) tr.className = rowCls;
+
+        const tdName = document.createElement('td');
+        tdName.textContent = `${norm.first_name} ${norm.last_name}`.trim() || '—';
+        tr.appendChild(tdName);
+
+        const tdEmail = document.createElement('td');
+        tdEmail.textContent = norm.email || '—';
+        tr.appendChild(tdEmail);
+
+        const tdPhone = document.createElement('td');
+        tdPhone.textContent = norm.phone || '—';
+        tr.appendChild(tdPhone);
+
+        if (currentMode === 'staff') {
+          const tdRole = document.createElement('td');
+          const rLabel = norm.role_function || 'Docente';
+          const tLabel = norm.employment_type || 'ESTERNO';
+          tdRole.textContent = `${rLabel} (${tLabel})`;
+          tr.appendChild(tdRole);
+        }
+
+        const tdStatus = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = badgeCls;
+        badge.textContent = statusLabel;
+        tdStatus.appendChild(badge);
+        tr.appendChild(tdStatus);
+
+        tbody.appendChild(tr);
+      }
+
+      validCount = okCnt;
+      statsBar.innerHTML = '';
+      const mkPill = (cls, txt) => {
+        const s = document.createElement('span');
+        s.className = `badge ${cls}`;
+        s.textContent = txt;
+        statsBar.appendChild(s);
+      };
+      mkPill('badge-neutral', `${T.totalRows}: ${records.length}`);
+      mkPill('badge-success', `${T.validRows}: ${okCnt}`);
+      if (dupCnt > 0) mkPill('badge-warning', `${T.dupRows}: ${dupCnt}`);
+      if (invCnt > 0) mkPill('badge-danger', `${T.invalidRows}: ${invCnt}`);
+
+      previewSection.hidden = false;
+      confirmBtn.disabled = validCount === 0;
+      confirmBtn.textContent = `⬆ ${T.confirmBtn} (${validCount})`;
+      if (validCount === 0) {
+        showAlert('csv-import-alert', T.noValid || 'No valid rows to import.', 'warning');
+      }
+    });
+
+    confirmBtn?.addEventListener('click', async () => {
+      if (validCount === 0 || parsedRowsForSubmit.length === 0) return;
+      showAlert('csv-import-alert', '');
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = T.importing || 'Importing...';
+      try {
+        const endpoint = currentMode === 'staff' ? '/staff/import' : '/students/import';
+        const res = await apiRequest(endpoint, 'POST', { rows: parsedRowsForSubmit });
+        const params = new URLSearchParams({
+          imported: String(res.imported || 0),
+          skipped_dup: String(res.skipped_duplicates || 0),
+          skipped_inv: String(res.skipped_invalid || 0)
+        });
+        window.location.href = `${window.location.pathname}?${params.toString()}`;
+      } catch (err) {
+        showAlert('csv-import-alert', err.message, 'error');
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = `⬆ ${T.confirmBtn} (${validCount})`;
+      }
+    });
+  })();
+</script>

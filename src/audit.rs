@@ -18,11 +18,13 @@ use crate::{
     AppState,
 };
 
-const PAGE_SIZE: i64 = 50;
+const PAGE_SIZE: i64 = 200;
 const MAX_CSV_EXPORT_ROWS: i64 = 50_000;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/settings/audit-logs", get(audit_log_page))
+        .route("/settings/audit-logs/export.csv", get(export_audit_log_csv))
         .route("/admin/audit-log", get(audit_log_page))
         .route("/admin/audit-log/export.csv", get(export_audit_log_csv))
 }
@@ -359,7 +361,9 @@ struct AuditLogTemplate {
 
 fn action_badge_class(action: &str) -> &'static str {
     match action {
-        "CREATE" | "USER_ENABLE" | "LOGIN" | "2FA_ENABLE" => "badge-audit-create",
+        "CREATE" | "CLONE" | "IMPORT" | "USER_ENABLE" | "LOGIN" | "2FA_ENABLE" => {
+            "badge-audit-create"
+        }
         "DELETE" | "DELETE_RANGE" | "CLEAR_SCHEDULE" | "USER_DISABLE" | "LOGIN_FAILED"
         | "2FA_DISABLE" | "2FA_RESET" => "badge-audit-delete",
         "BACKUP" | "RESTORE" => "badge-audit-system",
@@ -560,17 +564,23 @@ async fn audit_log_page(
     let showing_to = (offset + entries.len() as i64).min(total_count);
 
     let prev_url = if page > 1 {
-        format!("/admin/audit-log{}", filters.build_query_params(Some(page - 1)))
+        format!(
+            "/settings/audit-logs{}",
+            filters.build_query_params(Some(page - 1))
+        )
     } else {
         String::new()
     };
     let next_url = if page < total_pages {
-        format!("/admin/audit-log{}", filters.build_query_params(Some(page + 1)))
+        format!(
+            "/settings/audit-logs{}",
+            filters.build_query_params(Some(page + 1))
+        )
     } else {
         String::new()
     };
     let csv_url = format!(
-        "/admin/audit-log/export.csv{}",
+        "/settings/audit-logs/export.csv{}",
         filters.build_query_params(None)
     );
 
@@ -700,8 +710,8 @@ async fn export_audit_log_csv(
         ));
     }
 
-    let today_it = format_date_it(Local::now().date_naive());
-    let filename = format!("audit_log_{today_it}.csv");
+    let today_iso = Local::now().date_naive().format("%Y-%m-%d");
+    let filename = format!("audit_logs_{today_iso}.csv");
     let disposition = format!("attachment; filename=\"{filename}\"");
 
     Ok((
@@ -716,4 +726,72 @@ async fn export_audit_log_csv(
         ],
         csv,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn audit_logs_template_renders_full_width_toolbar_and_columns() {
+        let tpl = AuditLogTemplate {
+            active_nav: "audit_log",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin User".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            entries: vec![AuditLogView {
+                id: 42,
+                timestamp_display: "27-12-2026 16:45:00".to_string(),
+                username: "admin".to_string(),
+                action: "UPDATE".to_string(),
+                action_label: "Update".to_string(),
+                action_badge_class: "badge-audit-update",
+                entity_label: "School Settings".to_string(),
+                entity_id: "1".to_string(),
+                summary: "Updated school settings".to_string(),
+                has_details: true,
+                old_data_pretty: "{\"enforce_admin_2fa\": false}".to_string(),
+                new_data_pretty: "{\"enforce_admin_2fa\": true}".to_string(),
+            }],
+            total_count: 1,
+            page: 1,
+            total_pages: 1,
+            showing_from: 1,
+            showing_to: 1,
+            prev_url: String::new(),
+            next_url: String::new(),
+            csv_url: "/settings/audit-logs/export.csv".to_string(),
+            has_filters: false,
+            filter_from_iso: String::new(),
+            filter_from_it: String::new(),
+            filter_to_iso: String::new(),
+            filter_to_it: String::new(),
+            filter_username: String::new(),
+            filter_action: String::new(),
+            filter_entity_type: String::new(),
+            filter_q: String::new(),
+            available_usernames: vec!["admin".to_string()],
+            available_actions: vec![("UPDATE".to_string(), "Update".to_string())],
+            available_entity_types: vec![(
+                "school_settings".to_string(),
+                "School Settings".to_string(),
+            )],
+        };
+
+        let html = tpl.render().expect("audit logs template must render");
+        assert!(html.contains("action=\"/settings/audit-logs\""));
+        assert!(html.contains("id=\"audit-logs-table\""));
+        assert!(html.contains("data-dir-toolbar=\"audit-logs-table\""));
+        assert!(html.contains("data-dir-export=\"audit_logs\""));
+        assert!(html.contains("data-dir-row=\"1\""));
+        assert!(html.contains("27-12-2026 16:45:00"));
+        assert!(html.contains("Updated school settings"));
+    }
 }

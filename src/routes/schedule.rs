@@ -15,15 +15,16 @@ use sqlx::FromRow;
 use crate::{
     audit,
     auth::AuthUser,
+    conflicts::{self, CandidateLesson, ConflictCheckResponse},
     errors::AppError,
     i18n::{format_date_it, I18n},
     models::{
-        AvailabilityQuery, AvailabilityResponse, Classroom, ClassroomAvailability,
-        CollisionOverwritePreview, CollisionShiftItem, CollisionShiftPreview, Course,
-        CreateScheduleEntry, CreateScheduleOutcome, Employee, EmployeeAvailability, Holiday,
-        OccupyingLessonInfo, ScheduleEntry, ScheduleEntryView, ScheduleQuery, ShiftChangeItem,
-        ShiftScheduleRequest, ShiftScheduleResponse, SlotCollisionResponse, SwapScheduleRequest,
-        SwapScheduleResponse,
+        AvailabilityQuery, AvailabilityResponse, CheckConflictsQuery, Classroom,
+        ClassroomAvailability, CollisionOverwritePreview, CollisionShiftItem,
+        CollisionShiftPreview, Course, CreateScheduleEntry, CreateScheduleOutcome, Employee,
+        EmployeeAvailability, Holiday, OccupyingLessonInfo, ScheduleEntry, ScheduleEntryView,
+        ScheduleQuery, ShiftChangeItem, ShiftScheduleRequest, ShiftScheduleResponse,
+        SlotCollisionResponse, SwapScheduleRequest, SwapScheduleResponse, UpdateScheduleEntry,
     },
     routes::courses::step_active_days,
     AppState,
@@ -32,17 +33,22 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/schedule", get(list_schedule).post(create_schedule_entry))
+        .route("/api/schedule/check-conflicts", get(check_lesson_conflicts))
         .route("/api/schedule/swap", post(swap_schedule_entries))
         .route("/api/schedule/shift", post(shift_schedule_entries))
-        .route("/api/schedule/{id}", delete(delete_schedule_entry))
+        .route(
+            "/api/schedule/{id}",
+            delete(delete_schedule_entry).put(update_schedule_entry),
+        )
         .route("/api/availability", get(check_availability))
 }
 
 async fn list_schedule(
     State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
     Query(query): Query<ScheduleQuery>,
 ) -> Result<Json<Vec<ScheduleEntryView>>, AppError> {
-    let entries = sqlx::query_as::<_, ScheduleEntryView>(
+    let mut entries = sqlx::query_as::<_, ScheduleEntryView>(
         "SELECT
              se.id,
              se.course_id,
@@ -75,7 +81,49 @@ async fn list_schedule(
     .fetch_all(&state.pool)
     .await?;
 
+    if let (Some(min_d), Some(max_d)) = (
+        entries.iter().map(|e| e.lesson_date).min(),
+        entries.iter().map(|e| e.lesson_date).max(),
+    ) {
+        let mut conflict_map =
+            conflicts::detect_conflicts_for_range(&state.pool, min_d, max_d, tr).await?;
+        for e in &mut entries {
+            if let Some(badges) = conflict_map.remove(&e.id) {
+                e.conflicts = badges;
+            }
+        }
+    }
+
     Ok(Json(entries))
+}
+
+async fn check_lesson_conflicts(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Query(q): Query<CheckConflictsQuery>,
+) -> Result<Json<ConflictCheckResponse>, AppError> {
+    if q.end_time <= q.start_time {
+        return Ok(Json(ConflictCheckResponse {
+            has_conflicts: false,
+            has_danger: false,
+            warnings: Vec::new(),
+        }));
+    }
+    let secs = (q.end_time - q.start_time).num_seconds();
+    let hours_count = (Decimal::from(secs) / Decimal::from(3600)).round_dp(2);
+    let cand = CandidateLesson {
+        course_id: q.course_id,
+        employee_id: q.employee_id,
+        subject_id: q.subject_id,
+        classroom_id: q.classroom_id,
+        lesson_date: q.lesson_date,
+        start_time: q.start_time,
+        end_time: q.end_time,
+        hours_count,
+        exclude_entry_id: q.exclude_entry_id,
+    };
+    let resp = conflicts::check_candidate_lesson_conflicts(&state.pool, &cand, tr).await?;
+    Ok(Json(resp))
 }
 
 async fn collect_slot_external_conflicts(
@@ -224,9 +272,9 @@ async fn create_schedule_entry(
         .map(str::to_ascii_lowercase);
 
     if let Some(ref m) = mode {
-        if m != "check" && m != "overwrite" && m != "shift" {
+        if m != "check" && m != "overwrite" && m != "shift" && m != "allow" {
             return Err(AppError::BadRequest(
-                "collision_mode must be 'check', 'overwrite', or 'shift'.".to_string(),
+                "collision_mode must be 'check', 'overwrite', 'shift', or 'allow'.".to_string(),
             ));
         }
     }
@@ -295,8 +343,25 @@ async fn create_schedule_entry(
     .fetch_all(&mut *tx)
     .await?;
 
-    // Fast path: no same-course collision -> insert directly (unless explicit 'check' only)
-    if overlapping.is_empty() && mode.as_deref() != Some("check") {
+    // Fast path: no same-course collision (or explicit 'allow' overlap) -> insert directly (unless explicit 'check' only)
+    if (overlapping.is_empty() && mode.as_deref() != Some("check"))
+        || mode.as_deref() == Some("allow")
+    {
+        let cand = CandidateLesson {
+            course_id: payload.course_id,
+            employee_id: payload.employee_id,
+            subject_id: payload.subject_id,
+            classroom_id: payload.classroom_id,
+            lesson_date: payload.lesson_date,
+            start_time: payload.start_time,
+            end_time: payload.end_time,
+            hours_count,
+            exclude_entry_id: None,
+        };
+        let conflict_check =
+            conflicts::check_candidate_lesson_conflicts(&state.pool, &cand, tr).await?;
+        let warnings = conflict_check.warnings;
+
         let entry = sqlx::query_as::<_, ScheduleEntry>(
             "INSERT INTO schedule_entries (
                  course_id, employee_id, subject_id, classroom_id,
@@ -318,6 +383,13 @@ async fn create_schedule_entry(
         .fetch_one(&mut *tx)
         .await?;
 
+        let warn_suffix = if warnings.is_empty() {
+            String::new()
+        } else {
+            let labels: Vec<&str> = warnings.iter().map(|w| w.label.as_str()).collect();
+            format!(" [{}]", labels.join(", "))
+        };
+
         audit::log_event(
             &mut *tx,
             Some(&user),
@@ -325,14 +397,18 @@ async fn create_schedule_entry(
             "schedule_entry",
             Some(&entry.id.to_string()),
             &format!(
-                "Scheduled lesson in '{}' on {} ({}–{})",
+                "Scheduled lesson in '{}' on {} ({}–{}){}",
                 course.name,
                 format_date_it(entry.lesson_date),
                 entry.start_time.format("%H:%M"),
-                entry.end_time.format("%H:%M")
+                entry.end_time.format("%H:%M"),
+                warn_suffix
             ),
             None,
-            serde_json::to_value(&entry).ok(),
+            Some(json!({
+                "entry": &entry,
+                "warnings": &warnings
+            })),
             false,
         )
         .await?;
@@ -344,6 +420,7 @@ async fn create_schedule_entry(
                 entry,
                 replaced_count: 0,
                 shifted_count: 0,
+                warnings,
             }),
         )
             .into_response());
@@ -450,6 +527,7 @@ async fn create_schedule_entry(
                 entry,
                 replaced_count,
                 shifted_count: 0,
+                warnings: Vec::new(),
             }),
         )
             .into_response());
@@ -628,6 +706,7 @@ async fn create_schedule_entry(
                 entry,
                 replaced_count: 0,
                 shifted_count: shift_entries.len(),
+                warnings: Vec::new(),
             }),
         )
             .into_response());
@@ -699,6 +778,123 @@ async fn create_schedule_entry(
     };
 
     Ok((StatusCode::CONFLICT, Json(resp)).into_response())
+}
+
+async fn update_schedule_entry(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(id): Path<i32>,
+    Json(payload): Json<UpdateScheduleEntry>,
+) -> Result<Json<CreateScheduleOutcome>, AppError> {
+    if payload.end_time <= payload.start_time {
+        return Err(AppError::BadRequest(
+            "end_time must be after start_time.".to_string(),
+        ));
+    }
+
+    let hours_count = match payload.hours_count {
+        Some(h) => h,
+        None => {
+            let secs = (payload.end_time - payload.start_time).num_seconds();
+            (Decimal::from(secs) / Decimal::from(3600)).round_dp(2)
+        }
+    };
+
+    let mut tx = state.pool.begin().await?;
+
+    let existing = sqlx::query_as::<_, ScheduleEntry>(
+        "SELECT id, course_id, employee_id, subject_id, classroom_id,
+                lesson_date, start_time, end_time, hours_count, notes
+         FROM schedule_entries
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Schedule entry {id} not found.")))?;
+
+    let cand = CandidateLesson {
+        course_id: existing.course_id,
+        employee_id: payload.employee_id,
+        subject_id: payload.subject_id,
+        classroom_id: payload.classroom_id,
+        lesson_date: payload.lesson_date,
+        start_time: payload.start_time,
+        end_time: payload.end_time,
+        hours_count,
+        exclude_entry_id: Some(id),
+    };
+    let warnings = conflicts::check_candidate_lesson_conflicts(&state.pool, &cand, tr)
+        .await?
+        .warnings;
+
+    let updated = sqlx::query_as::<_, ScheduleEntry>(
+        "UPDATE schedule_entries
+         SET employee_id = $1,
+             subject_id = $2,
+             classroom_id = $3,
+             lesson_date = $4,
+             start_time = $5,
+             end_time = $6,
+             hours_count = $7,
+             notes = $8
+         WHERE id = $9
+         RETURNING id, course_id, employee_id, subject_id, classroom_id,
+                   lesson_date, start_time, end_time, hours_count, notes",
+    )
+    .bind(payload.employee_id)
+    .bind(payload.subject_id)
+    .bind(payload.classroom_id)
+    .bind(payload.lesson_date)
+    .bind(payload.start_time)
+    .bind(payload.end_time)
+    .bind(hours_count)
+    .bind(&payload.notes)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let warn_suffix = if warnings.is_empty() {
+        String::new()
+    } else {
+        let labels: Vec<&str> = warnings.iter().map(|w| w.label.as_str()).collect();
+        format!(" [{}]", labels.join(", "))
+    };
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "UPDATE",
+        "schedule_entry",
+        Some(&updated.id.to_string()),
+        &format!(
+            "Updated lesson #{} in course #{} on {} ({}–{}){}",
+            updated.id,
+            updated.course_id,
+            format_date_it(updated.lesson_date),
+            updated.start_time.format("%H:%M"),
+            updated.end_time.format("%H:%M"),
+            warn_suffix
+        ),
+        serde_json::to_value(&existing).ok(),
+        Some(json!({
+            "entry": &updated,
+            "warnings": &warnings
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(CreateScheduleOutcome {
+        entry: updated,
+        replaced_count: 0,
+        shifted_count: 0,
+        warnings,
+    }))
 }
 
 async fn delete_schedule_entry(

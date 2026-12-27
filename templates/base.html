@@ -2840,9 +2840,168 @@
     }
     @media print {
       #back-to-top,
-      .dir-toolbar {
+      .dir-toolbar,
+      .conflict-counter-btn,
+      .sched-conflict-banner {
         display: none !important;
       }
+    }
+
+    /* Conflict & Overload Detection Badges */
+    .conflict-badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.2rem;
+      margin-top: 0.22rem;
+    }
+    .conflict-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.18rem;
+      padding: 0.08rem 0.36rem;
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .conflict-badge-danger {
+      background: #fee2e2;
+      color: #b91c1c;
+      border-color: #fca5a5;
+    }
+    .conflict-badge-warning {
+      background: #fef3c7;
+      color: #b45309;
+      border-color: #fcd34d;
+    }
+    .conflict-badge-complete {
+      background: #dcfce7;
+      color: #15803d;
+      border-color: #86efac;
+    }
+    .lesson-chip.has-conflict-danger,
+    .holland-lesson.has-conflict-danger {
+      outline: 1.5px solid #ef4444;
+      background-color: #fef2f2;
+    }
+    .lesson-chip.has-conflict-warning,
+    .holland-lesson.has-conflict-warning {
+      outline: 1.5px solid #f59e0b;
+      background-color: #fffbeb;
+    }
+    .conflict-counter-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.24rem 0.6rem;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid #fca5a5;
+      background: #fee2e2;
+      color: #b91c1c;
+      cursor: pointer;
+      transition: background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .conflict-counter-btn:hover {
+      background: #fecaca;
+    }
+    .conflict-counter-btn[aria-pressed="true"] {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #b91c1c;
+      box-shadow: 0 0 0 2px rgb(220 38 38 / 0.25);
+    }
+    .conflict-counter-clean {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: #dcfce7;
+      color: #15803d;
+      border: 1px solid #86efac;
+    }
+    .conflicts-only .lesson-chip:not(.has-any-conflict),
+    .conflicts-only .holland-lesson:not(.has-any-conflict) {
+      display: none !important;
+    }
+    .sched-conflict-banner {
+      padding: 0.65rem 0.85rem;
+      border-radius: 0.5rem;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      border: 1px solid #fcd34d;
+      background: #fffbeb;
+      color: #92400e;
+    }
+    .sched-conflict-banner.is-danger {
+      border-color: #fca5a5;
+      background: #fef2f2;
+      color: #991b1b;
+    }
+    .sched-conflict-banner-title {
+      font-weight: 700;
+      margin-bottom: 0.3rem;
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .sched-conflict-banner ul {
+      margin: 0.2rem 0 0.35rem 1.1rem;
+      padding: 0;
+    }
+    .sched-conflict-banner li {
+      margin-bottom: 0.18rem;
+    }
+    .sched-conflict-banner-note {
+      font-size: 0.78rem;
+      opacity: 0.88;
+    }
+
+    /* CSV Import Preview Modal */
+    .csv-stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 0.65rem;
+    }
+    .csv-preview-wrap {
+      max-block-size: 270px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .csv-preview-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    .csv-preview-table th,
+    .csv-preview-table td {
+      padding: 0.4rem 0.55rem;
+      border-bottom: 1px solid var(--border);
+      text-align: start;
+      vertical-align: middle;
+    }
+    .csv-preview-table thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-muted);
+      font-weight: 700;
+      z-index: 1;
+    }
+    .csv-row-dup {
+      background: #fffbeb;
+    }
+    .csv-row-invalid {
+      background: #fef2f2;
     }
 
     /* Shared Directory Search / Filter & CSV Export toolbar */
@@ -2987,7 +3146,7 @@
               <li class="nav-dropdown-sep-item" role="separator" aria-hidden="true"></li>
               <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
               <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
-              <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
+              <li><a href="/settings/audit-logs" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
               <li><a href="/settings/email-logs" {% if active_nav == "email_logs" %}aria-current="page"{% endif %}>{{ tr.t("nav.email_logs") }}</a></li>
               {% endif %}
             </ul>
@@ -3054,7 +3213,7 @@
           {% if current_user.is_admin() %}
           <li><a href="/users" {% if active_nav == "users" %}aria-current="page"{% endif %}>{{ tr.t("nav.users") }}</a></li>
           <li><a href="/admin/backup-restore" {% if active_nav == "backup" %}aria-current="page"{% endif %}>{{ tr.t("nav.backup_restore") }}</a></li>
-          <li><a href="/admin/audit-log" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
+          <li><a href="/settings/audit-logs" {% if active_nav == "audit_log" %}aria-current="page"{% endif %}>{{ tr.t("nav.audit_log") }}</a></li>
           <li><a href="/settings/email-logs" {% if active_nav == "email_logs" %}aria-current="page"{% endif %}>{{ tr.t("nav.email_logs") }}</a></li>
           {% endif %}
         </ul>
@@ -3341,6 +3500,87 @@
         window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
       });
     })();
+
+    // Shared RFC-4180 CSV parser supporting UTF-8 BOM and ',' or ';' delimiters
+    window.parseCsvText = function parseCsvText(rawText) {
+      const text = String(rawText || '').replace(/^\uFEFF/, '');
+      const firstLine = text.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+      const semiCount = (firstLine.match(/;/g) || []).length;
+      const commaCount = (firstLine.match(/,/g) || []).length;
+      const delim = semiCount > commaCount ? ';' : ',';
+
+      const rows = [];
+      let row = [];
+      let field = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delim) {
+          row.push(field.trim());
+          field = '';
+        } else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && text[i + 1] === '\n') i++;
+          row.push(field.trim());
+          field = '';
+          if (row.some((c) => c.length > 0)) rows.push(row);
+          row = [];
+        } else {
+          field += ch;
+        }
+      }
+      row.push(field.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+
+      if (rows.length === 0) return { headers: [], records: [], delimiter: delim };
+
+      const normHeader = (h) =>
+        String(h || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[\s\-\/]+/g, '_');
+
+      const headers = rows[0].map(normHeader);
+      const records = [];
+      for (let r = 1; r < rows.length; r++) {
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+          if (headers[c]) obj[headers[c]] = rows[r][c] || '';
+        }
+        records.push(obj);
+      }
+      return { headers, records, delimiter: delim };
+    };
+
+    // Delegated toggle for Conflicts-Only filter on Course & Master Calendars
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-conflict-filter-toggle]');
+      if (!btn) return;
+      const scope = btn.closest('#calendar-grid-inner, #master-calendar-inner');
+      if (!scope) return;
+      const active = scope.classList.toggle('conflicts-only');
+      btn.setAttribute('aria-pressed', String(active));
+      const baseLabel = btn.dataset.baseLabel || '';
+      const activeLabel = btn.dataset.activeLabel || '';
+      if (active && activeLabel) {
+        btn.textContent = activeLabel;
+      } else if (baseLabel) {
+        btn.textContent = baseLabel;
+      }
+    });
 
     // Shared client-side Search/Filter + UTF-8 BOM CSV Export for Directory & Log tables
     (function initDirectoryTableTools() {

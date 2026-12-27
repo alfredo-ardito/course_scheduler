@@ -1,8 +1,10 @@
 mod audit;
 mod auth;
+mod conflicts;
 mod email;
 mod errors;
 mod i18n;
+mod ical;
 mod models;
 mod pdf;
 mod routes;
@@ -21,15 +23,14 @@ use axum::{
     middleware,
     response::IntoResponse,
     routing::get,
-    Router,
+    Json, Router,
 };
+use serde_json::json;
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     PgPool,
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-
-use crate::errors::AppError;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -77,6 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     auth::bootstrap_admin_if_empty(&pool).await?;
     audit::ensure_schema(&pool).await?;
+    conflicts::ensure_soft_conflict_schema(&pool).await?;
     routes::employees::ensure_contact_columns(&pool).await?;
     routes::school::ensure_host_company_contact_columns(&pool).await?;
     email::ensure_schema(&pool).await?;
@@ -113,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::backup::router())
         .merge(audit::router())
         .merge(email::router())
+        .merge(ical::router())
         .merge(routes::api_router())
         .merge(auth::protected_router())
         .layer(middleware::from_fn_with_state(
@@ -149,11 +152,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn health_check(State(state): State<AppState>) -> Result<(StatusCode, &'static str), AppError> {
-    sqlx::query_scalar::<_, i32>("SELECT 1")
+async fn health_check(State(state): State<AppState>) -> impl IntoResponse {
+    match sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.pool)
-        .await?;
-    Ok((StatusCode::OK, "OK"))
+        .await
+    {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(json!({ "status": "ok", "db": "connected" })),
+        ),
+        Err(err) => {
+            tracing::debug!("Health check database probe failed: {}", err);
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "status": "error", "db": "unreachable" })),
+            )
+        }
+    }
 }
 
 async fn serve_static_file(Path(rel_path): Path<String>) -> impl IntoResponse {

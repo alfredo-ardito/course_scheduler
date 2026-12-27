@@ -428,6 +428,119 @@ impl I18n {
         }
     }
 
+    pub fn conflict_instructor_detail(
+        &self,
+        emp: &str,
+        date: &str,
+        window: &str,
+        course: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Il docente {emp} è già impegnato il {date} {window} per il corso \"{course}\"."
+            ),
+            Lang::En => format!(
+                "Instructor {emp} is already booked on {date} {window} for course \"{course}\"."
+            ),
+        }
+    }
+
+    pub fn conflict_room_detail(
+        &self,
+        room: &str,
+        date: &str,
+        window: &str,
+        course: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "L'aula {room} è già occupata il {date} {window} per il corso \"{course}\"."
+            ),
+            Lang::En => format!(
+                "Classroom {room} is already booked on {date} {window} for course \"{course}\"."
+            ),
+        }
+    }
+
+    pub fn conflict_group_detail(
+        &self,
+        course: &str,
+        date: &str,
+        window: &str,
+        subject: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Il corso \"{course}\" ha già una lezione sovrapposta ({subject}) il {date} {window}."
+            ),
+            Lang::En => format!(
+                "Course \"{course}\" already has an overlapping lesson ({subject}) on {date} {window}."
+            ),
+        }
+    }
+
+    pub fn conflict_holiday_detail(&self, holiday: &str, date: &str) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Pianificata in una festività/chiusura configurata: {holiday} ({date})."
+            ),
+            Lang::En => format!(
+                "Scheduled on a configured holiday/closure: {holiday} ({date})."
+            ),
+        }
+    }
+
+    pub fn conflict_subject_overload_detail(
+        &self,
+        subject: &str,
+        scheduled: &str,
+        planned: &str,
+        over: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Superamento ore per \"{subject}\": {scheduled}h / {planned}h (+{over}h oltre il limite)."
+            ),
+            Lang::En => format!(
+                "Hours overload for \"{subject}\": {scheduled}h / {planned}h (+{over}h over cap)."
+            ),
+        }
+    }
+
+    pub fn conflict_subject_near_cap_detail(
+        &self,
+        subject: &str,
+        scheduled: &str,
+        planned: &str,
+        pct: i32,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "\"{subject}\" vicino al limite ore: {scheduled}h / {planned}h ({pct}%)."
+            ),
+            Lang::En => format!(
+                "\"{subject}\" near hours cap: {scheduled}h / {planned}h ({pct}%)."
+            ),
+        }
+    }
+
+    pub fn conflict_course_overload_detail(
+        &self,
+        course: &str,
+        scheduled: &str,
+        total: &str,
+        over: &str,
+    ) -> String {
+        match self.lang {
+            Lang::It => format!(
+                "Superamento ore totali del corso \"{course}\": {scheduled}h / {total}h (+{over}h)."
+            ),
+            Lang::En => format!(
+                "Course total hours overload for \"{course}\": {scheduled}h / {total}h (+{over}h)."
+            ),
+        }
+    }
+
     pub fn swap_employee_conflict_err(
         &self,
         emp: &str,
@@ -539,7 +652,7 @@ impl I18n {
             "nav.users" => if it { "Utenti" } else { "Users" },
             "nav.change_password" => if it { "Cambia password" } else { "Change Password" },
             "nav.backup_restore" => if it { "Backup e ripristino" } else { "Backup & Restore" },
-            "nav.audit_log" => if it { "Registro attività" } else { "Audit Log" },
+            "nav.audit_log" => if it { "Log Audit" } else { "Audit Logs" },
             "nav.email_logs" => if it { "Registro Email" } else { "Email Logs" },
             "nav.backup_db" => if it { "Backup database" } else { "Backup Database" },
             "nav.help" => if it { "Guida" } else { "Help" },
@@ -767,12 +880,78 @@ impl I18n {
             "hc.email_subject_body_required" => if it { "Oggetto e messaggio sono obbligatori." } else { "Subject and message are required." },
             "hc.email_sent_ok" => if it { "Email inviata con successo." } else { "Email sent successfully." },
 
+            // iCal (.ics) Export
+            "ical.export_btn" => if it { "Esporta iCal (.ics)" } else { "Export iCal (.ics)" },
+            "ical.export_short" => "iCal (.ics)",
+            "ical.desc_course" => if it { "Corso" } else { "Course" },
+            "ical.desc_instructor" => if it { "Docente" } else { "Instructor" },
+            "ical.desc_hours" => if it { "Ore" } else { "Hours" },
+            "ical.desc_notes" => if it { "Note" } else { "Notes" },
+
+            // Course Cloning & Directory CSV Import
+            "clone.btn" => if it { "Duplica" } else { "Clone" },
+            "clone.title" => if it { "Duplica Corso / Calendario" } else { "Clone Course / Schedule" },
+            "clone.copy_suffix" => if it { "(Copia)" } else { "(Copy)" },
+            "clone.new_name" => if it { "Nuovo Nome Corso" } else { "New Course Name" },
+            "clone.new_start_date" => if it { "Nuova Data Inizio" } else { "New Start Date" },
+            "clone.include_subjects" => if it { "Includi materie / moduli assegnati" } else { "Include assigned subjects / modules" },
+            "clone.include_lessons" => if it { "Includi lezioni pianificate (spostate proporzionalmente dalla prima lezione)" } else { "Include scheduled lessons (shifted proportionally from the first lesson date)" },
+            "clone.skip_holidays" => if it { "Salta festività configurate e weekend (avanza al giorno lavorativo successivo)" } else { "Skip configured holidays & weekends (advance to next working day)" },
+            "clone.submit_btn" => if it { "Duplica Corso" } else { "Clone Course" },
+            "clone.forbidden" => if it { "Accesso negato: solo gli amministratori possono duplicare corsi." } else { "Forbidden: administrator role required to clone courses." },
+            "clone.success_banner" => if it { "Corso duplicato con successo: {lessons} lezioni create ({shifted} date spostate per saltare festività/weekend)." } else { "Course cloned successfully: {lessons} lesson(s) created ({shifted} date(s) shifted to skip holidays/weekends)." },
+            "clone.success_no_lessons" => if it { "Corso duplicato con successo (nessuna lezione pianificata copiata)." } else { "Course cloned successfully (no scheduled lessons copied)." },
+            "import.btn" => if it { "Importa CSV" } else { "Import CSV" },
+            "import.students_title" => if it { "Importa Allievi da CSV" } else { "Import Students from CSV" },
+            "import.staff_title" => if it { "Importa Personale da CSV" } else { "Import Staff from CSV" },
+            "import.step1_label" => if it { "1. Seleziona file CSV (.csv UTF-8, delimitatore virgola o punto e virgola)" } else { "1. Select CSV file (.csv UTF-8, comma or semicolon delimiter)" },
+            "import.students_hint" => if it { "Intestazioni attese: first_name, last_name, email, phone (supportati anche nome, cognome, telefono e separatore ';')." } else { "Expected headers: first_name, last_name, email, phone (supports ',' or ';' delimiter and UTF-8 BOM)." },
+            "import.staff_hint" => if it { "Intestazioni attese: first_name, last_name, email, phone, role_function, employment_type, notes (supportato separatore ',' o ';')." } else { "Expected headers: first_name, last_name, email, phone, role_function, employment_type, notes (supports ',' or ';' delimiter)." },
+            "import.step2_label" => if it { "2. Anteprima e verifica" } else { "2. Preview & Confirm" },
+            "import.total_rows" => if it { "Righe totali" } else { "Total rows" },
+            "import.valid_rows" => if it { "Valide" } else { "Valid" },
+            "import.dup_rows" => if it { "Duplicate" } else { "Duplicates" },
+            "import.invalid_rows" => if it { "Non valide" } else { "Invalid" },
+            "import.status_ok" => if it { "Valida" } else { "OK" },
+            "import.status_dup" => if it { "Email duplicata" } else { "Duplicate email" },
+            "import.status_missing" => if it { "Nome o cognome mancante" } else { "Missing first/last name" },
+            "import.col_status" => if it { "Stato" } else { "Status" },
+            "import.confirm_btn" => if it { "Conferma Importazione" } else { "Confirm Import" },
+            "import.importing" => if it { "Importazione in corso..." } else { "Importing..." },
+            "import.empty_csv" => if it { "Il file CSV non contiene righe dati valide." } else { "No data rows found in the selected CSV file." },
+            "import.no_valid_rows" => if it { "Nessuna riga valida da importare." } else { "No valid rows to import." },
+            "import.summary_banner" => if it { "Importazione completata: {imported} importati, {dup} duplicati saltati, {inv} righe non valide saltate." } else { "Import complete: {imported} imported, {dup} duplicate(s) skipped, {inv} invalid row(s) skipped." },
+            "import.forbidden" => if it { "Accesso negato: solo gli amministratori possono importare file CSV." } else { "Forbidden: administrator role required to import CSV files." },
+
+            // Conflict & Overload Detection
+            "conflict.badge_instructor" => if it { "Conflitto Docente" } else { "Instructor Clash" },
+            "conflict.badge_room" => if it { "Conflitto Aula" } else { "Room Clash" },
+            "conflict.badge_group" => if it { "Conflitto Corso" } else { "Group Clash" },
+            "conflict.badge_holiday" => if it { "Festività" } else { "Holiday" },
+            "conflict.badge_near_cap" => if it { "Vicino al Limite" } else { "Near Cap" },
+            "conflict.badge_overload" => if it { "Superamento Ore" } else { "Overload" },
+            "conflict.badge_complete" => if it { "Completo" } else { "Complete" },
+            "conflict.counter_label" => if it { "Conflitti" } else { "Conflicts" },
+            "conflict.filter_active" => if it { "Solo conflitti" } else { "Conflicts only" },
+            "conflict.filter_title" => if it { "Clicca per filtrare solo le lezioni con conflitti o avvisi" } else { "Click to filter to lessons with conflicts or warnings" },
+            "conflict.modal_warning_title" => if it { "Avviso conflitto / superamento ore" } else { "Conflict / Overload Warning" },
+            "conflict.modal_save_note" => if it { "Puoi comunque salvare la lezione: i conflitti resteranno evidenziati sul calendario." } else { "You can still save this lesson — conflicts will remain highlighted on the calendar." },
+            "conflict.saved_with_warnings" => if it { "Lezione salvata con avvisi:" } else { "Lesson saved with warnings:" },
+            "conflict.updated_with_warnings" => if it { "Lezione aggiornata con avvisi:" } else { "Lesson updated with warnings:" },
+            "conflict.updated_ok" => if it { "Lezione aggiornata con successo." } else { "Lesson updated successfully." },
+            "conflict.edit_lesson_title" => if it { "Modifica lezione" } else { "Edit lesson" },
+            "conflict.update_submit" => if it { "Salva modifiche" } else { "Save Changes" },
+            "conflict.cancel_edit" => if it { "Annulla modifica" } else { "Cancel Edit" },
+            "conflict.allow_overlap_btn" => if it { "Salva comunque (Consenti sovrapposizione)" } else { "Save Anyway (Allow Overlap)" },
+            "conflict.allow_overlap_success" => if it { "Lezione salvata con sovrapposizione segnalata." } else { "Lesson saved with overlap flagged." },
+
             // Directory Search / Filter & CSV Export
             "dir.search_placeholder" => if it { "Cerca nome, email, telefono..." } else { "Search name, email, phone..." },
             "dir.search_subjects_placeholder" => if it { "Cerca materia, codice, modulo, categoria..." } else { "Search subject, code, module, category..." },
             "dir.search_classrooms_placeholder" => if it { "Cerca aula, tipo, capienza, sede..." } else { "Search classroom, type, capacity, location..." },
             "dir.search_holidays_placeholder" => if it { "Cerca festività, data, anno..." } else { "Search holiday, date, year..." },
             "dir.search_logs_placeholder" => if it { "Cerca destinatario, oggetto, errore..." } else { "Search recipient, subject, error..." },
+            "dir.search_audit_placeholder" => if it { "Cerca utente, azione, dettagli..." } else { "Search user, action, details..." },
             "hol.add_modal_btn" => if it { "+ Aggiungi Festività / Chiusura" } else { "+ Add Holiday / Closure" },
             "hol.empty" => if it { "Nessuna festività configurata. Aggiungine una con il pulsante in alto." } else { "No holidays configured yet. Add one using the button above." },
             "hol.err_end_pair" => if it { "Inserisci sia Mese Fine sia Giorno Fine per un intervallo, oppure lascia entrambi vuoti per un giorno singolo." } else { "Provide both End Month and End Day for a holiday range, or leave both blank for a single day." },
@@ -1432,9 +1611,12 @@ impl I18n {
 
             // Admin Audit Log (/admin/audit-log)
             "audit.forbidden" => if it { "Accesso negato: solo gli amministratori possono visualizzare il registro attività." } else { "Forbidden: administrator role required to view the audit log." },
-            "audit.title" => if it { "Registro Attività (Audit Log)" } else { "Audit Log" },
-            "audit.subtitle" => if it { "Cronologia completa delle modifiche a corsi, calendari, anagrafiche, utenti e backup." } else { "Complete history of changes across courses, timetables, directories, users, and backups." },
+            "audit.title" => if it { "Log Audit" } else { "Audit Logs" },
+            "audit.subtitle" => if it { "Cronologia in sola lettura delle modifiche a corsi, calendari, anagrafiche, utenti e impostazioni." } else { "Read-only history of changes across courses, timetables, directories, users, and settings." },
+            "audit.recent_caption" => if it { "Eventi di audit recenti" } else { "Recent audit events" },
+            "audit.total_badge" => if it { "Totale" } else { "Total" },
             "audit.export_csv" => if it { "Esporta CSV" } else { "Export CSV" },
+            "audit.export_all_csv" => if it { "Esporta tutto CSV" } else { "Export All CSV" },
             "audit.filter_from" => if it { "Dal" } else { "From Date" },
             "audit.filter_to" => if it { "Al" } else { "To Date" },
             "audit.filter_user" => if it { "Utente" } else { "User" },
@@ -1452,10 +1634,10 @@ impl I18n {
             "audit.next" => if it { "Successiva" } else { "Next" },
             "audit.empty_count" => if it { "0 eventi trovati" } else { "0 events found" },
             "audit.empty" => if it { "Nessun evento registrato per i filtri selezionati." } else { "No audit events match the selected filters." },
-            "audit.col_time" => if it { "Data e Ora" } else { "Timestamp" },
+            "audit.col_time" => if it { "Data / Ora" } else { "Timestamp" },
             "audit.col_user" => if it { "Utente" } else { "User" },
             "audit.col_action" => if it { "Azione" } else { "Action" },
-            "audit.col_entity" => if it { "Entità" } else { "Entity" },
+            "audit.col_entity" => if it { "Oggetto" } else { "Target / Entity" },
             "audit.col_summary" => if it { "Riepilogo" } else { "Summary" },
             "audit.col_details" => if it { "Dettagli" } else { "Details" },
             "audit.view_json" => if it { "Dati JSON" } else { "JSON Data" },
@@ -1464,6 +1646,8 @@ impl I18n {
 
             // Audit action labels
             "audit.act_create" => if it { "Creazione" } else { "Create" },
+            "audit.act_clone" => if it { "Duplicazione" } else { "Clone" },
+            "audit.act_import" => if it { "Importazione CSV" } else { "CSV Import" },
             "audit.act_update" => if it { "Modifica" } else { "Update" },
             "audit.act_delete" => if it { "Eliminazione" } else { "Delete" },
             "audit.act_auto_distribute" => if it { "Auto-distribuzione" } else { "Auto-Distribute" },

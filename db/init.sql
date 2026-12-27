@@ -273,15 +273,7 @@ CREATE TABLE schedule_entries (
     lesson_range TSRANGE GENERATED ALWAYS AS (
         tsrange(lesson_date + start_time, lesson_date + end_time, '[)')
     ) STORED,
-    CONSTRAINT valid_time_range CHECK (end_time > start_time),
-    CONSTRAINT no_employee_overlap EXCLUDE USING gist (
-        employee_id WITH =,
-        lesson_range WITH &&
-    ),
-    CONSTRAINT no_classroom_overlap EXCLUDE USING gist (
-        classroom_id WITH =,
-        lesson_range WITH &&
-    )
+    CONSTRAINT valid_time_range CHECK (end_time > start_time)
 );
 
 CREATE INDEX idx_schedule_entries_course_date

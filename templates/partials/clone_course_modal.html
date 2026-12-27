@@ -1,0 +1,78 @@
+<dialog id="clone-course-dialog" closedby="any" aria-labelledby="clone-course-title">
+  <div class="dialog-header">
+    <h1 id="clone-course-title">{{ tr.t("clone.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <form id="clone-course-form" class="form-grid" method="POST" action="">
+      <div class="field">
+        <label for="clone-name">{{ tr.t("clone.new_name") }} <span aria-hidden="true">*</span></label>
+        <input id="clone-name" name="name" type="text" required autofocus>
+      </div>
+      <div class="field">
+        <label for="clone-start-date">{{ tr.t("clone.new_start_date") }} <span aria-hidden="true">*</span></label>
+        <input id="clone-start-date" name="start_date" type="date" required>
+      </div>
+      <div style="display:grid;gap:0.5rem;padding:0.65rem 0.8rem;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-muted);">
+        <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;cursor:pointer;">
+          <input type="checkbox" id="clone-include-subjects" name="include_subjects" value="1" checked style="margin-top:0.18rem;">
+          <span>{{ tr.t("clone.include_subjects") }}</span>
+        </label>
+        <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;cursor:pointer;">
+          <input type="checkbox" id="clone-include-lessons" name="include_lessons" value="1" checked style="margin-top:0.18rem;">
+          <span>{{ tr.t("clone.include_lessons") }}</span>
+        </label>
+        <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;padding-inline-start:1.35rem;cursor:pointer;">
+          <input type="checkbox" id="clone-skip-holidays" name="skip_holidays_weekends" value="1" checked style="margin-top:0.18rem;">
+          <span>{{ tr.t("clone.skip_holidays") }}</span>
+        </label>
+      </div>
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-clone-course" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="clone-course-form" class="btn btn-primary">&#10697; {{ tr.t("clone.submit_btn") }}</button>
+  </div>
+</dialog>
+
+<script>
+  (function initCloneCourseModal() {
+    const dialog = document.getElementById('clone-course-dialog');
+    const form = document.getElementById('clone-course-form');
+    const nameInput = document.getElementById('clone-name');
+    const startInput = document.getElementById('clone-start-date');
+    const includeSubjects = document.getElementById('clone-include-subjects');
+    const includeLessons = document.getElementById('clone-include-lessons');
+    const skipHolidays = document.getElementById('clone-skip-holidays');
+    if (!dialog || !form) return;
+
+    function syncSkipState() {
+      if (!includeLessons || !skipHolidays) return;
+      skipHolidays.disabled = !includeLessons.checked;
+    }
+    includeLessons?.addEventListener('change', syncSkipState);
+
+    document.getElementById('cancel-clone-course')?.addEventListener('click', () => dialog.close());
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('.clone-course-btn');
+      if (!btn) return;
+      const courseId = btn.dataset.id;
+      const origName = btn.dataset.name || '';
+      const origStart = btn.dataset.startDate || '';
+      const suffix = btn.dataset.copySuffix || '(Copy)';
+      if (!courseId) return;
+
+      form.action = `/courses/${encodeURIComponent(courseId)}/clone`;
+      if (nameInput) nameInput.value = `${origName} ${suffix}`.trim();
+      if (startInput) startInput.value = origStart;
+      if (includeSubjects) includeSubjects.checked = true;
+      if (includeLessons) includeLessons.checked = true;
+      if (skipHolidays) skipHolidays.checked = true;
+      syncSkipState();
+      dialog.showModal();
+    });
+  })();
+</script>

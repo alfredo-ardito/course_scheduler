@@ -13,6 +13,14 @@
   </div>
 </div>
 
+<div id="import-summary-banner"
+     class="alert alert-success no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;">
+  <span id="import-summary-text"></span>
+  <button type="button" id="dismiss-import-banner" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
 <div class="dir-toolbar no-print"
@@ -33,7 +41,12 @@
     </div>
     <span class="dir-count-badge" aria-live="polite"></span>
   </div>
-  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="students">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+    {% if current_user.is_admin() %}
+    <button type="button" class="btn btn-secondary btn-sm no-print" data-open-csv-import="students">&#11014; {{ tr.t("import.btn") }}</button>
+    {% endif %}
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-export="students">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  </div>
 </div>
 
 <div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
@@ -223,6 +236,10 @@
     <button type="submit" form="email-student-form" id="submit-email-student" class="btn btn-primary" style="background:#0f766e;border-color:#0d9488;">&#9993; {{ tr.t("print.send_email_btn") }}</button>
   </div>
 </dialog>
+
+{% if current_user.is_admin() %}
+{% include "partials/csv_import_modal.html" %}
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
