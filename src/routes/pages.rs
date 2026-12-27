@@ -562,6 +562,8 @@ struct CoursePrintEmailRequest {
     body: Option<String>,
     #[serde(default)]
     attach_pdf: Option<bool>,
+    #[serde(default)]
+    attach_ical: Option<bool>,
     group: Option<String>,
     from_month: Option<String>,
     from_year: Option<String>,
@@ -755,6 +757,8 @@ struct MasterCalendarEmailStaffRequest {
     to_email: String,
     subject: Option<String>,
     message: Option<String>,
+    #[serde(default)]
+    attach_ical: Option<bool>,
 }
 
 pub struct PosterLegendItem {
@@ -3272,6 +3276,7 @@ async fn master_calendar_email_staff(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<MasterCalendarEmailStaffRequest>,
 ) -> Response {
     if req.employee_id <= 0 {
@@ -3549,13 +3554,46 @@ async fn master_calendar_email_staff(
         .unwrap_or_else(|| tr.t("poster.email_teacher_default_body").to_string());
 
     let pdf_size_bytes = pdf_bytes.len();
-    if let Err(err) = email::send_pdf_email(
+    let attach_ical = req.attach_ical.unwrap_or(true);
+    let mut attachments = vec![email::EmailAttachment {
+        filename: filename.clone(),
+        content_type: "application/pdf".to_string(),
+        body: pdf_bytes,
+    }];
+    if attach_ical {
+        let uid_host = crate::ical::resolve_uid_host(&headers);
+        let cal_name = format!("{teacher_name} ({month_label})");
+        let hint = format!("{staff_slug}_{year}_{month:02}");
+        if let Ok((ics_name, ics_body)) = crate::ical::generate_filtered_ics(
+            &state.pool,
+            &cal_name,
+            &hint,
+            course_id,
+            Some(req.employee_id),
+            None,
+            classroom_id,
+            session_sql,
+            Some(first_of_month),
+            Some(last_of_month),
+            &uid_host,
+            tr,
+        )
+        .await
+        {
+            attachments.push(email::EmailAttachment {
+                filename: ics_name,
+                content_type: "text/calendar; charset=utf-8".to_string(),
+                body: ics_body.into_bytes(),
+            });
+        }
+    }
+
+    if let Err(err) = email::send_email_with_attachments(
         smtp_cfg,
         to_email,
         &email_subject,
         &email_body,
-        &filename,
-        pdf_bytes,
+        attachments,
     )
     .await
     {
@@ -4308,6 +4346,7 @@ async fn course_print_email(
     State(state): State<AppState>,
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
+    headers: axum::http::HeaderMap,
     Path(course_id): Path<i32>,
     Json(req): Json<CoursePrintEmailRequest>,
 ) -> Response {
@@ -4554,6 +4593,32 @@ async fn course_print_email(
         .map(str::to_string)
         .unwrap_or_else(|| tr.t("print.email_default_body").to_string());
 
+    let attach_ical = req.attach_ical.unwrap_or(true);
+    let uid_host = crate::ical::resolve_uid_host(&headers);
+    let subj_filter = (ds.selected_subject_id > 0).then_some(ds.selected_subject_id);
+    let staff_filter = (ds.selected_staff_id > 0).then_some(ds.selected_staff_id);
+    let course_ics_shared: Option<(String, Vec<u8>)> = if attach_ical {
+        crate::ical::generate_filtered_ics(
+            &state.pool,
+            &ds.header.name,
+            &ds.header.name,
+            Some(course_id),
+            staff_filter,
+            subj_filter,
+            None,
+            None,
+            None,
+            None,
+            &uid_host,
+            tr,
+        )
+        .await
+        .ok()
+        .map(|(n, b)| (n, b.into_bytes()))
+    } else {
+        None
+    };
+
     let mut sent: usize = 0;
     let mut failed: usize = 0;
     let mut student_count: usize = 0;
@@ -4567,19 +4632,56 @@ async fn course_print_email(
             _ => test_count += 1,
         }
 
-        let send_res = if let Some(ref bytes) = pdf_bytes_opt {
-            email::send_pdf_email(
-                smtp_cfg,
-                &target.email,
-                &email_subject,
-                &email_body,
-                &filename,
-                bytes.clone(),
-            )
-            .await
-        } else {
-            email::send_plain_email(smtp_cfg, &target.email, &email_subject, &email_body).await
-        };
+        let mut attachments: Vec<email::EmailAttachment> = Vec::new();
+        if let Some(ref bytes) = pdf_bytes_opt {
+            attachments.push(email::EmailAttachment {
+                filename: filename.clone(),
+                content_type: "application/pdf".to_string(),
+                body: bytes.clone(),
+            });
+        }
+        if attach_ical {
+            if let Some(emp_id_i64) = target.staff_id {
+                let emp_id = emp_id_i64 as i32;
+                if let Ok((ics_name, ics_body)) = crate::ical::generate_filtered_ics(
+                    &state.pool,
+                    &ds.header.name,
+                    &format!("{}_staff_{emp_id}", ds.header.name),
+                    Some(course_id),
+                    Some(emp_id),
+                    subj_filter,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &uid_host,
+                    tr,
+                )
+                .await
+                {
+                    attachments.push(email::EmailAttachment {
+                        filename: ics_name,
+                        content_type: "text/calendar; charset=utf-8".to_string(),
+                        body: ics_body.into_bytes(),
+                    });
+                }
+            } else if let Some((ref ics_name, ref ics_bytes)) = course_ics_shared {
+                attachments.push(email::EmailAttachment {
+                    filename: ics_name.clone(),
+                    content_type: "text/calendar; charset=utf-8".to_string(),
+                    body: ics_bytes.clone(),
+                });
+            }
+        }
+
+        let send_res = email::send_email_with_attachments(
+            smtp_cfg,
+            &target.email,
+            &email_subject,
+            &email_body,
+            attachments,
+        )
+        .await;
 
         match send_res {
             Ok(()) => {
@@ -4990,6 +5092,7 @@ pub struct EmployeeHoursBreakdownRow {
 pub struct EmployeeHoursRowView {
     pub id: i32,
     pub full_name: String,
+    pub email: String,
     pub role_function: String,
     pub employment_type: String,
     pub color_code: String,
@@ -5332,9 +5435,18 @@ async fn compute_employee_hours(
         let full_name = format!("{} {}", emp.first_name, emp.last_name);
         let sort_name = format!("{} {}", emp.last_name, emp.first_name);
 
+        let emp_email = emp
+            .email
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string();
+
         let view = EmployeeHoursRowView {
             id: emp.id,
             full_name,
+            email: emp_email,
             role_function: emp.role_function,
             employment_type: emp.employment_type,
             color_code: emp.color_code,

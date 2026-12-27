@@ -1191,6 +1191,11 @@
           <label for="send-email-body">{{ tr.t("print.email_message") }}</label>
           <textarea id="send-email-body">{{ default_email_body }}</textarea>
         </div>
+
+        <label style="display:flex;align-items:center;gap:0.45rem;font-size:0.84rem;font-weight:600;color:#334155;cursor:pointer;margin-top:0.15rem;">
+          <input type="checkbox" id="send-email-attach-ical" checked style="width:auto;margin:0;accent-color:#0f766e;">
+          <span>&#128197; {{ tr.t("ical.email_attach_cb") }}</span>
+        </label>
       </div>
       <div class="email-modal-footer">
         <button type="button" id="send-email-cancel" class="btn btn-light">{{ tr.t("common.cancel") }}</button>
@@ -1713,6 +1718,7 @@
           extra_emails: extraEmails,
           subject: String(subjectInput?.value || '').trim(),
           body: String(bodyInput?.value || '').trim(),
+          attach_ical: Boolean(document.getElementById('send-email-attach-ical')?.checked),
           group: groupSel?.value === 'month' ? 'month' : 'all',
           from_month: fm,
           from_year: fm === 'all' ? '' : String(fromYearSel?.value || '').trim(),

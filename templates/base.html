@@ -3397,6 +3397,47 @@
     <span aria-hidden="true">&uarr;</span>
   </button>
 
+  <dialog id="ical-options-dialog"
+          class="no-print"
+          closedby="any"
+          aria-labelledby="ical-options-title"
+          style="max-inline-size:440px;inline-size:92vw;"
+          data-title-prefix="{{ tr.t("ical.modal_title_prefix") }}"
+          data-to-prefix="{{ tr.t("ical.to_prefix") }}"
+          data-no-email="{{ tr.t("ical.no_email_on_file") }}">
+    <div class="dialog-header">
+      <h1 id="ical-options-title" style="font-size:1.05rem;">{{ tr.t("ical.modal_title_prefix") }}</h1>
+      <form method="dialog">
+        <button type="submit"
+                class="btn btn-secondary btn-sm"
+                title="{{ tr.t("common.close") }}"
+                aria-label="{{ tr.t("common.close") }}">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body" style="display:flex;flex-direction:column;gap:0.9rem;">
+      <div style="display:flex;flex-direction:column;gap:0.45rem;">
+        <a id="ical-opt-download-link"
+           href="#"
+           class="btn btn-secondary"
+           style="justify-content:center;text-align:center;">
+          &#11015; {{ tr.t("ical.download_btn") }}
+        </a>
+      </div>
+
+      <div id="ical-opt-email-section" style="display:flex;flex-direction:column;gap:0.45rem;padding-top:0.75rem;border-top:1px solid var(--border);">
+        <div id="ical-opt-recipient-note" style="font-size:0.84rem;color:var(--text-muted);word-break:break-word;"></div>
+        <form id="ical-opt-email-form" method="POST" action="" style="margin:0;">
+          <button type="submit"
+                  id="ical-opt-email-btn"
+                  class="btn btn-primary"
+                  style="inline-size:100%;justify-content:center;background:#0f766e;border-color:#0d9488;">
+            &#9993; {{ tr.t("ical.send_email_btn") }}
+          </button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
   <script>
     // Progressive light-dismiss fallback for browsers without native <dialog closedby="any">
     function wireDialogLightDismiss(root = document) {
@@ -3702,6 +3743,111 @@
       }
       return { headers, records, delimiter: delim };
     };
+
+    // Shared iCal (.ics) Options Modal (Download + Send via Email)
+    (function initIcalOptionsModal() {
+      const dialog = document.getElementById('ical-options-dialog');
+      const titleEl = document.getElementById('ical-options-title');
+      const downloadLink = document.getElementById('ical-opt-download-link');
+      const emailSection = document.getElementById('ical-opt-email-section');
+      const recipientNote = document.getElementById('ical-opt-recipient-note');
+      const emailForm = document.getElementById('ical-opt-email-form');
+      const emailBtn = document.getElementById('ical-opt-email-btn');
+      if (!dialog) return;
+
+      const titlePrefix = dialog.dataset.titlePrefix || 'Calendar (.ics)';
+      const toPrefix = dialog.dataset.toPrefix || 'to:';
+      const noEmailText = dialog.dataset.noEmail || 'No email address on file';
+
+      downloadLink?.addEventListener('click', () => {
+        setTimeout(() => {
+          try { dialog.close(); } catch (_) {}
+        }, 50);
+      });
+
+      dialog.addEventListener('click', (e) => {
+        if (e.target === dialog) dialog.close();
+      });
+
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('[data-ical-modal-trigger="1"]');
+        if (!trigger) return;
+        e.stopPropagation();
+
+        const name = (trigger.dataset.name || '').trim();
+        const email = (trigger.dataset.email || '').trim();
+        const downloadUrl = (trigger.dataset.downloadUrl || '').trim();
+        const emailUrl = (trigger.dataset.emailUrl || '').trim();
+
+        if (titleEl) {
+          titleEl.textContent = name ? `${titlePrefix} — ${name}` : titlePrefix;
+        }
+        if (downloadLink && downloadUrl) {
+          downloadLink.href = downloadUrl;
+        }
+
+        if (emailSection && emailForm && emailBtn && recipientNote) {
+          if (!emailUrl) {
+            emailSection.hidden = true;
+          } else {
+            emailSection.hidden = false;
+            emailForm.action = emailUrl;
+            if (email && email.includes('@')) {
+              recipientNote.textContent = `${toPrefix} ${email}`;
+              recipientNote.style.fontStyle = 'normal';
+              emailBtn.disabled = false;
+              emailBtn.style.opacity = '';
+              emailBtn.style.cursor = '';
+            } else {
+              recipientNote.textContent = noEmailText;
+              recipientNote.style.fontStyle = 'italic';
+              emailBtn.disabled = true;
+              emailBtn.style.opacity = '0.45';
+              emailBtn.style.cursor = 'not-allowed';
+            }
+          }
+        }
+
+        dialog.showModal();
+      });
+    })();
+
+    // Shared dismissible flash banner for Email iCal (?ical_ok=1&ical_to=... / ?ical_err=...)
+    (function initIcalFlashBanner() {
+      const banner = document.getElementById('ical-flash-banner');
+      if (!banner) return;
+      const params = new URLSearchParams(window.location.search);
+      const ok = params.get('ical_ok') === '1';
+      const to = params.get('ical_to') || '';
+      const err = params.get('ical_err') || '';
+      if (!ok && !err) return;
+
+      const textEl = banner.querySelector('[data-ical-flash-text]');
+      const closeBtn = banner.querySelector('.alert-dismiss-btn');
+      if (ok) {
+        banner.classList.remove('alert-error');
+        banner.classList.add('alert-success');
+        const tpl = banner.dataset.okTpl || 'iCal (.ics) calendar file sent successfully to {email}.';
+        if (textEl) textEl.textContent = tpl.replace('{email}', to);
+      } else {
+        banner.classList.remove('alert-success');
+        banner.classList.add('alert-error');
+        if (textEl) textEl.textContent = err;
+      }
+      banner.style.display = 'flex';
+
+      closeBtn?.addEventListener('click', () => {
+        banner.remove();
+        try {
+          const clean = new URLSearchParams(window.location.search);
+          clean.delete('ical_ok');
+          clean.delete('ical_to');
+          clean.delete('ical_err');
+          const qs = clean.toString();
+          window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+        } catch (_) {}
+      });
+    })();
 
     // Delegated toggle for Conflicts-Only filter on Course & Master Calendars
     document.addEventListener('click', (e) => {

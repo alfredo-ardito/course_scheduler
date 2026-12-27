@@ -24,6 +24,15 @@
   </div>
 </div>
 
+<div id="ical-flash-banner"
+     class="alert no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;"
+     data-ok-tpl="{{ tr.t("ical.email_sent_ok") }}">
+  <span data-ical-flash-text="1"></span>
+  <button type="button" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
 <section class="eh-kpi-grid" aria-label="{{ tr.t("eh.title") }}">
   <div class="card eh-kpi-card">
     <div class="eh-kpi-label">{{ tr.t("eh.kpi_employees") }}</div>
@@ -157,12 +166,18 @@
           </div>
         </td>
         <td class="no-print" style="text-align:right;white-space:nowrap;">
-          <a href="/staff/{{ row.id }}/export.ics"
-             class="btn btn-secondary btn-sm"
-             onclick="event.stopPropagation();"
-             title="{{ tr.t("ical.export_btn") }}">
-            &#128197; {{ tr.t("ical.export_short") }}
-          </a>
+          <button type="button"
+                  class="btn btn-secondary btn-sm"
+                  onclick="event.stopPropagation();"
+                  data-ical-modal-trigger="1"
+                  data-name="{{ row.full_name }}"
+                  data-email="{{ row.email }}"
+                  data-download-url="/staff/{{ row.id }}/export.ics"
+                  {% if current_user.is_admin() %}data-email-url="/staff/{{ row.id }}/email-ical"{% endif %}
+                  title="{{ tr.t("ical.export_btn") }}"
+                  aria-label="{{ tr.t("ical.export_btn") }} — {{ row.full_name }}">
+            &#128197; .ics
+          </button>
         </td>
       </tr>
       <tr id="eh-detail-{{ row.id }}" class="eh-detail-row" hidden>

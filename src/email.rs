@@ -89,7 +89,7 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS email_logs (
             id BIGSERIAL PRIMARY KEY,
             recipient TEXT NOT NULL,
-            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test')),
+            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical')),
             course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
             staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
             subject TEXT NOT NULL,
@@ -101,13 +101,13 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    // Widen recipient_type constraint on existing databases to support password_reset, host_company & smtp_test emails
+    // Widen recipient_type constraint on existing databases to support password_reset, host_company, smtp_test & ical emails
     sqlx::query("ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check")
         .execute(pool)
         .await?;
     sqlx::query(
         "ALTER TABLE email_logs ADD CONSTRAINT email_logs_recipient_type_check
-         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test'))",
+         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical'))",
     )
     .execute(pool)
     .await?;
@@ -206,14 +206,23 @@ pub async fn send_plain_email(
     Ok(())
 }
 
-pub async fn send_pdf_email(
+pub struct EmailAttachment {
+    pub filename: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+pub async fn send_email_with_attachments(
     cfg: &SmtpConfig,
     to_email: &str,
     subject: &str,
     body_text: &str,
-    pdf_filename: &str,
-    pdf_bytes: Vec<u8>,
+    attachments: Vec<EmailAttachment>,
 ) -> Result<(), String> {
+    if attachments.is_empty() {
+        return send_plain_email(cfg, to_email, subject, body_text).await;
+    }
+
     let from_mailbox: Mailbox = cfg
         .from
         .parse()
@@ -224,20 +233,19 @@ pub async fn send_pdf_email(
         .parse()
         .map_err(|err| format!("Invalid recipient email '{}': {err}", to_email.trim()))?;
 
-    let pdf_content_type = ContentType::parse("application/pdf")
-        .map_err(|err| format!("Invalid PDF content type: {err}"))?;
-
-    let attachment = Attachment::new(pdf_filename.to_string()).body(pdf_bytes, pdf_content_type);
+    let mut multipart = MultiPart::mixed().singlepart(SinglePart::plain(body_text.to_string()));
+    for att in attachments {
+        let ct = ContentType::parse(&att.content_type)
+            .map_err(|err| format!("Invalid attachment content type '{}': {err}", att.content_type))?;
+        let part = Attachment::new(att.filename).body(att.body, ct);
+        multipart = multipart.singlepart(part);
+    }
 
     let email = Message::builder()
         .from(from_mailbox)
         .to(to_mailbox)
         .subject(subject)
-        .multipart(
-            MultiPart::mixed()
-                .singlepart(SinglePart::plain(body_text.to_string()))
-                .singlepart(attachment),
-        )
+        .multipart(multipart)
         .map_err(|err| format!("Failed to build email message: {err}"))?;
 
     let mailer = build_smtp_mailer(cfg)?;
@@ -248,6 +256,28 @@ pub async fn send_pdf_email(
         .map_err(|err| format!("SMTP delivery failed: {err}"))?;
 
     Ok(())
+}
+
+pub async fn send_pdf_email(
+    cfg: &SmtpConfig,
+    to_email: &str,
+    subject: &str,
+    body_text: &str,
+    pdf_filename: &str,
+    pdf_bytes: Vec<u8>,
+) -> Result<(), String> {
+    send_email_with_attachments(
+        cfg,
+        to_email,
+        subject,
+        body_text,
+        vec![EmailAttachment {
+            filename: pdf_filename.to_string(),
+            content_type: "application/pdf".to_string(),
+            body: pdf_bytes,
+        }],
+    )
+    .await
 }
 
 // --- Admin Email Logs & SMTP Health Check (/settings/email-logs, /settings/smtp-test) ---
@@ -347,6 +377,8 @@ async fn email_logs_page(
     {
         Some("test") => "test".to_string(),
         Some("smtp_test") => "smtp_test".to_string(),
+        Some("staff_ical") => "staff_ical".to_string(),
+        Some("student_ical") => "student_ical".to_string(),
         Some("staff") => "staff".to_string(),
         Some("student") => "student".to_string(),
         Some("host_company") => "host_company".to_string(),

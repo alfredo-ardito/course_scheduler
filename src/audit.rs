@@ -361,7 +361,7 @@ struct AuditLogTemplate {
 
 fn action_badge_class(action: &str) -> &'static str {
     match action {
-        "CREATE" | "CLONE" | "IMPORT" | "USER_ENABLE" | "LOGIN" | "2FA_ENABLE" => {
+        "CREATE" | "CLONE" | "IMPORT" | "EMAIL_ICAL" | "USER_ENABLE" | "LOGIN" | "2FA_ENABLE" => {
             "badge-audit-create"
         }
         "DELETE" | "DELETE_RANGE" | "CLEAR_SCHEDULE" | "USER_DISABLE" | "LOGIN_FAILED"

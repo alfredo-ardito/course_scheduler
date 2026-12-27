@@ -13,6 +13,15 @@
   </div>
 </div>
 
+<div id="ical-flash-banner"
+     class="alert no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;"
+     data-ok-tpl="{{ tr.t("ical.email_sent_ok") }}">
+  <span data-ical-flash-text="1"></span>
+  <button type="button" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
 <div id="import-summary-banner"
      class="alert alert-success no-print"
      role="status"
@@ -114,6 +123,17 @@
               &#9993; {{ tr.t("stud.email_btn") }}
             </button>
             {% endif %}
+            <button type="button"
+                    class="btn btn-secondary btn-sm no-print"
+                    data-ical-modal-trigger="1"
+                    data-name="{{ row.student.first_name }} {{ row.student.last_name }}"
+                    data-email="{% match row.student.email %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-download-url="/students/{{ row.student.id }}/export.ics"
+                    {% if current_user.is_admin() %}data-email-url="/students/{{ row.student.id }}/email-ical"{% endif %}
+                    title="{{ tr.t("ical.export_btn") }}"
+                    aria-label="{{ tr.t("ical.export_btn") }} — {{ row.student.first_name }} {{ row.student.last_name }}">
+              &#128197; .ics
+            </button>
             <button type="button"
                     class="btn btn-secondary btn-sm edit-student-btn"
                     data-id="{{ row.student.id }}"
