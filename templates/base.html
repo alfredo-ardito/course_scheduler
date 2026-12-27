@@ -2842,9 +2842,95 @@
       #back-to-top,
       .dir-toolbar,
       .conflict-counter-btn,
-      .sched-conflict-banner {
+      .sched-conflict-banner,
+      .emp-actions-col,
+      dialog,
+      .alert,
+      .dir-cols-popover {
         display: none !important;
       }
+      .dir-print-header {
+        display: block !important;
+        margin-block-end: 0.85rem;
+        padding-block-end: 0.5rem;
+        border-bottom: 2px solid #0f172a;
+      }
+      .table-wrap table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 0.84rem;
+      }
+      .table-wrap thead {
+        display: table-header-group;
+      }
+      .table-wrap tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .table-wrap th,
+      .table-wrap td {
+        border: 1px solid #cbd5e1;
+        padding: 0.35rem 0.5rem;
+      }
+      tr[hidden] {
+        display: none !important;
+      }
+    }
+
+    .dir-print-header {
+      display: none;
+    }
+    .dir-print-title {
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .dir-print-meta {
+      font-size: 0.84rem;
+      color: #475569;
+      margin-top: 0.2rem;
+    }
+    .dir-cols-wrap {
+      position: relative;
+      display: inline-flex;
+    }
+    .dir-cols-popover {
+      position: absolute;
+      inset-inline-end: 0;
+      inset-block-start: calc(100% + 6px);
+      z-index: 40;
+      min-inline-size: 215px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      box-shadow: 0 10px 24px rgb(15 23 42 / 0.14);
+      padding: 0.6rem 0.75rem;
+    }
+    .dir-cols-popover-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-block-end: 0.4rem;
+    }
+    .dir-cols-item {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.84rem;
+      padding: 0.22rem 0;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .dir-cols-item input[type="checkbox"] {
+      accent-color: var(--primary);
+      margin: 0;
+      cursor: pointer;
+    }
+    .print-hide-col {
+      display: none !important;
     }
 
     /* Conflict & Overload Detection Badges */
@@ -3002,6 +3088,58 @@
     }
     .csv-row-invalid {
       background: #fef2f2;
+    }
+
+    /* Reports Section Selector Bar */
+    .rep-section-selector {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 0.65rem 1rem;
+      margin-block-end: 1.15rem;
+    }
+    .rep-section-selector-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+      flex-wrap: wrap;
+    }
+    .rep-section-selector-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .rep-section-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-muted);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .rep-section-chip:has(input:checked) {
+      background: #eef2ff;
+      border-color: #a5b4fc;
+      color: #3730a3;
+    }
+    .rep-section-chip input[type="checkbox"] {
+      accent-color: var(--primary);
+      margin: 0;
+      cursor: pointer;
+    }
+    .rep-section-hidden {
+      display: none !important;
     }
 
     /* Shared Directory Search / Filter & CSV Export toolbar */
@@ -3630,6 +3768,7 @@
         const noMatchesText = toolbar.dataset.noMatches || 'No matching records found.';
         const dataRows = [...tbody.querySelectorAll('tr[data-dir-row="1"]')];
         const total = dataRows.length;
+        let visibleCount = total;
 
         let noMatchRow = null;
 
@@ -3647,6 +3786,7 @@
         }
 
         function updateCount(visible) {
+          visibleCount = visible;
           if (countBadge) {
             countBadge.textContent = countTpl
               .replace('{visible}', String(visible))
@@ -3683,6 +3823,129 @@
           searchInput.focus();
         });
         applyFilter();
+
+        // Optional Column Selection Popover + Print / PDF with dynamic Print Header
+        const colsBtn = toolbar.querySelector('[data-dir-cols-btn]');
+        const colsPopover = toolbar.querySelector('[data-dir-cols-popover]');
+        const printBtn = toolbar.querySelector('[data-dir-print]');
+
+        if (colsBtn && colsPopover) {
+          const headerCells = [...(table.tHead?.rows[0]?.cells || [])];
+          const colCheckboxes = [];
+
+          const listWrap = colsPopover.querySelector('[data-dir-cols-list]') || colsPopover;
+          listWrap.innerHTML = '';
+
+          headerCells.forEach((th, idx) => {
+            if (th.classList.contains('emp-actions-col')) return;
+            const colLabel = th.textContent.replace(/\s+/g, ' ').trim();
+            if (!colLabel) return;
+
+            const lbl = document.createElement('label');
+            lbl.className = 'dir-cols-item';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = true;
+            cb.dataset.colIndex = String(idx);
+            lbl.appendChild(cb);
+            lbl.appendChild(document.createTextNode(colLabel));
+            listWrap.appendChild(lbl);
+            colCheckboxes.push(cb);
+          });
+
+          function setColumnVisibility(colIdx, show) {
+            const th = table.tHead?.rows[0]?.cells[colIdx];
+            if (th) th.classList.toggle('print-hide-col', !show);
+            for (const tr of dataRows) {
+              const cell = tr.children[colIdx];
+              if (cell) cell.classList.toggle('print-hide-col', !show);
+            }
+          }
+
+          for (const cb of colCheckboxes) {
+            cb.addEventListener('change', () => {
+              const checkedCount = colCheckboxes.filter((c) => c.checked).length;
+              if (checkedCount === 0) {
+                cb.checked = true;
+                return;
+              }
+              setColumnVisibility(parseInt(cb.dataset.colIndex, 10), cb.checked);
+            });
+          }
+
+          colsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = colsPopover.hidden;
+            colsPopover.hidden = !willOpen;
+            colsBtn.setAttribute('aria-expanded', String(willOpen));
+          });
+
+          document.addEventListener('click', (e) => {
+            if (!colsPopover.hidden && !colsPopover.contains(e.target) && !colsBtn.contains(e.target)) {
+              colsPopover.hidden = true;
+              colsBtn.setAttribute('aria-expanded', 'false');
+            }
+          });
+
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !colsPopover.hidden) {
+              colsPopover.hidden = true;
+              colsBtn.setAttribute('aria-expanded', 'false');
+              colsBtn.focus();
+            }
+          });
+        }
+
+        if (printBtn) {
+          let printHeader = document.getElementById(`dir-print-header-${tableId}`);
+          if (!printHeader) {
+            printHeader = document.createElement('div');
+            printHeader.id = `dir-print-header-${tableId}`;
+            printHeader.className = 'dir-print-header';
+            const tableWrap = table.closest('.table-wrap') || table;
+            tableWrap.parentNode?.insertBefore(printHeader, tableWrap);
+          }
+
+          function updateDirPrintHeader() {
+            const titleText = toolbar.dataset.dirPrintTitle || document.title;
+            const genLabel = toolbar.dataset.dirPrintGenerated || 'Generated';
+            const filterTpl = toolbar.dataset.dirPrintFilterTpl || 'Filter: "{q}" — {visible} of {total} records';
+            const allTpl = toolbar.dataset.dirPrintAllTpl || 'All records ({total})';
+            const rawQ = (searchInput?.value || '').trim();
+
+            const now = new Date();
+            const dd = String(now.getDate()).padStart(2, '0');
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const yyyy = now.getFullYear();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const min = String(now.getMinutes()).padStart(2, '0');
+            const ts = `${dd}-${mm}-${yyyy} ${hh}:${min}`;
+
+            const filterSummary = rawQ
+              ? filterTpl.replace('{q}', rawQ).replace('{visible}', String(visibleCount)).replace('{total}', String(total))
+              : allTpl.replace('{total}', String(total));
+
+            printHeader.innerHTML = '';
+            const hEl = document.createElement('div');
+            hEl.className = 'dir-print-title';
+            hEl.textContent = titleText;
+            const mEl = document.createElement('div');
+            mEl.className = 'dir-print-meta';
+            mEl.textContent = `${genLabel}: ${ts} · ${filterSummary}`;
+            printHeader.appendChild(hEl);
+            printHeader.appendChild(mEl);
+          }
+
+          printBtn.addEventListener('click', () => {
+            if (colsPopover) {
+              colsPopover.hidden = true;
+              colsBtn?.setAttribute('aria-expanded', 'false');
+            }
+            updateDirPrintHeader();
+            window.print();
+          });
+          window.addEventListener('beforeprint', updateDirPrintHeader);
+        }
 
         exportBtn?.addEventListener('click', () => {
           const prefix = exportBtn.dataset.dirExport || 'export';

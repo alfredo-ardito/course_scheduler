@@ -3,7 +3,7 @@
 {% block title %}{{ tr.t("nav.host_companies") }}{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header no-print">
   <div>
     <h1>{{ tr.t("hc.page_title") }}</h1>
     <p class="page-subtitle">{{ tr.t("hc.page_subtitle") }}</p>
@@ -18,7 +18,11 @@
 <div class="dir-toolbar no-print"
      data-dir-toolbar="host-companies-table"
      data-count-tpl="{{ tr.t("dir.showing_of") }}"
-     data-no-matches="{{ tr.t("dir.no_matches") }}">
+     data-no-matches="{{ tr.t("dir.no_matches") }}"
+     data-dir-print-title="{{ tr.t("dir.print_title_host_companies") }}"
+     data-dir-print-generated="{{ tr.t("dir.print_generated") }}"
+     data-dir-print-filter-tpl="{{ tr.t("dir.print_filter_tpl") }}"
+     data-dir-print-all-tpl="{{ tr.t("dir.print_all_tpl") }}">
   <div class="dir-toolbar-left">
     <div class="dir-search-wrap">
       <input type="search"
@@ -33,7 +37,17 @@
     </div>
     <span class="dir-count-badge" aria-live="polite"></span>
   </div>
-  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="host_companies">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-export="host_companies">&#11015; {{ tr.t("dir.export_csv") }}</button>
+    <div class="dir-cols-wrap">
+      <button type="button" class="btn btn-secondary btn-sm" data-dir-cols-btn="1" aria-expanded="false">&#9776; {{ tr.t("dir.columns_btn") }}</button>
+      <div class="dir-cols-popover" data-dir-cols-popover="1" hidden>
+        <div class="dir-cols-popover-title">{{ tr.t("dir.columns_hint") }}</div>
+        <div data-dir-cols-list="1"></div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-print="1">&#128424; {{ tr.t("dir.print_pdf") }}</button>
+  </div>
 </div>
 
 <div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrap table-wrapper">

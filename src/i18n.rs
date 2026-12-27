@@ -962,6 +962,17 @@ impl I18n {
             "dir.clear_search" => if it { "Pulisci ricerca" } else { "Clear search" },
             "dir.showing_of" => if it { "Mostrati {visible} di {total}" } else { "Showing {visible} of {total}" },
             "dir.export_csv" => if it { "Esporta CSV" } else { "Export CSV" },
+            "dir.print_pdf" => if it { "Stampa / PDF" } else { "Print / PDF" },
+            "dir.columns_btn" => if it { "Colonne" } else { "Columns" },
+            "dir.columns_hint" => if it { "Colonne incluse in stampa" } else { "Columns included in print" },
+            "dir.print_generated" => if it { "Generato il" } else { "Generated" },
+            "dir.print_filter_tpl" => if it { "Filtro: \"{q}\" — {visible} di {total} record" } else { "Filter: \"{q}\" — {visible} of {total} records" },
+            "dir.print_all_tpl" => if it { "Tutti i record ({total})" } else { "All records ({total})" },
+            "dir.print_title_staff" => if it { "Anagrafiche — Personale" } else { "Directory — Staff" },
+            "dir.print_title_students" => if it { "Anagrafiche — Allievi" } else { "Directory — Students" },
+            "dir.print_title_host_companies" => if it { "Anagrafiche — Aziende Ospitanti Stage" } else { "Directory — Stage Host Companies" },
+            "dir.print_title_classrooms" => if it { "Anagrafiche — Aule e Laboratori" } else { "Directory — Classrooms & Labs" },
+            "dir.print_title_subjects" => if it { "Anagrafiche — Materie e Moduli" } else { "Directory — Subjects & Modules" },
             "dir.no_matches" => if it { "Nessun risultato corrispondente alla ricerca." } else { "No matching records found." },
 
             // Master Calendar (/calendar) & Poster (/calendar/print)
@@ -1569,6 +1580,11 @@ impl I18n {
             "rep.no_subjects" => if it { "Nessuna materia collegata ai corsi." } else { "No subjects linked to courses yet." },
             "rep.teacher_courses_title" => if it { "Dettaglio lezioni per corso" } else { "Per-course scheduled breakdown" },
             "rep.no_teacher_lessons" => if it { "Nessuna lezione pianificata per questo dipendente." } else { "No scheduled lessons for this employee yet." },
+            "rep.sections_label" => if it { "Sezioni:" } else { "Sections:" },
+            "rep.sec_warnings" => if it { "Avvisi e Controlli" } else { "Warnings & Health Checks" },
+            "rep.sec_courses" => if it { "Avanzamento Corsi" } else { "Course Progress" },
+            "rep.sec_breakdown" => if it { "Ripartizione Docenti e Materie" } else { "Teacher & Subject Breakdown" },
+            "rep.sec_empty" => if it { "Seleziona almeno una sezione da visualizzare." } else { "Select at least one section to display." },
 
             // Admin Database Backup & Restore
             "backup.forbidden" => if it { "Accesso negato: solo gli amministratori possono gestire backup e ripristino del database." } else { "Forbidden: administrator role required to manage database backups and restores." },

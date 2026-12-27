@@ -59,6 +59,29 @@
   </a>
 </section>
 
+<div class="card rep-section-selector no-print" role="region" aria-label="{{ tr.t("rep.sections_label") }}">
+  <div class="rep-section-selector-group">
+    <span class="rep-section-selector-label">{{ tr.t("rep.sections_label") }}</span>
+    <label class="rep-section-chip">
+      <input type="checkbox" id="rep-toggle-warnings" data-rep-section="reports-warnings" checked>
+      <span>{{ tr.t("rep.sec_warnings") }}</span>
+    </label>
+    <label class="rep-section-chip">
+      <input type="checkbox" id="rep-toggle-courses" data-rep-section="reports-courses" checked>
+      <span>{{ tr.t("rep.sec_courses") }}</span>
+    </label>
+    <label class="rep-section-chip">
+      <input type="checkbox" id="rep-toggle-breakdown" data-rep-section="reports-breakdown" checked>
+      <span>{{ tr.t("rep.sec_breakdown") }}</span>
+    </label>
+  </div>
+  <button type="button" id="rep-sections-all-btn" class="btn btn-secondary btn-sm">{{ tr.t("rep.filter_all") }}</button>
+</div>
+
+<div id="rep-no-sections-msg" class="card no-print" role="status" hidden style="text-align:center;color:var(--text-muted);padding:1.75rem 1.25rem;margin-block-end:1.15rem;">
+  {{ tr.t("rep.sec_empty") }}
+</div>
+
 <section id="reports-warnings" class="card rep-section" aria-labelledby="rep-warnings-heading">
   <div class="rep-section-header">
     <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
@@ -95,7 +118,7 @@
   {% endif %}
 </section>
 
-<section class="card rep-section" aria-labelledby="rep-courses-heading">
+<section id="reports-courses" class="card rep-section" aria-labelledby="rep-courses-heading">
   <div class="rep-section-header">
     <h2 id="rep-courses-heading" style="margin:0;font-size:1.1rem;">{{ tr.t("rep.course_progress_title") }}</h2>
     <div class="filter-pills no-print" role="group" aria-label="{{ tr.t("rep.course_progress_title") }}">
@@ -196,7 +219,7 @@
   </div>
 </section>
 
-<section class="card rep-section" aria-labelledby="rep-breakdown-heading">
+<section id="reports-breakdown" class="card rep-section" aria-labelledby="rep-breakdown-heading">
   <div class="rep-section-header" style="margin-block-end:0.65rem;">
     <h2 id="rep-breakdown-heading" style="margin:0;font-size:1.1rem;">{{ tr.t("rep.breakdown_title") }}</h2>
   </div>
@@ -356,8 +379,44 @@
 
 {% block scripts %}
 <script>
-  // Smooth scroll from Warnings KPI card
+  // Report Section Selector (instant show/hide + print exclusion)
+  const sectionCheckboxes = [...document.querySelectorAll('[data-rep-section]')];
+  const noSectionsMsg = document.getElementById('rep-no-sections-msg');
+  const selectAllSectionsBtn = document.getElementById('rep-sections-all-btn');
+
+  function syncReportSections() {
+    let visibleCount = 0;
+    for (const cb of sectionCheckboxes) {
+      const target = document.getElementById(cb.dataset.repSection);
+      if (!target) continue;
+      if (cb.checked) {
+        target.classList.remove('rep-section-hidden');
+        visibleCount += 1;
+      } else {
+        target.classList.add('rep-section-hidden');
+      }
+    }
+    if (noSectionsMsg) noSectionsMsg.hidden = visibleCount > 0;
+  }
+
+  for (const cb of sectionCheckboxes) {
+    cb.addEventListener('change', syncReportSections);
+  }
+
+  selectAllSectionsBtn?.addEventListener('click', () => {
+    for (const cb of sectionCheckboxes) cb.checked = true;
+    syncReportSections();
+  });
+
+  syncReportSections();
+
+  // Smooth scroll from Warnings KPI card (auto-reveals Warnings if hidden)
   document.getElementById('rep-kpi-warnings-link')?.addEventListener('click', (e) => {
+    const warnCb = document.getElementById('rep-toggle-warnings');
+    if (warnCb && !warnCb.checked) {
+      warnCb.checked = true;
+      syncReportSections();
+    }
     const target = document.getElementById('reports-warnings');
     if (target) {
       e.preventDefault();
