@@ -4,9 +4,9 @@ use askama::Template;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    response::{Html, IntoResponse, Response},
-    routing::get,
-    Extension, Router,
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Extension, Form, Router,
 };
 use lettre::{
     message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart},
@@ -89,7 +89,7 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS email_logs (
             id BIGSERIAL PRIMARY KEY,
             recipient TEXT NOT NULL,
-            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company')),
+            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test')),
             course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
             staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
             subject TEXT NOT NULL,
@@ -101,13 +101,13 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    // Widen recipient_type constraint on existing databases to support password_reset & host_company emails
+    // Widen recipient_type constraint on existing databases to support password_reset, host_company & smtp_test emails
     sqlx::query("ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_recipient_type_check")
         .execute(pool)
         .await?;
     sqlx::query(
         "ALTER TABLE email_logs ADD CONSTRAINT email_logs_recipient_type_check
-         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company'))",
+         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test'))",
     )
     .execute(pool)
     .await?;
@@ -250,16 +250,40 @@ pub async fn send_pdf_email(
     Ok(())
 }
 
-// --- Admin Email Logs View (/admin/email-logs) ---
+// --- Admin Email Logs & SMTP Health Check (/settings/email-logs, /settings/smtp-test) ---
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/admin/email-logs", get(email_logs_page))
+    Router::new()
+        .route("/settings/email-logs", get(email_logs_page))
+        .route("/admin/email-logs", get(email_logs_page))
+        .route("/settings/smtp-test", post(send_smtp_test_email))
 }
 
 #[derive(Debug, Deserialize)]
 struct EmailLogsQuery {
     recipient_type: Option<String>,
     status: Option<String>,
+    smtp_ok: Option<String>,
+    smtp_to: Option<String>,
+    smtp_err: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SmtpTestForm {
+    recipient: String,
+}
+
+fn percent_encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        let safe = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+        if safe {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
 }
 
 #[derive(Debug, FromRow)]
@@ -290,6 +314,11 @@ struct AdminEmailLogsTemplate {
     active_nav: &'static str,
     current_user: AuthUser,
     tr: I18n,
+    smtp_configured: bool,
+    smtp_summary: String,
+    default_test_email: String,
+    smtp_success: String,
+    smtp_error: String,
     selected_type: String,
     selected_status: String,
     total_sent: usize,
@@ -317,6 +346,7 @@ async fn email_logs_page(
         .as_deref()
     {
         Some("test") => "test".to_string(),
+        Some("smtp_test") => "smtp_test".to_string(),
         Some("staff") => "staff".to_string(),
         Some("student") => "student".to_string(),
         Some("host_company") => "host_company".to_string(),
@@ -363,7 +393,7 @@ async fn email_logs_page(
          WHERE ($1::TEXT IS NULL OR el.recipient_type = $1)
            AND ($2::TEXT IS NULL OR el.status = $2)
          ORDER BY el.sent_at DESC, el.id DESC
-         LIMIT 250",
+         LIMIT 100",
     )
     .bind(type_filter)
     .bind(status_filter)
@@ -398,10 +428,65 @@ async fn email_logs_page(
         })
         .collect();
 
+    let admin_email: Option<String> =
+        sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+            .bind(current_user.id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+
+    let default_test_email = query
+        .smtp_to
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            admin_email
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        })
+        .unwrap_or_default();
+
+    let smtp_success = if query.smtp_ok.as_deref() == Some("1") {
+        if default_test_email.is_empty() {
+            tr.t("smtp_test.ok_prefix").to_string()
+        } else {
+            format!("{} {}.", tr.t("smtp_test.ok_prefix"), default_test_email)
+        }
+    } else {
+        String::new()
+    };
+
+    let smtp_error = query
+        .smtp_err
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_default();
+
+    let (smtp_configured, smtp_summary) = match &state.smtp {
+        Some(cfg) => (
+            true,
+            format!("{}:{} ({})", cfg.host, cfg.port, cfg.from),
+        ),
+        None => (false, String::new()),
+    };
+
     let tpl = AdminEmailLogsTemplate {
         active_nav: "email_logs",
         current_user,
         tr,
+        smtp_configured,
+        smtp_summary,
+        default_test_email,
+        smtp_success,
+        smtp_error,
         selected_type,
         selected_status,
         total_sent,
@@ -414,5 +499,167 @@ async fn email_logs_page(
         Err(err) => Err(AppError::Internal(format!(
             "Failed to render email logs page: {err}"
         ))),
+    }
+}
+
+async fn send_smtp_test_email(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Form(form): Form<SmtpTestForm>,
+) -> Result<Response, AppError> {
+    if !current_user.is_admin() {
+        return Err(AppError::Forbidden(
+            "Administrator privileges required.".to_string(),
+        ));
+    }
+
+    let recipient = form.recipient.trim();
+    let valid_email = !recipient.is_empty()
+        && recipient.contains('@')
+        && !recipient.starts_with('@')
+        && !recipient.ends_with('@')
+        && !recipient.chars().any(char::is_whitespace);
+
+    if !valid_email {
+        let url = format!(
+            "/settings/email-logs?smtp_err={}",
+            percent_encode_query(tr.t("smtp_test.err_invalid_email"))
+        );
+        return Ok(Redirect::to(&url).into_response());
+    }
+
+    let subject = tr.t("smtp_test.subject");
+    let now_str = chrono::Local::now().format("%d-%m-%Y %H:%M:%S").to_string();
+    let body = format!(
+        "{}\n\nTimestamp: {}\nTriggered by: {}",
+        tr.t("smtp_test.body"),
+        now_str,
+        current_user.username
+    );
+
+    let Some(smtp_cfg) = &state.smtp else {
+        let err_msg = tr.t("print.email_smtp_not_configured");
+        record_email_log(
+            &state.pool,
+            recipient,
+            "smtp_test",
+            None,
+            None,
+            subject,
+            "failed",
+            Some(err_msg),
+        )
+        .await;
+        let url = format!(
+            "/settings/email-logs?smtp_to={}&smtp_err={}",
+            percent_encode_query(recipient),
+            percent_encode_query(err_msg)
+        );
+        return Ok(Redirect::to(&url).into_response());
+    };
+
+    match send_plain_email(smtp_cfg, recipient, subject, &body).await {
+        Ok(()) => {
+            record_email_log(
+                &state.pool,
+                recipient,
+                "smtp_test",
+                None,
+                None,
+                subject,
+                "sent",
+                None,
+            )
+            .await;
+            let url = format!(
+                "/settings/email-logs?smtp_ok=1&smtp_to={}",
+                percent_encode_query(recipient)
+            );
+            Ok(Redirect::to(&url).into_response())
+        }
+        Err(err) => {
+            record_email_log(
+                &state.pool,
+                recipient,
+                "smtp_test",
+                None,
+                None,
+                subject,
+                "failed",
+                Some(&err),
+            )
+            .await;
+            let url = format!(
+                "/settings/email-logs?smtp_to={}&smtp_err={}",
+                percent_encode_query(recipient),
+                percent_encode_query(&err)
+            );
+            Ok(Redirect::to(&url).into_response())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn email_logs_template_renders_filters_search_and_columns() {
+        let html = AdminEmailLogsTemplate {
+            active_nav: "email_logs",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            smtp_configured: true,
+            smtp_summary: "smtp.example.com:587 (segreteria@example.it)".to_string(),
+            default_test_email: "admin@example.it".to_string(),
+            smtp_success: "Test email sent successfully to admin@example.it.".to_string(),
+            smtp_error: String::new(),
+            selected_type: String::new(),
+            selected_status: String::new(),
+            total_sent: 1,
+            total_failed: 1,
+            rows: vec![
+                EmailLogRowView {
+                    sent_at: "27-12-2026 09:30".to_string(),
+                    recipient: "admin@example.it".to_string(),
+                    recipient_type: "smtp_test".to_string(),
+                    context_label: "—".to_string(),
+                    subject: "SMTP Test Email".to_string(),
+                    status: "sent".to_string(),
+                    error_message: String::new(),
+                },
+                EmailLogRowView {
+                    sent_at: "27-12-2026 09:20".to_string(),
+                    recipient: "bad@example.invalid".to_string(),
+                    recipient_type: "student".to_string(),
+                    context_label: "Course A".to_string(),
+                    subject: "Timetable".to_string(),
+                    status: "failed".to_string(),
+                    error_message: "SMTP timeout".to_string(),
+                },
+            ],
+        }
+        .render()
+        .unwrap();
+
+        assert!(html.contains("action=\"/settings/smtp-test\""));
+        assert!(html.contains("Send Test Email"));
+        assert!(html.contains("class=\"alert-dismiss-btn\""));
+        assert!(html.contains("admin@example.it"));
+        assert!(html.contains("SMTP Test"));
+        assert!(html.contains("action=\"/settings/email-logs\""));
+        assert!(html.contains("id=\"email-logs-table\""));
+        assert!(html.contains("data-dir-toolbar=\"email-logs-table\""));
+        assert!(html.contains("SMTP timeout"));
+        assert!(html.contains("Sent At"));
     }
 }

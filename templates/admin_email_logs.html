@@ -14,20 +14,47 @@
   </div>
 </div>
 
-<section class="card" style="margin-block-end:1rem;">
-  <form method="GET" action="/admin/email-logs" class="filter-bar">
-    <div class="field">
-      <label for="el-type">{{ tr.t("elog.col_type") }}</label>
-      <select id="el-type" name="recipient_type" onchange="this.form.submit()">
-        <option value="" {% if selected_type.is_empty() %}selected{% endif %}>{{ tr.t("common.all") }}</option>
-        <option value="student" {% if selected_type == "student" %}selected{% endif %}>{{ tr.t("elog.type_student") }}</option>
-        <option value="staff" {% if selected_type == "staff" %}selected{% endif %}>{{ tr.t("elog.type_staff") }}</option>
-        <option value="host_company" {% if selected_type == "host_company" %}selected{% endif %}>{{ tr.t("elog.type_host_company") }}</option>
-        <option value="password_reset" {% if selected_type == "password_reset" %}selected{% endif %}>{{ tr.t("elog.type_password_reset") }}</option>
-        <option value="test" {% if selected_type == "test" %}selected{% endif %}>{{ tr.t("elog.type_test") }}</option>
-      </select>
-    </div>
+{% if !smtp_success.is_empty() %}
+<div class="alert alert-success no-print" role="status" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;">
+  <span>{{ smtp_success }}</span>
+  <button type="button" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+{% endif %}
+{% if !smtp_error.is_empty() %}
+<div class="alert alert-error no-print" role="alert" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;">
+  <span>{{ smtp_error }}</span>
+  <button type="button" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+{% endif %}
 
+<section class="card no-print" style="margin-block-end:1rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-block-end:0.4rem;">
+    <h2 style="margin:0;font-size:1.02rem;">&#9993; {{ tr.t("smtp_test.title") }}</h2>
+    {% if smtp_configured %}
+    <span class="badge badge-success" style="font-size:0.75rem;">{{ smtp_summary }}</span>
+    {% else %}
+    <span class="badge badge-warning" style="font-size:0.75rem;">&#9888; {{ tr.t("print.email_smtp_not_configured") }}</span>
+    {% endif %}
+  </div>
+  <p style="margin:0 0 0.75rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("smtp_test.desc") }}</p>
+  <form method="POST" action="/settings/smtp-test" style="display:flex;align-items:flex-end;gap:0.65rem;flex-wrap:wrap;">
+    <div class="field" style="flex:1 1 260px;max-inline-size:380px;">
+      <label for="smtp-test-recipient">{{ tr.t("smtp_test.recipient_label") }} <span aria-hidden="true">*</span></label>
+      <input id="smtp-test-recipient"
+             name="recipient"
+             type="email"
+             value="{{ default_test_email }}"
+             placeholder="admin@esempio.it"
+             autocapitalize="none"
+             spellcheck="false"
+             required>
+    </div>
+    <button type="submit" class="btn btn-primary" style="background:#0f766e;border-color:#0d9488;">&#9993; {{ tr.t("smtp_test.btn") }}</button>
+  </form>
+</section>
+
+<section class="card no-print" style="margin-block-end:1rem;">
+  <form method="GET" action="/settings/email-logs" class="filter-bar">
     <div class="field">
       <label for="el-status">{{ tr.t("elog.col_status") }}</label>
       <select id="el-status" name="status" onchange="this.form.submit()">
@@ -37,22 +64,56 @@
       </select>
     </div>
 
+    <div class="field">
+      <label for="el-type">{{ tr.t("elog.col_type") }}</label>
+      <select id="el-type" name="recipient_type" onchange="this.form.submit()">
+        <option value="" {% if selected_type.is_empty() %}selected{% endif %}>{{ tr.t("common.all") }}</option>
+        <option value="student" {% if selected_type == "student" %}selected{% endif %}>{{ tr.t("elog.type_student") }}</option>
+        <option value="staff" {% if selected_type == "staff" %}selected{% endif %}>{{ tr.t("elog.type_staff") }}</option>
+        <option value="host_company" {% if selected_type == "host_company" %}selected{% endif %}>{{ tr.t("elog.type_host_company") }}</option>
+        <option value="smtp_test" {% if selected_type == "smtp_test" %}selected{% endif %}>{{ tr.t("elog.type_smtp_test") }}</option>
+        <option value="password_reset" {% if selected_type == "password_reset" %}selected{% endif %}>{{ tr.t("elog.type_password_reset") }}</option>
+        <option value="test" {% if selected_type == "test" %}selected{% endif %}>{{ tr.t("elog.type_test") }}</option>
+      </select>
+    </div>
+
     {% if !selected_type.is_empty() || !selected_status.is_empty() %}
     <div class="field">
-      <a href="/admin/email-logs" class="btn btn-secondary btn-sm">{{ tr.t("staffing.clear_filters") }}</a>
+      <a href="/settings/email-logs" class="btn btn-secondary btn-sm">{{ tr.t("staffing.clear_filters") }}</a>
     </div>
     {% endif %}
   </form>
 </section>
 
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="email-logs-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_logs_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_logs_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="email_logs">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
 <div tabindex="0" role="region" aria-labelledby="email-logs-caption" class="table-wrap table-wrapper">
-  <table>
+  <table id="email-logs-table">
     <caption id="email-logs-caption">{{ tr.t("elog.recent_caption") }} ({{ rows.len() }})</caption>
     <thead>
       <tr>
-        <th>{{ tr.t("print.col_date") }}</th>
-        <th>{{ tr.t("elog.col_type") }}</th>
+        <th>{{ tr.t("elog.col_sent_at") }}</th>
         <th>{{ tr.t("elog.col_recipient") }}</th>
+        <th>{{ tr.t("elog.col_type") }}</th>
         <th>{{ tr.t("elog.col_context") }}</th>
         <th>{{ tr.t("print.email_subject") }}</th>
         <th>{{ tr.t("elog.col_status") }}</th>
@@ -66,8 +127,9 @@
       </tr>
       {% else %}
       {% for row in rows %}
-      <tr>
+      <tr data-dir-row="1">
         <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">{{ row.sent_at }}</td>
+        <td style="word-break:break-word;">{{ row.recipient }}</td>
         <td>
           {% if row.recipient_type == "student" %}
           <span class="badge badge-primary">{{ tr.t("elog.type_student") }}</span>
@@ -75,13 +137,14 @@
           <span class="badge badge-neutral">{{ tr.t("elog.type_staff") }}</span>
           {% else if row.recipient_type == "host_company" %}
           <span class="badge badge-accent">{{ tr.t("elog.type_host_company") }}</span>
+          {% else if row.recipient_type == "smtp_test" %}
+          <span class="badge badge-info">{{ tr.t("elog.type_smtp_test") }}</span>
           {% else if row.recipient_type == "password_reset" %}
           <span class="badge badge-info">{{ tr.t("elog.type_password_reset") }}</span>
           {% else %}
           <span class="badge badge-warning">{{ tr.t("elog.type_test") }}</span>
           {% endif %}
         </td>
-        <td style="word-break:break-word;">{{ row.recipient }}</td>
         <td>{{ row.context_label }}</td>
         <td>{{ row.subject }}</td>
         <td>
@@ -100,4 +163,23 @@
     </tbody>
   </table>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll('.alert-dismiss-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.closest('.alert')?.remove();
+      try {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('smtp_ok');
+        params.delete('smtp_to');
+        params.delete('smtp_err');
+        const qs = params.toString();
+        const cleanUrl = window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash;
+        window.history.replaceState(null, '', cleanUrl);
+      } catch (_) {}
+    });
+  });
+</script>
 {% endblock %}

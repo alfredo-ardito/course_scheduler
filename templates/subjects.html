@@ -8,17 +8,98 @@
     <h1>{{ tr.t("subj.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("subj.subtitle") }}</p>
   </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-subj-btn" class="btn btn-primary">{{ tr.t("subj.add_modal_btn") }}</button>
+  </div>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-subject-heading">
-    <h2 id="add-subject-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("subj.add_heading") }}</h2>
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="subjects-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_subjects_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_subjects_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="subjects_modules">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
+<div tabindex="0" role="region" aria-labelledby="subjects-table-caption" class="table-wrap table-wrapper">
+  <table id="subjects-table" class="emp-table">
+    <caption id="subjects-table-caption">{{ tr.t("subj.list_caption") }} ({{ subjects.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("common.name") }}</th>
+        <th>{{ tr.t("common.category") }}</th>
+        <th>{{ tr.t("common.hours") }}</th>
+        <th>{{ tr.t("common.description") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if subjects.is_empty() %}
+      <tr><td colspan="5" class="empty-state">{{ tr.t("subj.empty") }}</td></tr>
+      {% else %}
+      {% for s in subjects %}
+      <tr data-dir-row="1">
+        <th>{{ s.name }}</th>
+        <td>
+          <span class="badge {% if s.category == "CLASSROOM" %}badge-primary{% else if s.category == "STAGE" %}badge-success{% else if s.category == "ORIENTAMENTO" %}badge-warning{% else %}badge-neutral{% endif %}">
+            {{ s.category }}
+          </span>
+        </td>
+        <td style="white-space:nowrap;">{{ s.default_hours }}h</td>
+        <td>{% match s.description %}{% when Some with (v) %}{% if !v.trim().is_empty() %}{{ v }}{% else %}—{% endif %}{% when None %}—{% endmatch %}</td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-subj-btn"
+                    data-id="{{ s.id }}"
+                    data-name="{{ s.name }}"
+                    data-category="{{ s.category }}"
+                    data-hours="{{ s.default_hours }}"
+                    data-desc="{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-item-btn"
+                    data-url="/api/subjects/{{ s.id }}">
+              {{ tr.t("common.delete") }}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-subject-dialog" closedby="any" aria-labelledby="add-subject-title">
+  <div class="dialog-header">
+    <h1 id="add-subject-title">{{ tr.t("subj.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-subj-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="subject-form" class="form-grid" action="/api/subjects" method="POST">
       <div class="field">
         <label for="s-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
-        <input id="s-name" name="name" type="text" required>
+        <input id="s-name" name="name" type="text" required autofocus>
       </div>
       <div class="form-row">
         <div class="field">
@@ -39,57 +120,13 @@
         <label for="s-desc">{{ tr.t("common.description") }}</label>
         <textarea id="s-desc" name="description" rows="2"></textarea>
       </div>
-      <button type="submit" class="btn btn-primary">{{ tr.t("subj.add_btn") }}</button>
     </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="subjects-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="subjects-table-caption">{{ tr.t("subj.list_caption") }} ({{ subjects.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("common.name") }}</th>
-          <th>{{ tr.t("common.category") }}</th>
-          <th>{{ tr.t("common.hours") }}</th>
-          <th>{{ tr.t("common.description") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if subjects.is_empty() %}
-        <tr><td colspan="5" class="empty-state">No subjects yet. Add one using the form.</td></tr>
-        {% else %}
-        {% for s in subjects %}
-        <tr>
-          <th>{{ s.name }}</th>
-          <td>
-            <span class="badge {% if s.category == "CLASSROOM" %}badge-primary{% else if s.category == "STAGE" %}badge-success{% else if s.category == "ORIENTAMENTO" %}badge-warning{% else %}badge-neutral{% endif %}">
-              {{ s.category }}
-            </span>
-          </td>
-          <td>{{ s.default_hours }}h</td>
-          <td>{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
-          <td>
-            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              <button type="button"
-                      class="btn btn-secondary btn-sm edit-subj-btn"
-                      data-id="{{ s.id }}"
-                      data-name="{{ s.name }}"
-                      data-category="{{ s.category }}"
-                      data-hours="{{ s.default_hours }}"
-                      data-desc="{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
-                {{ tr.t("common.edit") }}
-              </button>
-              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/subjects/{{ s.id }}">{{ tr.t("common.delete") }}</button>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
   </div>
-</div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-subj" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="subject-form" class="btn btn-primary">{{ tr.t("subj.add_btn") }}</button>
+  </div>
+</dialog>
 
 <dialog id="edit-subject-dialog" closedby="any" aria-labelledby="edit-subj-title">
   <div class="dialog-header">
@@ -122,23 +159,32 @@
         </div>
       </div>
       <div class="field">
-        <label for="es-desc">Description</label>
+        <label for="es-desc">{{ tr.t("common.description") }}</label>
         <textarea id="es-desc" name="description" rows="2"></textarea>
       </div>
     </form>
   </div>
   <div class="dialog-footer">
-    <button type="button" id="cancel-edit-subj" class="btn btn-secondary">Cancel</button>
-    <button type="submit" form="edit-subj-form" class="btn btn-primary">Save Changes</button>
+    <button type="button" id="cancel-edit-subj" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="edit-subj-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  document.getElementById('subject-form').addEventListener('submit', async (e) => {
+  const addSubjDialog = document.getElementById('add-subject-dialog');
+  const addSubjForm = document.getElementById('subject-form');
+  document.getElementById('open-add-subj-btn')?.addEventListener('click', () => {
+    showAlert('add-subj-alert', '');
+    addSubjForm?.reset();
+    addSubjDialog?.showModal();
+  });
+  document.getElementById('cancel-add-subj')?.addEventListener('click', () => addSubjDialog?.close());
+
+  addSubjForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    showAlert('page-alert', '');
+    showAlert('add-subj-alert', '');
     const f = new FormData(e.target);
     const payload = {
       name: (f.get('name') || '').trim(),
@@ -148,9 +194,10 @@
     };
     try {
       await apiRequest('/api/subjects', 'POST', payload);
+      addSubjDialog?.close();
       location.reload();
     } catch (err) {
-      showAlert('page-alert', err.message, 'error');
+      showAlert('add-subj-alert', err.message, 'error');
     }
   });
 
@@ -168,22 +215,22 @@
 
   const editSubjDialog = document.getElementById('edit-subject-dialog');
   const editSubjForm = document.getElementById('edit-subj-form');
-  document.getElementById('cancel-edit-subj')?.addEventListener('click', () => editSubjDialog.close());
+  document.getElementById('cancel-edit-subj')?.addEventListener('click', () => editSubjDialog?.close());
 
   document.querySelectorAll('.edit-subj-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       showAlert('edit-subj-alert', '');
       const d = btn.dataset;
-      document.getElementById('es-id').value = d.id;
+      document.getElementById('es-id').value = d.id || '';
       document.getElementById('es-name').value = d.name || '';
       document.getElementById('es-category').value = d.category || 'CLASSROOM';
       document.getElementById('es-hours').value = d.hours || '0';
       document.getElementById('es-desc').value = d.desc || '';
-      editSubjDialog.showModal();
+      editSubjDialog?.showModal();
     });
   });
 
-  editSubjForm.addEventListener('submit', async (e) => {
+  editSubjForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert('edit-subj-alert', '');
     const id = document.getElementById('es-id').value;
@@ -195,8 +242,8 @@
       description: (f.get('description') || '').trim() || null
     };
     try {
-      await apiRequest(`/api/subjects/${id}`, 'PUT', payload);
-      editSubjDialog.close();
+      await apiRequest(`/api/subjects/${id}/edit`, 'POST', payload);
+      editSubjDialog?.close();
       location.reload();
     } catch (err) {
       showAlert('edit-subj-alert', err.message, 'error');

@@ -11,11 +11,30 @@
   <a href="/account/password" class="btn btn-secondary">{{ tr.t("nav.change_password") }}</a>
 </div>
 
+{% if enforce_2fa_notice %}
+<div class="alert alert-warning no-print" role="alert" style="display:block;margin-block-end:1rem;font-weight:600;">
+  &#9888; {{ tr.t("sec.enforce_2fa_notice") }}
+</div>
+{% endif %}
 {% if !error.is_empty() %}
 <div class="alert alert-error" role="alert" style="display:block;margin-block-end:1rem;">{{ error }}</div>
 {% endif %}
 {% if !success.is_empty() %}
 <div class="alert alert-success" role="status" style="display:block;margin-block-end:1rem;">{{ success }}</div>
+{% endif %}
+
+{% if is_superuser %}
+<section class="card no-print" style="margin-block-end:1.25rem;border-color:var(--primary);background:var(--primary-soft);">
+  <h2 style="margin:0 0 0.35rem;font-size:1.05rem;color:var(--primary);">{{ tr.t("sec.policy_title") }}</h2>
+  <p style="margin:0 0 0.85rem;font-size:0.88rem;color:var(--text-muted);">{{ tr.t("sec.policy_desc") }}</p>
+  <form method="POST" action="/settings/security/enforce-admin-2fa" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+    <label class="choice-item" style="padding:0.2rem 0;margin:0;cursor:pointer;">
+      <input type="checkbox" name="enforce_admin_2fa" value="1" {% if enforce_admin_2fa %}checked{% endif %}>
+      <span><strong>{{ tr.t("sec.policy_toggle_label") }}</strong></span>
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("sec.policy_save_btn") }}</button>
+  </form>
+</section>
 {% endif %}
 
 <section class="card no-print" style="margin-block-end:1.25rem;">

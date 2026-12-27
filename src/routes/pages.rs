@@ -6357,6 +6357,8 @@ mod master_calendar_tests {
         assert!(html.contains("title=\"No email address\""));
         assert!(html.contains("id=\"edit-student-dialog\""));
         assert!(html.contains("id=\"email-student-dialog\""));
+        assert!(html.contains("data-dir-toolbar=\"students-table\""));
+        assert!(html.contains("data-dir-export=\"students\""));
     }
 
     #[test]
@@ -6428,6 +6430,8 @@ mod master_calendar_tests {
         assert!(html.contains("class=\"emp-subjects-pills\""));
         assert!(html.contains("background:#0f766e;color:#fff;border-color:#0d9488;"));
         assert!(html.contains("&#9993; Email"));
+        assert!(html.contains("data-dir-toolbar=\"employees-table\""));
+        assert!(html.contains("data-dir-export=\"staff\""));
     }
 
     #[test]
@@ -6485,10 +6489,133 @@ mod master_calendar_tests {
         assert!(html.contains("No email address"));
         assert!(html.contains("background:#0f766e;color:#fff;border-color:#0d9488;"));
         assert!(html.contains("id=\"hc-i18n\""));
+        assert!(html.contains("data-dir-toolbar=\"host-companies-table\""));
+        assert!(html.contains("data-dir-export=\"host_companies\""));
         // Verify no raw HTML-escaped or multiline template strings leaked into the page's script block
         let last_script = html.rsplit("<script>").next().unwrap();
         assert!(!last_script.contains("&#x27;"));
         assert!(!last_script.contains("Gentile Referente"));
         assert!(!last_script.contains("Dear Partner"));
+    }
+
+    #[test]
+    fn subjects_page_renders_directory_search_and_csv_export() {
+        let html = SubjectsPageTemplate {
+            active_nav: "subjects",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            subjects: vec![Subject {
+                id: 1,
+                name: "Inglese tecnico".to_string(),
+                description: Some("Technical English module".to_string()),
+                default_hours: Decimal::from(70),
+                category: "CLASSROOM".to_string(),
+            }],
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-subj-btn\""));
+        assert!(html.contains("+ Add Subject / Module"));
+        assert!(html.contains("id=\"add-subject-dialog\""));
+        assert!(html.contains("id=\"edit-subject-dialog\""));
+        assert!(html.contains("id=\"subjects-table\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("data-dir-toolbar=\"subjects-table\""));
+        assert!(html.contains("data-dir-export=\"subjects_modules\""));
+        assert!(html.contains("data-dir-row=\"1\""));
+    }
+
+    #[test]
+    fn classrooms_page_is_full_width_with_modals_search_and_csv_export() {
+        let html = ClassroomsPageTemplate {
+            active_nav: "classrooms",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            classrooms: vec![Classroom {
+                id: 1,
+                name: "Aula 1".to_string(),
+                capacity: Some(20),
+                location: Some("Via Belvedere 16".to_string()),
+            }],
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-room-btn\""));
+        assert!(html.contains("+ Add Classroom / Lab"));
+        assert!(html.contains("id=\"add-classroom-dialog\""));
+        assert!(html.contains("id=\"edit-classroom-dialog\""));
+        assert!(html.contains("id=\"classrooms-table\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("data-dir-toolbar=\"classrooms-table\""));
+        assert!(html.contains("data-dir-export=\"classrooms_labs\""));
+        assert!(html.contains("data-dir-row=\"1\""));
+    }
+
+    #[test]
+    fn holidays_page_is_full_width_with_modals_search_and_csv_export() {
+        let html = HolidaysPageTemplate {
+            active_nav: "holidays",
+            current_user: AuthUser {
+                id: 1,
+                username: "admin".to_string(),
+                full_name: Some("Admin".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: false,
+            },
+            tr: I18n::new(Lang::En),
+            holidays: vec![HolidayRowView {
+                id: 1,
+                name: "Christmas".to_string(),
+                day: 25,
+                month: 12,
+                year_str: String::new(),
+                end_day_str: String::new(),
+                end_month_str: String::new(),
+                end_year_str: String::new(),
+                is_recurring: true,
+                date_label: "25 Dec".to_string(),
+                recurrence_label: "Every Year".to_string(),
+            }],
+            current_year: 2026,
+        }
+        .render()
+        .unwrap();
+
+        assert!(!html.contains("class=\"split-layout\""));
+        assert!(html.contains("id=\"open-add-holiday-btn\""));
+        assert!(html.contains("+ Add Holiday / Closure"));
+        assert!(html.contains("id=\"add-holiday-dialog\""));
+        assert!(html.contains("id=\"edit-holiday-dialog\""));
+        assert!(html.contains("id=\"holidays-table\""));
+        assert!(html.contains("class=\"emp-table\""));
+        assert!(html.contains("class=\"emp-actions-col\""));
+        assert!(html.contains("class=\"emp-actions-row\""));
+        assert!(html.contains("data-dir-toolbar=\"holidays-table\""));
+        assert!(html.contains("data-dir-export=\"holidays\""));
+        assert!(html.contains("data-dir-row=\"1\""));
+        assert!(html.contains("id=\"hol-meta\""));
     }
 }

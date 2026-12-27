@@ -1,4 +1,10 @@
-use std::env;
+use std::{
+    collections::HashMap,
+    env,
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::{Duration as StdDuration, Instant},
+};
 
 use argon2::{
     password_hash::{
@@ -9,7 +15,7 @@ use argon2::{
 };
 use askama::Template;
 use axum::{
-    extract::{Path, Query, Request, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{Html, IntoResponse, Redirect, Response},
@@ -33,6 +39,140 @@ pub const SESSION_COOKIE_NAME: &str = "cs_session";
 const SESSION_TTL_DAYS: i64 = 7;
 const PENDING_2FA_COOKIE_NAME: &str = "cs_pending_2fa";
 const PENDING_2FA_TTL_MINS: i64 = 5;
+const SUPERUSER_USERNAME: &str = "alfredo.ardito";
+
+/// Lightweight in-memory sliding-window rate limiter for authentication endpoints.
+#[derive(Clone)]
+pub struct AuthRateLimiter {
+    buckets: Arc<Mutex<HashMap<String, Vec<Instant>>>>,
+    login_max: usize,
+    login_window: StdDuration,
+    forgot_max: usize,
+    forgot_window: StdDuration,
+}
+
+impl AuthRateLimiter {
+    pub fn new() -> Self {
+        let parse_env_usize = |key: &str, default: usize| -> usize {
+            env::var(key)
+                .ok()
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .filter(|&n| n > 0)
+                .unwrap_or(default)
+        };
+        let parse_env_u64 = |key: &str, default: u64| -> u64 {
+            env::var(key)
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|&n| n > 0)
+                .unwrap_or(default)
+        };
+        Self {
+            buckets: Arc::new(Mutex::new(HashMap::new())),
+            login_max: parse_env_usize("RATE_LIMIT_LOGIN_MAX", 10),
+            login_window: StdDuration::from_secs(parse_env_u64("RATE_LIMIT_LOGIN_WINDOW_SECS", 300)),
+            forgot_max: parse_env_usize("RATE_LIMIT_FORGOT_MAX", 5),
+            forgot_window: StdDuration::from_secs(parse_env_u64("RATE_LIMIT_FORGOT_WINDOW_SECS", 900)),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_limits(
+        login_max: usize,
+        login_window: StdDuration,
+        forgot_max: usize,
+        forgot_window: StdDuration,
+    ) -> Self {
+        Self {
+            buckets: Arc::new(Mutex::new(HashMap::new())),
+            login_max,
+            login_window,
+            forgot_max,
+            forgot_window,
+        }
+    }
+
+    fn check_and_record(&self, key: &str, max_attempts: usize, window: StdDuration) -> bool {
+        let now = Instant::now();
+        let Ok(mut map) = self.buckets.lock() else {
+            return true;
+        };
+        let entries = map.entry(key.to_string()).or_default();
+        entries.retain(|&ts| now.saturating_duration_since(ts) < window);
+        if entries.len() >= max_attempts {
+            return false;
+        }
+        entries.push(now);
+        true
+    }
+
+    pub fn check_login(&self, ip: &str) -> bool {
+        self.check_and_record(&format!("login:{ip}"), self.login_max, self.login_window)
+    }
+
+    pub fn check_2fa(&self, ip: &str) -> bool {
+        self.check_and_record(&format!("2fa:{ip}"), self.login_max, self.login_window)
+    }
+
+    pub fn check_forgot(&self, ip: &str, identifier: &str) -> bool {
+        let ip_ok = self.check_and_record(
+            &format!("forgot_ip:{ip}"),
+            self.forgot_max,
+            self.forgot_window,
+        );
+        if !ip_ok {
+            return false;
+        }
+        let id_clean = identifier.trim().to_ascii_lowercase();
+        if !id_clean.is_empty() {
+            return self.check_and_record(
+                &format!("forgot_id:{id_clean}"),
+                self.forgot_max,
+                self.forgot_window,
+            );
+        }
+        true
+    }
+
+    pub fn clear_login_ip(&self, ip: &str) {
+        if let Ok(mut map) = self.buckets.lock() {
+            map.remove(&format!("login:{ip}"));
+            map.remove(&format!("2fa:{ip}"));
+        }
+    }
+
+    pub fn prune_stale(&self) {
+        let now = Instant::now();
+        let max_window = self.login_window.max(self.forgot_window);
+        if let Ok(mut map) = self.buckets.lock() {
+            map.retain(|_, entries| {
+                entries.retain(|&ts| now.saturating_duration_since(ts) < max_window);
+                !entries.is_empty()
+            });
+        }
+    }
+}
+
+fn extract_client_ip(
+    headers: &HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+) -> String {
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
+            return first.to_string();
+        }
+    }
+    if let Some(xri) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        let trimmed = xri.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if let Some(Extension(ConnectInfo(addr))) = connect_info {
+        return addr.ip().to_string();
+    }
+    "unknown".to_string()
+}
 
 #[derive(Debug, Clone, FromRow)]
 pub struct AuthUser {
@@ -48,6 +188,10 @@ pub struct AuthUser {
 impl AuthUser {
     pub fn is_admin(&self) -> bool {
         self.role.eq_ignore_ascii_case("ADMIN")
+    }
+
+    pub fn is_superuser(&self) -> bool {
+        self.username.eq_ignore_ascii_case(SUPERUSER_USERNAME)
     }
 
     pub fn display_name(&self) -> &str {
@@ -78,6 +222,7 @@ pub struct UserRow {
 struct UserAuthRow {
     id: i64,
     password_hash: String,
+    role: String,
     is_active: bool,
     is_hidden: bool,
     totp_enabled: bool,
@@ -120,11 +265,18 @@ struct SecurityDisable2faForm {
 #[derive(Debug, Deserialize)]
 struct SecurityPageQuery {
     lang_saved: Option<String>,
+    policy_saved: Option<String>,
+    enforce_2fa: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct SecurityLanguageForm {
     preferred_language: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EnforceAdmin2faForm {
+    enforce_admin_2fa: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +369,9 @@ struct SecurityPageTemplate {
     current_user: AuthUser,
     tr: I18n,
     preferred_language: String,
+    is_superuser: bool,
+    enforce_admin_2fa: bool,
+    enforce_2fa_notice: bool,
     totp_enabled: bool,
     setup_pending: bool,
     confirmed_at_str: String,
@@ -297,6 +452,10 @@ pub fn protected_router() -> Router<AppState> {
         )
         .route("/settings/security", get(security_page))
         .route("/settings/security/language", post(security_update_language))
+        .route(
+            "/settings/security/enforce-admin-2fa",
+            post(security_update_enforce_admin_2fa),
+        )
         .route("/settings/security/2fa/start", post(security_2fa_start))
         .route("/settings/security/2fa/confirm", post(security_2fa_confirm))
         .route("/settings/security/2fa/cancel", post(security_2fa_cancel))
@@ -558,16 +717,59 @@ fn build_clear_pending_2fa_cookie(secure: bool) -> String {
     build_pending_2fa_cookie("", secure, 0)
 }
 
-async fn lookup_session_user(pool: &PgPool, token: &str) -> Result<Option<AuthUser>, sqlx::Error> {
-    sqlx::query_as::<_, AuthUser>(
-        "SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.is_hidden
+#[derive(Debug, FromRow)]
+struct SessionUserRow {
+    id: i64,
+    username: String,
+    full_name: Option<String>,
+    role: String,
+    is_active: bool,
+    is_hidden: bool,
+    totp_enabled: bool,
+}
+
+async fn lookup_session_user_with_totp(
+    pool: &PgPool,
+    token: &str,
+) -> Result<Option<(AuthUser, bool)>, sqlx::Error> {
+    let row = sqlx::query_as::<_, SessionUserRow>(
+        "SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.is_hidden, u.totp_enabled
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.id = $1 AND s.expires_at > NOW() AND u.is_active = TRUE",
     )
     .bind(token)
     .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|r| {
+        (
+            AuthUser {
+                id: r.id,
+                username: r.username,
+                full_name: r.full_name,
+                role: r.role,
+                is_active: r.is_active,
+                is_hidden: r.is_hidden,
+            },
+            r.totp_enabled,
+        )
+    }))
+}
+
+async fn lookup_session_user(pool: &PgPool, token: &str) -> Result<Option<AuthUser>, sqlx::Error> {
+    Ok(lookup_session_user_with_totp(pool, token)
+        .await?
+        .map(|(u, _)| u))
+}
+
+async fn is_admin_2fa_enforced(pool: &PgPool) -> bool {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE((SELECT enforce_admin_2fa FROM school_settings ORDER BY id ASC LIMIT 1), FALSE)",
+    )
+    .fetch_one(pool)
     .await
+    .unwrap_or(false)
 }
 
 // --- Startup Bootstrap ---
@@ -600,6 +802,11 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
     sqlx::query(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT NULL
          CHECK (preferred_language IS NULL OR preferred_language IN ('it', 'en'))",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS enforce_admin_2fa BOOLEAN NOT NULL DEFAULT FALSE",
     )
     .execute(pool)
     .await?;
@@ -761,6 +968,52 @@ pub async fn bootstrap_admin_if_empty(pool: &PgPool) -> Result<(), Box<dyn std::
     Ok(())
 }
 
+/// Runs a single cleanup pass deleting expired password-reset tokens and pending 2FA sessions.
+pub async fn cleanup_expired_tokens_once(pool: &PgPool) {
+    let reset_res = sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at < NOW()")
+        .execute(pool)
+        .await;
+    let pending_2fa_res = sqlx::query("DELETE FROM pending_2fa_sessions WHERE expires_at < NOW()")
+        .execute(pool)
+        .await;
+
+    match (reset_res, pending_2fa_res) {
+        (Ok(r1), Ok(r2)) => {
+            let deleted_reset = r1.rows_affected();
+            let deleted_2fa = r2.rows_affected();
+            if deleted_reset > 0 || deleted_2fa > 0 {
+                tracing::info!(
+                    "Expired token cleanup removed {} password_reset_tokens and {} pending_2fa_sessions",
+                    deleted_reset,
+                    deleted_2fa
+                );
+            } else {
+                tracing::debug!(
+                    "Expired token cleanup completed (0 password_reset_tokens, 0 pending_2fa_sessions)"
+                );
+            }
+        }
+        (Err(err), _) | (_, Err(err)) => {
+            tracing::warn!("Expired token cleanup pass failed: {}", err);
+        }
+    }
+}
+
+/// Spawns a lightweight background task that runs an immediate cleanup pass on startup
+/// and repeats every hour to purge expired password reset tokens, pending 2FA sessions,
+/// and stale in-memory rate-limiter buckets.
+pub fn spawn_expired_token_cleanup_task(pool: PgPool, rate_limiter: AuthRateLimiter) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(3600));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            cleanup_expired_tokens_once(&pool).await;
+            rate_limiter.prune_stale();
+        }
+    });
+}
+
 // --- Auth Middleware ---
 
 pub async fn require_auth(
@@ -769,8 +1022,35 @@ pub async fn require_auth(
     next: Next,
 ) -> Response {
     if let Some(token) = extract_session_cookie(req.headers()) {
-        match lookup_session_user(&state.pool, &token).await {
-            Ok(Some(user)) => {
+        match lookup_session_user_with_totp(&state.pool, &token).await {
+            Ok(Some((user, totp_enabled))) => {
+                let path = req.uri().path().to_string();
+                let allowed_without_2fa =
+                    path == "/settings/security" || path.starts_with("/settings/security/");
+
+                if user.is_admin()
+                    && !totp_enabled
+                    && !allowed_without_2fa
+                    && is_admin_2fa_enforced(&state.pool).await
+                {
+                    if path.starts_with("/api/") {
+                        return AppError::Forbidden(
+                            "Two-factor authentication is required for administrator accounts. Please enable it under /settings/security."
+                                .to_string(),
+                        )
+                        .into_response();
+                    }
+                    if req.headers().contains_key("hx-request") {
+                        let mut resp = StatusCode::FORBIDDEN.into_response();
+                        resp.headers_mut().insert(
+                            "hx-redirect",
+                            HeaderValue::from_static("/settings/security?enforce_2fa=1"),
+                        );
+                        return resp;
+                    }
+                    return Redirect::to("/settings/security?enforce_2fa=1").into_response();
+                }
+
                 req.extensions_mut().insert(user);
                 return next.run(req).await;
             }
@@ -850,9 +1130,27 @@ fn render_login(
 async fn login_submit(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     Form(form): Form<LoginForm>,
 ) -> Response {
     let username = form.username.trim();
+    let client_ip = extract_client_ip(&headers, connect_info);
+    if !state.rate_limiter.check_login(&client_ip) {
+        tracing::warn!(
+            "Rate limit exceeded on POST /login from ip={} (username='{}')",
+            client_ip,
+            username
+        );
+        return render_login(
+            StatusCode::TOO_MANY_REQUESTS,
+            tr,
+            tr.t("auth.rate_limited"),
+            "",
+            username,
+        );
+    }
+
     if username.is_empty() || form.password.is_empty() {
         return render_login(
             StatusCode::UNAUTHORIZED,
@@ -864,7 +1162,7 @@ async fn login_submit(
     }
 
     let user_row = match sqlx::query_as::<_, UserAuthRow>(
-        "SELECT id, password_hash, is_active, is_hidden, totp_enabled, preferred_language FROM users WHERE username = $1",
+        "SELECT id, password_hash, role, is_active, is_hidden, totp_enabled, preferred_language FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(&state.pool)
@@ -1022,8 +1320,18 @@ async fn login_submit(
     )
     .await;
 
+    state.rate_limiter.clear_login_ip(&client_ip);
+
+    let enforce_redirect = user.role.eq_ignore_ascii_case("ADMIN")
+        && is_admin_2fa_enforced(&state.pool).await;
+    let redirect_target = if enforce_redirect {
+        "/settings/security?enforce_2fa=1"
+    } else {
+        "/"
+    };
+
     let cookie_val = build_session_cookie(&token, state.cookie_secure, SESSION_TTL_DAYS * 86_400);
-    let mut resp = Redirect::to("/").into_response();
+    let mut resp = Redirect::to(redirect_target).into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
         resp.headers_mut().append(header::SET_COOKIE, hv);
     }
@@ -1132,6 +1440,7 @@ async fn login_2fa_submit(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
     headers: HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     Form(form): Form<Login2faForm>,
 ) -> Response {
     let Some(pending_token) = extract_pending_2fa_cookie(&headers) else {
@@ -1146,6 +1455,21 @@ async fn login_2fa_submit(
             return redirect_clear_pending_2fa(state.cookie_secure);
         }
     };
+
+    let client_ip = extract_client_ip(&headers, connect_info);
+    if !state.rate_limiter.check_2fa(&client_ip) {
+        tracing::warn!(
+            "Rate limit exceeded on POST /login/2fa from ip={} (username='{}')",
+            client_ip,
+            pending.username
+        );
+        return render_login_2fa(
+            StatusCode::TOO_MANY_REQUESTS,
+            tr,
+            &pending.username,
+            tr.t("auth.rate_limited"),
+        );
+    }
 
     let submitted = form.code.trim();
     if submitted.is_empty() {
@@ -1342,6 +1666,8 @@ async fn login_2fa_submit(
         );
     }
 
+    state.rate_limiter.clear_login_ip(&client_ip);
+
     let redirect_target = match used_recovery_remaining {
         Some(remaining) => format!("/?recovery_left={remaining}"),
         None => "/".to_string(),
@@ -1469,9 +1795,25 @@ async fn forgot_password_submit(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
     headers: HeaderMap,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     Form(form): Form<ForgotPasswordForm>,
 ) -> Response {
     let identifier = form.identifier.trim();
+    let client_ip = extract_client_ip(&headers, connect_info);
+    if !state.rate_limiter.check_forgot(&client_ip, identifier) {
+        tracing::warn!(
+            "Rate limit exceeded on POST /forgot-password from ip={}",
+            client_ip
+        );
+        return render_forgot_password(
+            StatusCode::TOO_MANY_REQUESTS,
+            tr,
+            identifier,
+            tr.t("auth.rate_limited"),
+            "",
+        );
+    }
+
     let generic_ok = tr.t("forgot.generic_sent");
     if identifier.is_empty() {
         return render_forgot_password(StatusCode::OK, tr, "", "", generic_ok);
@@ -2620,11 +2962,18 @@ async fn render_security_page(
         .map(|dt| dt.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string())
         .unwrap_or_default();
 
+    let enforce_admin_2fa = is_admin_2fa_enforced(&state.pool).await;
+    let is_superuser = current_user.is_superuser();
+    let enforce_2fa_notice = current_user.is_admin() && !sec.totp_enabled && enforce_admin_2fa;
+
     let tpl = SecurityPageTemplate {
         active_nav: "security",
         current_user,
         tr,
         preferred_language: sec.preferred_language.unwrap_or_default(),
+        is_superuser,
+        enforce_admin_2fa,
+        enforce_2fa_notice,
         totp_enabled: sec.totp_enabled,
         setup_pending,
         confirmed_at_str,
@@ -2674,12 +3023,82 @@ async fn security_page(
     Extension(tr): Extension<I18n>,
     Query(query): Query<SecurityPageQuery>,
 ) -> Result<Response, AppError> {
+    let _ = &query.enforce_2fa;
     let success = if query.lang_saved.as_deref() == Some("1") {
         tr.t("sec.lang_saved_ok")
+    } else if query.policy_saved.as_deref() == Some("1") {
+        tr.t("sec.policy_saved_ok")
     } else {
         ""
     };
     render_security_page(&state, current_user, tr, StatusCode::OK, "", success, Vec::new()).await
+}
+
+async fn security_update_enforce_admin_2fa(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Form(form): Form<EnforceAdmin2faForm>,
+) -> Result<Response, AppError> {
+    if !current_user.is_superuser() {
+        return Err(AppError::Forbidden(
+            "Superuser privileges required.".to_string(),
+        ));
+    }
+
+    let enabled = matches!(
+        form.enforce_admin_2fa
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("1") | Some("true") | Some("on") | Some("yes")
+    );
+
+    let mut tx = state.pool.begin().await?;
+    let existing: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT id, enforce_admin_2fa FROM school_settings ORDER BY id ASC LIMIT 1 FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let (settings_id, old_val) = match existing {
+        Some((id, prev)) => {
+            sqlx::query("UPDATE school_settings SET enforce_admin_2fa = $1 WHERE id = $2")
+                .bind(enabled)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            (id, prev)
+        }
+        None => {
+            let id: i64 = sqlx::query_scalar(
+                "INSERT INTO school_settings (name, enforce_admin_2fa) VALUES ('Course Scheduler', $1) RETURNING id",
+            )
+            .bind(enabled)
+            .fetch_one(&mut *tx)
+            .await?;
+            (id, false)
+        }
+    };
+
+    audit::log_event(
+        &mut *tx,
+        Some(&current_user),
+        "UPDATE",
+        "school_settings",
+        Some(&settings_id.to_string()),
+        &format!(
+            "Updated enforce_admin_2fa security policy: {} -> {}",
+            old_val, enabled
+        ),
+        Some(json!({ "enforce_admin_2fa": old_val })),
+        Some(json!({ "enforce_admin_2fa": enabled })),
+        current_user.is_hidden,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Redirect::to("/settings/security?policy_saved=1").into_response())
 }
 
 async fn security_update_language(
@@ -3213,6 +3632,9 @@ mod tests {
             },
             tr: I18n::new(Lang::En),
             preferred_language: "en".to_string(),
+            is_superuser: false,
+            enforce_admin_2fa: true,
+            enforce_2fa_notice: true,
             totp_enabled: false,
             setup_pending: true,
             confirmed_at_str: String::new(),
@@ -3230,5 +3652,64 @@ mod tests {
         assert!(sec_setup_html.contains("data:image/svg+xml;base64,"));
         assert!(sec_setup_html.contains("JBSW Y3DP"));
         assert!(sec_setup_html.contains("ABCD-EFGH"));
+        assert!(sec_setup_html.contains("Two-factor authentication is required for administrator accounts."));
+        // Non-superuser ADMIN must NOT see the superuser policy toggle
+        assert!(!sec_setup_html.contains("/settings/security/enforce-admin-2fa"));
+
+        let sec_super_html = SecurityPageTemplate {
+            active_nav: "security",
+            current_user: AuthUser {
+                id: 1,
+                username: "alfredo.ardito".to_string(),
+                full_name: Some("Alfredo".to_string()),
+                role: "ADMIN".to_string(),
+                is_active: true,
+                is_hidden: true,
+            },
+            tr: I18n::new(Lang::En),
+            preferred_language: String::new(),
+            is_superuser: true,
+            enforce_admin_2fa: false,
+            enforce_2fa_notice: false,
+            totp_enabled: false,
+            setup_pending: false,
+            confirmed_at_str: String::new(),
+            recovery_remaining: 0,
+            qr_data_uri: String::new(),
+            manual_secret: String::new(),
+            new_recovery_codes: vec![],
+            error: String::new(),
+            success: String::new(),
+        }
+        .render()
+        .unwrap();
+        assert!(sec_super_html.contains("action=\"/settings/security/enforce-admin-2fa\""));
+        assert!(sec_super_html.contains("Require 2FA for Admin accounts"));
+    }
+
+    #[test]
+    fn rate_limiter_enforces_thresholds_and_clears_on_success() {
+        let limiter = AuthRateLimiter::with_limits(
+            3,
+            StdDuration::from_secs(60),
+            2,
+            StdDuration::from_secs(60),
+        );
+        assert!(limiter.check_login("1.2.3.4"));
+        assert!(limiter.check_login("1.2.3.4"));
+        assert!(limiter.check_login("1.2.3.4"));
+        assert!(!limiter.check_login("1.2.3.4"));
+        // Different IP is unaffected
+        assert!(limiter.check_login("5.6.7.8"));
+        // Clearing resets the counter for 1.2.3.4
+        limiter.clear_login_ip("1.2.3.4");
+        assert!(limiter.check_login("1.2.3.4"));
+
+        // Forgot password checks both IP and identifier
+        assert!(limiter.check_forgot("9.9.9.9", "user@example.it"));
+        assert!(limiter.check_forgot("9.9.9.9", "other@example.it"));
+        assert!(!limiter.check_forgot("9.9.9.9", "third@example.it"));
+        assert!(limiter.check_forgot("8.8.8.8", "user@example.it"));
+        assert!(!limiter.check_forgot("7.7.7.7", "USER@EXAMPLE.IT"));
     }
 }

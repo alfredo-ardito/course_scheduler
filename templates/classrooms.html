@@ -8,17 +8,91 @@
     <h1>{{ tr.t("room.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("room.subtitle") }}</p>
   </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-room-btn" class="btn btn-primary">{{ tr.t("room.add_modal_btn") }}</button>
+  </div>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-room-heading">
-    <h2 id="add-room-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("room.add_heading") }}</h2>
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="classrooms-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_classrooms_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_classrooms_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="classrooms_labs">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
+<div tabindex="0" role="region" aria-labelledby="classrooms-table-caption" class="table-wrap table-wrapper">
+  <table id="classrooms-table" class="emp-table">
+    <caption id="classrooms-table-caption">{{ tr.t("room.list_caption") }} ({{ classrooms.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("common.name") }}</th>
+        <th>{{ tr.t("room.capacity") }}</th>
+        <th>{{ tr.t("room.location") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if classrooms.is_empty() %}
+      <tr><td colspan="4" class="empty-state">{{ tr.t("room.empty") }}</td></tr>
+      {% else %}
+      {% for c in classrooms %}
+      <tr data-dir-row="1">
+        <th>{{ c.name }}</th>
+        <td style="white-space:nowrap;">{% match c.capacity %}{% when Some with (v) %}{{ v }} {{ tr.t("common.seats") }}{% when None %}—{% endmatch %}</td>
+        <td>{% match c.location %}{% when Some with (v) %}{% if !v.trim().is_empty() %}{{ v }}{% else %}—{% endif %}{% when None %}—{% endmatch %}</td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-room-btn"
+                    data-id="{{ c.id }}"
+                    data-name="{{ c.name }}"
+                    data-capacity="{% match c.capacity %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
+                    data-location="{% match c.location %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-item-btn"
+                    data-url="/api/classrooms/{{ c.id }}">
+              {{ tr.t("common.delete") }}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-classroom-dialog" closedby="any" aria-labelledby="add-room-title">
+  <div class="dialog-header">
+    <h1 id="add-room-title">{{ tr.t("room.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-room-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="classroom-form" class="form-grid" action="/api/classrooms" method="POST">
       <div class="field">
         <label for="c-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
-        <input id="c-name" name="name" type="text" required>
+        <input id="c-name" name="name" type="text" required autofocus>
       </div>
       <div class="form-row">
         <div class="field">
@@ -30,50 +104,13 @@
           <input id="c-loc" name="location" type="text">
         </div>
       </div>
-      <button type="submit" class="btn btn-primary">{{ tr.t("room.add_btn") }}</button>
     </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="classrooms-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="classrooms-table-caption">{{ tr.t("room.list_caption") }} ({{ classrooms.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("common.name") }}</th>
-          <th>{{ tr.t("room.capacity") }}</th>
-          <th>{{ tr.t("room.location") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if classrooms.is_empty() %}
-        <tr><td colspan="4" class="empty-state">—</td></tr>
-        {% else %}
-        {% for c in classrooms %}
-        <tr>
-          <th>{{ c.name }}</th>
-          <td>{% match c.capacity %}{% when Some with (v) %}{{ v }} {{ tr.t("common.seats") }}{% when None %}—{% endmatch %}</td>
-          <td>{% match c.location %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>
-          <td>
-            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              <button type="button"
-                      class="btn btn-secondary btn-sm edit-room-btn"
-                      data-id="{{ c.id }}"
-                      data-name="{{ c.name }}"
-                      data-capacity="{% match c.capacity %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}"
-                      data-location="{% match c.location %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
-                {{ tr.t("common.edit") }}
-              </button>
-              <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/classrooms/{{ c.id }}">{{ tr.t("common.delete") }}</button>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
   </div>
-</div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-room" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="classroom-form" class="btn btn-primary">{{ tr.t("room.add_btn") }}</button>
+  </div>
+</dialog>
 
 <dialog id="edit-classroom-dialog" closedby="any" aria-labelledby="edit-room-title">
   <div class="dialog-header">
@@ -113,21 +150,31 @@
 
 {% block scripts %}
 <script>
-  document.getElementById('classroom-form').addEventListener('submit', async (e) => {
+  const addRoomDialog = document.getElementById('add-classroom-dialog');
+  const addRoomForm = document.getElementById('classroom-form');
+  document.getElementById('open-add-room-btn')?.addEventListener('click', () => {
+    showAlert('add-room-alert', '');
+    addRoomForm?.reset();
+    addRoomDialog?.showModal();
+  });
+  document.getElementById('cancel-add-room')?.addEventListener('click', () => addRoomDialog?.close());
+
+  addRoomForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    showAlert('page-alert', '');
+    showAlert('add-room-alert', '');
     const f = new FormData(e.target);
-    const cap = f.get('capacity').trim();
+    const cap = (f.get('capacity') || '').trim();
     const payload = {
-      name: f.get('name').trim(),
+      name: (f.get('name') || '').trim(),
       capacity: cap ? parseInt(cap, 10) : null,
-      location: f.get('location').trim() || null
+      location: (f.get('location') || '').trim() || null
     };
     try {
       await apiRequest('/api/classrooms', 'POST', payload);
+      addRoomDialog?.close();
       location.reload();
     } catch (err) {
-      showAlert('page-alert', err.message, 'error');
+      showAlert('add-room-alert', err.message, 'error');
     }
   });
 
@@ -145,21 +192,21 @@
 
   const editRoomDialog = document.getElementById('edit-classroom-dialog');
   const editRoomForm = document.getElementById('edit-room-form');
-  document.getElementById('cancel-edit-room')?.addEventListener('click', () => editRoomDialog.close());
+  document.getElementById('cancel-edit-room')?.addEventListener('click', () => editRoomDialog?.close());
 
   document.querySelectorAll('.edit-room-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       showAlert('edit-room-alert', '');
       const d = btn.dataset;
-      document.getElementById('er-id').value = d.id;
+      document.getElementById('er-id').value = d.id || '';
       document.getElementById('er-name').value = d.name || '';
       document.getElementById('er-cap').value = d.capacity || '';
       document.getElementById('er-loc').value = d.location || '';
-      editRoomDialog.showModal();
+      editRoomDialog?.showModal();
     });
   });
 
-  editRoomForm.addEventListener('submit', async (e) => {
+  editRoomForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert('edit-room-alert', '');
     const id = document.getElementById('er-id').value;
@@ -167,7 +214,7 @@
     const name = (f.get('name') || '').trim();
     if (!name) {
       showAlert('edit-room-alert', 'Classroom name is required.', 'error');
-      document.getElementById('er-name').focus();
+      document.getElementById('er-name')?.focus();
       return;
     }
     const capRaw = (f.get('capacity') || '').trim();
@@ -177,8 +224,8 @@
       location: (f.get('location') || '').trim() || null
     };
     try {
-      await apiRequest(`/api/classrooms/${id}`, 'PUT', payload);
-      editRoomDialog.close();
+      await apiRequest(`/api/classrooms/${id}/edit`, 'POST', payload);
+      editRoomDialog?.close();
       location.reload();
     } catch (err) {
       showAlert('edit-room-alert', err.message, 'error');

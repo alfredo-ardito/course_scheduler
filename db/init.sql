@@ -15,7 +15,8 @@ CREATE TABLE school_settings (
     phone TEXT,
     fax TEXT,
     email TEXT,
-    default_language TEXT NOT NULL DEFAULT 'it' CHECK (default_language IN ('it', 'en'))
+    default_language TEXT NOT NULL DEFAULT 'it' CHECK (default_language IN ('it', 'en')),
+    enforce_admin_2fa BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE employees (
@@ -224,7 +225,7 @@ CREATE INDEX idx_course_students_course_id ON course_students (course_id);
 CREATE TABLE email_logs (
     id BIGSERIAL PRIMARY KEY,
     recipient TEXT NOT NULL,
-    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company')),
+    recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test')),
     course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
     staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
     subject TEXT NOT NULL,

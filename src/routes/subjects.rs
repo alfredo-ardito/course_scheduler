@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
     Extension, Json, Router,
 };
 use rust_decimal::Decimal;
@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
                 .patch(update_subject)
                 .delete(delete_subject),
         )
+        .route("/api/subjects/{id}/edit", post(update_subject))
 }
 
 fn validate_category(value: &str) -> Result<String, AppError> {

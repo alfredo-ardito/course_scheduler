@@ -15,8 +15,29 @@
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="students-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="students">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
 <div tabindex="0" role="region" aria-labelledby="students-table-caption" class="table-wrap table-wrapper">
-  <table class="emp-table">
+  <table id="students-table" class="emp-table">
     <caption id="students-table-caption">{{ tr.t("stud.list_caption") }} ({{ students.len() }})</caption>
     <thead>
       <tr>
@@ -31,7 +52,7 @@
       <tr><td colspan="4" class="empty-state">{{ tr.t("stud.empty") }}</td></tr>
       {% else %}
       {% for row in students %}
-      <tr>
+      <tr data-dir-row="1">
         <th>{{ row.student.first_name }} {{ row.student.last_name }}</th>
         <td>
           {% match row.student.email %}
@@ -39,10 +60,10 @@
             {% if !v.trim().is_empty() %}
               <span style="word-break:break-word;">&#9993; {{ v }}</span>
             {% else %}
-              <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+              <span data-export-omit="1" class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
             {% endif %}
           {% when None %}
-            <span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
+            <span data-export-omit="1" class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("stud.no_email_tip") }}</span>
           {% endmatch %}
         </td>
         <td style="white-space:nowrap;">{% match row.student.phone %}{% when Some with (v) %}{{ v }}{% when None %}—{% endmatch %}</td>

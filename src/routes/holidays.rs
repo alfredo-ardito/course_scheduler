@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
     Extension, Json, Router,
 };
 use chrono::NaiveDate;
@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
                 .patch(update_holiday)
                 .delete(delete_holiday),
         )
+        .route("/api/holidays/{id}/edit", post(update_holiday))
 }
 
 struct NormalizedHoliday {

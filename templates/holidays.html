@@ -8,17 +8,102 @@
     <h1>{{ tr.t("hol.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("hol.subtitle") }}</p>
   </div>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <button type="button" id="open-add-holiday-btn" class="btn btn-primary">{{ tr.t("hol.add_modal_btn") }}</button>
+  </div>
 </div>
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
-<div class="split-layout">
-  <section class="card" aria-labelledby="add-holiday-heading">
-    <h2 id="add-holiday-heading" style="margin-top:0;font-size:1.1rem;">{{ tr.t("hol.add_heading") }}</h2>
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="holidays-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_holidays_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_holidays_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="holidays">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
+<div tabindex="0" role="region" aria-labelledby="holidays-table-caption" class="table-wrap table-wrapper">
+  <table id="holidays-table" class="emp-table">
+    <caption id="holidays-table-caption">{{ tr.t("hol.list_caption") }} ({{ holidays.len() }})</caption>
+    <thead>
+      <tr>
+        <th>{{ tr.t("hol.col_date") }}</th>
+        <th>{{ tr.t("hol.col_recurrence") }}</th>
+        <th>{{ tr.t("common.description") }}</th>
+        <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if holidays.is_empty() %}
+      <tr><td colspan="4" class="empty-state">{{ tr.t("hol.empty") }}</td></tr>
+      {% else %}
+      {% for h in holidays %}
+      <tr data-dir-row="1">
+        <th style="white-space:nowrap;">{{ h.date_label }}</th>
+        <td>
+          {% if h.is_recurring %}
+          <span class="badge badge-primary">{{ tr.t("common.every_year") }}</span>
+          {% else %}
+          <span class="badge badge-neutral">{{ h.recurrence_label }}</span>
+          {% endif %}
+        </td>
+        <td>{{ h.name }}</td>
+        <td class="emp-actions-col">
+          <div class="emp-actions-row">
+            <button type="button"
+                    class="btn btn-secondary btn-sm edit-holiday-btn"
+                    data-id="{{ h.id }}"
+                    data-name="{{ h.name }}"
+                    data-day="{{ h.day }}"
+                    data-month="{{ h.month }}"
+                    data-year="{{ h.year_str }}"
+                    data-end-day="{{ h.end_day_str }}"
+                    data-end-month="{{ h.end_month_str }}"
+                    data-end-year="{{ h.end_year_str }}"
+                    data-recurring="{{ h.is_recurring }}">
+              {{ tr.t("common.edit") }}
+            </button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-item-btn"
+                    data-url="/api/holidays/{{ h.id }}">
+              {{ tr.t("common.delete") }}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="add-holiday-dialog" closedby="any" aria-labelledby="add-holiday-title">
+  <div class="dialog-header">
+    <h1 id="add-holiday-title">{{ tr.t("hol.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="add-holiday-alert" class="alert" role="alert" aria-live="polite"></div>
     <form id="holiday-form" class="form-grid" action="/api/holidays" method="POST">
       <div class="field">
         <label for="h-name">{{ tr.t("hol.name_label") }} <span aria-hidden="true">*</span></label>
-        <input id="h-name" name="name" type="text" required>
+        <input id="h-name" name="name" type="text" required autofocus>
       </div>
 
       <label class="choice-item" style="padding:0.25rem 0;">
@@ -88,66 +173,13 @@
           </div>
         </div>
       </fieldset>
-
-      <button type="submit" class="btn btn-primary">{{ tr.t("hol.add_btn") }}</button>
     </form>
-  </section>
-
-  <div tabindex="0" role="region" aria-labelledby="holidays-table-caption" class="table-wrap table-wrapper">
-    <table>
-      <caption id="holidays-table-caption">{{ tr.t("hol.list_caption") }} ({{ holidays.len() }})</caption>
-      <thead>
-        <tr>
-          <th>{{ tr.t("hol.col_date") }}</th>
-          <th>{{ tr.t("hol.col_recurrence") }}</th>
-          <th>{{ tr.t("common.description") }}</th>
-          <th>{{ tr.t("common.actions") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if holidays.is_empty() %}
-        <tr><td colspan="4" class="empty-state">—</td></tr>
-        {% else %}
-        {% for h in holidays %}
-        <tr>
-          <th style="white-space:nowrap;">{{ h.date_label }}</th>
-          <td>
-            {% if h.is_recurring %}
-            <span class="badge badge-primary">{{ tr.t("common.every_year") }}</span>
-            {% else %}
-            <span class="badge badge-neutral">{{ h.recurrence_label }}</span>
-            {% endif %}
-          </td>
-          <td>{{ h.name }}</td>
-          <td>
-            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              <button type="button"
-                      class="btn btn-secondary btn-sm edit-holiday-btn"
-                      data-id="{{ h.id }}"
-                      data-name="{{ h.name }}"
-                      data-day="{{ h.day }}"
-                      data-month="{{ h.month }}"
-                      data-year="{{ h.year_str }}"
-                      data-end-day="{{ h.end_day_str }}"
-                      data-end-month="{{ h.end_month_str }}"
-                      data-end-year="{{ h.end_year_str }}"
-                      data-recurring="{{ h.is_recurring }}">
-                {{ tr.t("common.edit") }}
-              </button>
-              <button type="button"
-                      class="btn btn-danger btn-sm delete-item-btn"
-                      data-url="/api/holidays/{{ h.id }}">
-                {{ tr.t("common.delete") }}
-              </button>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-        {% endif %}
-      </tbody>
-    </table>
   </div>
-</div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-add-holiday" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="holiday-form" class="btn btn-primary">{{ tr.t("hol.add_btn") }}</button>
+  </div>
+</dialog>
 
 <dialog id="edit-holiday-dialog" closedby="any" aria-labelledby="edit-holiday-title">
   <div class="dialog-header">
@@ -240,11 +272,17 @@
     <button type="submit" form="edit-holiday-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
   </div>
 </dialog>
+
+<div id="hol-meta" hidden
+     data-current-year="{{ current_year }}"
+     data-err-end-pair="{{ tr.t("hol.err_end_pair") }}"></div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const CURRENT_YEAR = {{ current_year }};
+  const HOL_META = document.getElementById('hol-meta')?.dataset || {};
+  const CURRENT_YEAR = parseInt(HOL_META.currentYear || String(new Date().getFullYear()), 10);
+  const ERR_END_PAIR = HOL_META.errEndPair || 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.';
 
   function syncYearFields(checkboxEl, startWrapEl, startInputEl, endWrapEl, endInputEl) {
     const recurring = checkboxEl.checked;
@@ -263,27 +301,38 @@
     return t ? parseInt(t, 10) : null;
   }
 
-  // Add Holiday form
+  // Add Holiday modal
+  const addDialog = document.getElementById('add-holiday-dialog');
+  const addForm = document.getElementById('holiday-form');
   const addRecurring = document.getElementById('h-recurring');
   const addYearWrap = document.getElementById('h-year-field');
   const addYearInput = document.getElementById('h-year');
   const addEndYearWrap = document.getElementById('h-end-year-field');
   const addEndYearInput = document.getElementById('h-end-year');
-  addRecurring.addEventListener('change', () =>
+
+  addRecurring?.addEventListener('change', () =>
     syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput)
   );
-  syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput);
+  document.getElementById('open-add-holiday-btn')?.addEventListener('click', () => {
+    showAlert('add-holiday-alert', '');
+    addForm?.reset();
+    if (addYearInput) addYearInput.value = String(CURRENT_YEAR);
+    if (addRecurring) addRecurring.checked = false;
+    syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput);
+    addDialog?.showModal();
+  });
+  document.getElementById('cancel-add-holiday')?.addEventListener('click', () => addDialog?.close());
 
-  document.getElementById('holiday-form').addEventListener('submit', async (e) => {
+  addForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    showAlert('page-alert', '');
+    showAlert('add-holiday-alert', '');
     const f = new FormData(e.target);
     const isRecurring = addRecurring.checked;
     const endMonth = parseOptionalInt(f.get('end_month'));
     const endDay = parseOptionalInt(f.get('end_day'));
     const hasEnd = endMonth !== null || endDay !== null;
     if (hasEnd && (endMonth === null || endDay === null)) {
-      showAlert('page-alert', 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.', 'error');
+      showAlert('add-holiday-alert', ERR_END_PAIR, 'error');
       return;
     }
     const payload = {
@@ -298,9 +347,10 @@
     };
     try {
       await apiRequest('/api/holidays', 'POST', payload);
+      addDialog?.close();
       location.reload();
     } catch (err) {
-      showAlert('page-alert', err.message, 'error');
+      showAlert('add-holiday-alert', err.message, 'error');
     }
   });
 
@@ -326,16 +376,16 @@
   const editEndYearWrap = document.getElementById('eh-end-year-field');
   const editEndYearInput = document.getElementById('eh-end-year');
 
-  editRecurring.addEventListener('change', () =>
+  editRecurring?.addEventListener('change', () =>
     syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput)
   );
-  document.getElementById('cancel-edit-holiday')?.addEventListener('click', () => editDialog.close());
+  document.getElementById('cancel-edit-holiday')?.addEventListener('click', () => editDialog?.close());
 
   document.querySelectorAll('.edit-holiday-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       showAlert('edit-holiday-alert', '');
       const d = btn.dataset;
-      document.getElementById('eh-id').value = d.id;
+      document.getElementById('eh-id').value = d.id || '';
       document.getElementById('eh-name').value = d.name || '';
       document.getElementById('eh-month').value = d.month || '1';
       document.getElementById('eh-day').value = d.day || '1';
@@ -345,11 +395,11 @@
       editEndYearInput.value = d.endYear || '';
       editRecurring.checked = d.recurring === 'true';
       syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput);
-      editDialog.showModal();
+      editDialog?.showModal();
     });
   });
 
-  editForm.addEventListener('submit', async (e) => {
+  editForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert('edit-holiday-alert', '');
     const id = document.getElementById('eh-id').value;
@@ -358,11 +408,11 @@
     const endDay = parseOptionalInt(document.getElementById('eh-end-day').value);
     const hasEnd = endMonth !== null || endDay !== null;
     if (hasEnd && (endMonth === null || endDay === null)) {
-      showAlert('edit-holiday-alert', 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.', 'error');
+      showAlert('edit-holiday-alert', ERR_END_PAIR, 'error');
       return;
     }
     const payload = {
-      name: document.getElementById('eh-name').value.trim(),
+      name: (document.getElementById('eh-name').value || '').trim(),
       month: parseInt(document.getElementById('eh-month').value, 10),
       day: parseInt(document.getElementById('eh-day').value, 10),
       year: isRecurring ? null : parseOptionalInt(editYearInput.value),
@@ -372,8 +422,8 @@
       is_recurring: isRecurring
     };
     try {
-      await apiRequest(`/api/holidays/${id}`, 'PUT', payload);
-      editDialog.close();
+      await apiRequest(`/api/holidays/${id}/edit`, 'POST', payload);
+      editDialog?.close();
       location.reload();
     } catch (err) {
       showAlert('edit-holiday-alert', err.message, 'error');

@@ -10,6 +10,7 @@ mod totp;
 
 use std::{
     env,
+    net::SocketAddr,
     path::{Component, PathBuf},
     str::FromStr,
 };
@@ -35,6 +36,7 @@ pub struct AppState {
     pub pool: PgPool,
     pub cookie_secure: bool,
     pub smtp: Option<email::SmtpConfig>,
+    pub rate_limiter: auth::AuthRateLimiter,
 }
 
 fn parse_cookie_secure() -> bool {
@@ -71,11 +73,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect_with(connect_options)
         .await?;
 
+    let rate_limiter = auth::AuthRateLimiter::new();
+
     auth::bootstrap_admin_if_empty(&pool).await?;
     audit::ensure_schema(&pool).await?;
     routes::employees::ensure_contact_columns(&pool).await?;
     routes::school::ensure_host_company_contact_columns(&pool).await?;
     email::ensure_schema(&pool).await?;
+    auth::spawn_expired_token_cleanup_task(pool.clone(), rate_limiter.clone());
 
     let cookie_secure = parse_cookie_secure();
     tracing::info!("Session cookie Secure flag: {}", cookie_secure);
@@ -97,6 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         cookie_secure,
         smtp,
+        rate_limiter,
     };
 
     let protected = Router::new()
@@ -133,9 +139,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("Server listening on http://{}", addr);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }

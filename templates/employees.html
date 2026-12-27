@@ -17,12 +17,33 @@
 
 <div id="page-alert" class="alert" role="alert" aria-live="polite"></div>
 
+<div class="dir-toolbar no-print"
+     data-dir-toolbar="employees-table"
+     data-count-tpl="{{ tr.t("dir.showing_of") }}"
+     data-no-matches="{{ tr.t("dir.no_matches") }}">
+  <div class="dir-toolbar-left">
+    <div class="dir-search-wrap">
+      <input type="search"
+             class="dir-search-input"
+             placeholder="{{ tr.t("dir.search_placeholder") }}"
+             aria-label="{{ tr.t("dir.search_placeholder") }}">
+      <button type="button"
+              class="dir-search-clear"
+              hidden
+              title="{{ tr.t("dir.clear_search") }}"
+              aria-label="{{ tr.t("dir.clear_search") }}">&times;</button>
+    </div>
+    <span class="dir-count-badge" aria-live="polite"></span>
+  </div>
+  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="staff">&#11015; {{ tr.t("dir.export_csv") }}</button>
+</div>
+
 <div tabindex="0" role="region" aria-labelledby="employees-table-caption" class="table-wrap table-wrapper">
-  <table class="emp-table">
+  <table id="employees-table" class="emp-table">
     <caption id="employees-table-caption">{{ tr.t("emp.list_caption") }} ({{ employees.len() }})</caption>
     <thead>
       <tr>
-        <th>{{ tr.t("emp.color") }}</th>
+        <th data-export-skip="1" data-search-skip="1">{{ tr.t("emp.color") }}</th>
         <th>{{ tr.t("common.name") }}</th>
         <th>{{ tr.t("emp.col_contact") }}</th>
         <th>{{ tr.t("emp.employment_type") }}</th>
@@ -36,8 +57,8 @@
       <tr><td colspan="7" class="empty-state">{{ tr.t("emp.empty") }}</td></tr>
       {% else %}
       {% for row in employees %}
-      <tr>
-        <td>
+      <tr data-dir-row="1">
+        <td data-search-skip="1">
           <span class="color-swatch" style="background:{{ row.employee.color_code }};" title="{{ row.employee.color_code }}"></span>
         </td>
         <th>
@@ -52,10 +73,10 @@
             {% if !em.trim().is_empty() %}
               <div style="word-break:break-word;">&#9993; {{ em }}</div>
             {% else %}
-              <div><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
+              <div data-export-omit="1"><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
             {% endif %}
           {% when None %}
-            <div><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
+            <div data-export-omit="1"><span class="badge badge-warning" style="font-size:0.72rem;">&#9888; {{ tr.t("emp.no_email_badge") }}</span></div>
           {% endmatch %}
           {% match row.employee.phone %}
           {% when Some with (ph) %}
