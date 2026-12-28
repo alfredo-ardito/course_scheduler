@@ -1,4 +1,22 @@
-<dialog id="day-modal" closedby="any" aria-labelledby="day-modal-title" data-after-save="{{ after_lesson_save }}">
+<dialog id="day-modal"
+        closedby="any"
+        aria-labelledby="day-modal-title"
+        data-after-save="{{ after_lesson_save }}"
+        data-avail-select-employee="{{ tr.t("avail.select_employee") }}"
+        data-avail-select-classroom="{{ tr.t("avail.select_classroom") }}"
+        data-avail-group-qualified="{{ tr.t("avail.group_qualified") }}"
+        data-avail-group-others="{{ tr.t("avail.group_others") }}"
+        data-avail-tag-qualified="{{ tr.t("avail.tag_qualified") }}"
+        data-avail-tag-other-subject="{{ tr.t("avail.tag_other_subject") }}"
+        data-avail-tag-busy="{{ tr.t("avail.tag_busy") }}"
+        data-avail-tag-booked="{{ tr.t("avail.tag_booked") }}"
+        data-avail-seats="{{ tr.t("avail.seats") }}"
+        data-avail-end-after-start="{{ tr.t("avail.end_after_start") }}"
+        data-avail-hint-qualified-prefix="{{ tr.t("avail.hint_qualified_prefix") }}"
+        data-avail-hint-emp-busy="{{ tr.t("avail.hint_emp_busy") }}"
+        data-avail-hint-emp-all-avail="{{ tr.t("avail.hint_emp_all_avail") }}"
+        data-avail-hint-room-busy="{{ tr.t("avail.hint_room_busy") }}"
+        data-avail-hint-room-all-avail="{{ tr.t("avail.hint_room_all_avail") }}">
   <div class="dialog-header">
     <h1 id="day-modal-title">{{ tr.t("cal.day_modal_title") }}</h1>
     <form method="dialog">
@@ -70,6 +88,14 @@
       </div>
 
       <div id="sched-conflict-banner" class="sched-conflict-banner" role="alert" aria-live="polite" hidden></div>
+      <div id="sched-duplicate-banner" class="sched-duplicate-banner" role="status" aria-live="polite" hidden>
+        <svg class="sched-duplicate-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="16" x2="12" y2="12"></line>
+          <line x1="12" y1="8" x2="12.01" y2="8"></line>
+        </svg>
+        <span>{{ tr.t("conflict.duplicate_lesson") }}</span>
+      </div>
     </form>
   </div>
 

@@ -271,6 +271,18 @@
         <span>{{ tr.t("emp.holds_office") }}</span>
       </label>
 
+      <fieldset>
+        <legend>{{ tr.t("emp.qualified_subjects_label") }}</legend>
+        <div style="max-block-size:180px;overflow-y:auto;display:grid;gap:0.35rem;padding-block-start:0.25rem;">
+          {% for s in all_subjects %}
+          <label class="choice-item" style="align-items:flex-start;">
+            <input type="checkbox" name="subject_ids" value="{{ s.id }}">
+            <span>{{ s.name }} <small style="color:var(--text-muted);">[{{ s.category }}]</small></span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
       <div class="field">
         <label for="e-units">{{ tr.t("emp.assigned_units") }}</label>
         <textarea id="e-units" name="assigned_units" rows="2"></textarea>
@@ -406,6 +418,9 @@
   document.getElementById('open-add-emp-btn')?.addEventListener('click', () => {
     showAlert('add-emp-alert', '');
     addEmpForm?.reset();
+    for (const cb of addEmpForm?.querySelectorAll('input[name="subject_ids"]') || []) {
+      cb.checked = false;
+    }
     addEmpDialog?.showModal();
   });
   document.getElementById('cancel-add-emp')?.addEventListener('click', () => addEmpDialog?.close());
@@ -414,6 +429,9 @@
     e.preventDefault();
     showAlert('add-emp-alert', '');
     const f = new FormData(e.target);
+    const subjectIds = f.getAll('subject_ids')
+      .map((v) => parseInt(v, 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
     const payload = {
       first_name: (f.get('first_name') || '').trim(),
       last_name: (f.get('last_name') || '').trim(),
@@ -425,7 +443,8 @@
       contract_role: (f.get('contract_role') || '').trim() || null,
       holds_corporate_office: document.getElementById('e-office').checked,
       assigned_units: (f.get('assigned_units') || '').trim() || null,
-      profile_description: (f.get('profile_description') || '').trim() || null
+      profile_description: (f.get('profile_description') || '').trim() || null,
+      subject_ids: subjectIds
     };
     try {
       await apiRequest('/api/employees', 'POST', payload);

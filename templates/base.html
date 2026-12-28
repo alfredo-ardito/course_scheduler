@@ -69,21 +69,21 @@
     .header-inner {
       max-inline-size: 1320px;
       margin-inline: auto;
-      padding: 0.65rem 1.25rem;
+      padding: 0.55rem 1rem;
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem 1rem;
+      gap: 0.55rem;
     }
 
     .site-logo {
       font-weight: 700;
-      font-size: 1.05rem;
+      font-size: 0.96rem;
       color: var(--text);
       display: inline-flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.42rem;
       white-space: nowrap;
       flex-shrink: 0;
     }
@@ -91,12 +91,12 @@
     .logo-badge {
       display: inline-grid;
       place-items: center;
-      inline-size: 1.85rem;
-      block-size: 1.85rem;
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
       border-radius: 0.45rem;
       background: var(--primary);
       color: #fff;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       font-weight: 700;
       flex-shrink: 0;
     }
@@ -113,7 +113,7 @@
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 0.18rem;
+      gap: 0.45rem;
     }
     .site-nav > ul > li {
       flex-shrink: 0;
@@ -123,8 +123,8 @@
     .nav-dropdown-trigger {
       display: inline-flex;
       align-items: center;
-      gap: 0.3rem;
-      padding: 0.42rem 0.68rem;
+      gap: 0.25rem;
+      padding: 0.35rem 0.5rem;
       border: 0;
       border-bottom: 2px solid transparent;
       border-radius: 0.45rem;
@@ -132,7 +132,7 @@
       color: var(--text-muted);
       font: inherit;
       font-weight: 500;
-      font-size: 0.89rem;
+      font-size: 0.85rem;
       white-space: nowrap;
       cursor: pointer;
       transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
@@ -247,14 +247,18 @@
     .header-user {
       display: inline-flex;
       align-items: center;
-      gap: 0.45rem;
+      gap: 0.35rem;
       margin-inline-start: auto;
       flex-shrink: 0;
     }
     .header-user-desktop {
       display: inline-flex;
       align-items: center;
-      gap: 0.45rem;
+      gap: 0.35rem;
+    }
+    .header-user-desktop .btn-sm {
+      padding: 0.28rem 0.55rem;
+      font-size: 0.8rem;
     }
     .mobile-menu-toggle {
       display: none;
@@ -361,22 +365,44 @@
       border-top: 1px solid var(--border);
     }
 
-    @media (max-width: 1200px) and (min-width: 961px) {
+    @media (max-width: 1280px) and (min-width: 961px) {
       .header-inner {
-        padding: 0.6rem 0.85rem;
-        gap: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        gap: 0.45rem;
       }
       .site-logo {
-        font-size: 0.98rem;
+        font-size: 0.9rem;
+      }
+      .site-nav > ul {
+        gap: 0.3rem;
       }
       .site-nav > ul > li > a,
       .nav-dropdown-trigger {
-        padding: 0.38rem 0.5rem;
-        font-size: 0.84rem;
+        padding: 0.32rem 0.42rem;
+        font-size: 0.83rem;
       }
       .user-badge {
-        padding: 0.26rem 0.5rem;
-        font-size: 0.78rem;
+        padding: 0.24rem 0.48rem;
+        font-size: 0.77rem;
+      }
+      .user-badge-name {
+        max-inline-size: 120px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    @media (max-width: 1120px) and (min-width: 961px) {
+      .site-nav > ul {
+        gap: 0.18rem;
+      }
+      .site-nav > ul > li > a,
+      .nav-dropdown-trigger {
+        padding: 0.3rem 0.35rem;
+        font-size: 0.8rem;
+      }
+      .user-badge-name {
+        max-inline-size: 86px;
       }
     }
 
@@ -403,15 +429,19 @@
     .user-badge {
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
-      padding: 0.3rem 0.65rem;
+      gap: 0.3rem;
+      padding: 0.26rem 0.55rem;
       border-radius: 999px;
       background: var(--surface-muted);
       border: 1px solid var(--border);
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 600;
       color: var(--text);
       white-space: nowrap;
+    }
+    .user-badge-name {
+      display: inline-block;
+      vertical-align: bottom;
     }
     .user-badge-role {
       font-size: 0.68rem;
@@ -426,11 +456,11 @@
       border-radius: 0.45rem;
       overflow: hidden;
       background: var(--surface-muted);
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 700;
     }
     .lang-toggle a {
-      padding: 0.28rem 0.48rem;
+      padding: 0.25rem 0.42rem;
       color: var(--text-muted);
       text-decoration: none;
       line-height: 1.1;
@@ -1122,6 +1152,19 @@
     }
     .site-footer a:hover {
       color: var(--primary);
+    }
+    .app-version-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.08rem 0.45rem;
+      border-radius: 999px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.01em;
     }
     @media (max-width: 900px) {
       .help-layout {
@@ -2887,6 +2930,7 @@
       .dir-toolbar,
       .conflict-counter-btn,
       .sched-conflict-banner,
+      .sched-duplicate-banner,
       .emp-actions-col,
       dialog,
       .alert,
@@ -3095,6 +3139,26 @@
     .sched-conflict-banner-note {
       font-size: 0.78rem;
       opacity: 0.88;
+    }
+    .sched-duplicate-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 0.5rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      line-height: 1.4;
+      border: 1px solid #fcd34d;
+      background: #fffbeb;
+      color: #92400e;
+    }
+    .sched-duplicate-banner[hidden] {
+      display: none;
+    }
+    .sched-duplicate-icon {
+      flex-shrink: 0;
+      margin-top: 0.1rem;
     }
 
     /* CSV Import Preview Modal */
@@ -3333,8 +3397,8 @@
               <span class="nav-dropdown-caret" aria-hidden="true">&#9662;</span>
             </button>
             <ul id="nav-directory-menu" class="nav-dropdown-menu" popover="auto" data-nav-dropdown="1">
-              <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>{{ tr.t("nav.employees") }}</a></li>
               <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>{{ tr.t("nav.subjects") }}</a></li>
+              <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>{{ tr.t("nav.employees") }}</a></li>
               <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>{{ tr.t("nav.classrooms") }}</a></li>
               <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>{{ tr.t("nav.students") }}</a></li>
               <li><a href="/host-companies" {% if active_nav == "host_companies" %}aria-current="page"{% endif %}>{{ tr.t("nav.host_companies") }}</a></li>
@@ -3378,7 +3442,7 @@
            {% if active_nav == "help" %}aria-current="page"{% endif %}>?</a>
         <div class="header-user-desktop">
           <a href="/settings/security" class="user-badge" style="text-decoration:none;color:inherit;" title="{{ current_user.display_name() }} — {{ tr.t("nav.security") }}">
-            <span>{{ current_user.username }}</span>
+            <span class="user-badge-name">{{ current_user.username }}</span>
             {% if current_user.is_admin() %}<span class="user-badge-role">{{ tr.t("nav.admin_badge") }}</span>{% endif %}
           </a>
           <form method="POST" action="/logout" style="margin:0;">
@@ -3409,8 +3473,8 @@
       <div class="mobile-nav-group">
         <div class="mobile-nav-group-title">{{ tr.t("nav.directory") }}</div>
         <ul class="mobile-nav-list">
-          <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>{{ tr.t("nav.employees") }}</a></li>
           <li><a href="/subjects" {% if active_nav == "subjects" %}aria-current="page"{% endif %}>{{ tr.t("nav.subjects") }}</a></li>
+          <li><a href="/employees" {% if active_nav == "employees" %}aria-current="page"{% endif %}>{{ tr.t("nav.employees") }}</a></li>
           <li><a href="/classrooms" {% if active_nav == "classrooms" %}aria-current="page"{% endif %}>{{ tr.t("nav.classrooms") }}</a></li>
           <li><a href="/students" {% if active_nav == "students" %}aria-current="page"{% endif %}>{{ tr.t("nav.students") }}</a></li>
           <li><a href="/host-companies" {% if active_nav == "host_companies" %}aria-current="page"{% endif %}>{{ tr.t("nav.host_companies") }}</a></li>
@@ -3461,6 +3525,7 @@
   <footer class="site-footer no-print">
     <div class="site-footer-inner">
       <span>&copy; 2026&ndash;2027 <a href="https://mediavobis.it" target="_blank" rel="noopener">Mediavobis di Ardito Alfredo</a> &middot; {{ tr.t("brand.footer_city") }}</span>
+      <span class="app-version-badge" title="{{ tr.t("brand.version") }} v{{ tr.app_version() }}">v{{ tr.app_version() }}</span>
     </div>
   </footer>
 
@@ -3859,6 +3924,242 @@
         window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
       });
     })();
+
+    // Shared Live Availability Dropdown Builder for "Schedule for [date]" Modal (Course Calendar & Matrix View)
+    window.populateScheduleModalAvailabilitySelects = function populateScheduleModalAvailabilitySelects(opts) {
+      const {
+        modalEl,
+        data,
+        subjectId,
+        startTime,
+        endTime,
+        employeeSelect,
+        classroomSelect,
+        employeeHint,
+        roomHint,
+        prevEmp,
+        prevRoom,
+        defaultClassroomId,
+        sameCourseTag
+      } = opts || {};
+      if (!employeeSelect || !classroomSelect || !data) return;
+
+      const ds = modalEl?.dataset || {};
+      const lblSelectEmp = ds.availSelectEmployee || '— Select employee —';
+      const lblSelectRoom = ds.availSelectClassroom || '— Select classroom —';
+      const lblGroupQualified = ds.availGroupQualified || 'Qualified for Selected Subject';
+      const lblGroupOthers = ds.availGroupOthers || 'Other Employees';
+      const lblTagQualified = ds.availTagQualified || '★ Qualified';
+      const lblTagOtherSubject = ds.availTagOtherSubject || '(Other subject)';
+      const lblTagBusy = ds.availTagBusy || 'Busy';
+      const lblTagBooked = ds.availTagBooked || 'Booked';
+      const lblSeats = ds.availSeats || 'seats';
+      const tplQualifiedPrefix = ds.availHintQualifiedPrefix || '{count} qualified for this subject. ';
+      const tplEmpBusy = ds.availHintEmpBusy || '{count} employee(s) booked during {start}–{end} (marked ⚠).';
+      const lblEmpAllAvail = ds.availHintEmpAllAvail || 'All employees available in this time window.';
+      const tplRoomBusy = ds.availHintRoomBusy || '{count} classroom(s) already booked during {start}–{end} (marked ⚠).';
+      const lblRoomAllAvail = ds.availHintRoomAllAvail || 'All classrooms available in this time window.';
+      const sameCourseLabel = sameCourseTag || '(Occupied in this course)';
+
+      employeeSelect.innerHTML = '';
+      const ePlaceholder = document.createElement('option');
+      ePlaceholder.value = '';
+      ePlaceholder.textContent = lblSelectEmp;
+      employeeSelect.appendChild(ePlaceholder);
+
+      const employees = Array.isArray(data.employees) ? data.employees : [];
+      const hasSubject = Boolean(subjectId && String(subjectId).trim() !== '');
+      let busyEmployees = 0;
+      let qualifiedCount = 0;
+
+      const buildEmpOption = (emp) => {
+        const opt = document.createElement('option');
+        opt.value = String(emp.id);
+        const roleTag = emp.role_function ? ` (${emp.role_function})` : '';
+        const qualTag = hasSubject
+          ? (emp.teaches_subject ? ` ${lblTagQualified}` : ` ${lblTagOtherSubject}`)
+          : '';
+        const sameCourseStr = emp.same_course_occupied ? ` ${sameCourseLabel}` : '';
+        if (emp.available) {
+          opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag}${sameCourseStr}`;
+        } else {
+          busyEmployees++;
+          opt.dataset.busy = '1';
+          opt.textContent = `⚠ ${emp.first_name} ${emp.last_name}${roleTag}${qualTag} — ${lblTagBusy}: ${emp.conflict_info || lblTagBooked}`;
+        }
+        return opt;
+      };
+
+      if (hasSubject) {
+        const qualified = employees.filter((e) => e.teaches_subject);
+        const others = employees.filter((e) => !e.teaches_subject);
+        qualifiedCount = qualified.length;
+
+        if (qualified.length > 0) {
+          const grpQ = document.createElement('optgroup');
+          grpQ.label = lblGroupQualified;
+          for (const emp of qualified) grpQ.appendChild(buildEmpOption(emp));
+          employeeSelect.appendChild(grpQ);
+        }
+        if (others.length > 0) {
+          const grpO = document.createElement('optgroup');
+          grpO.label = lblGroupOthers;
+          for (const emp of others) grpO.appendChild(buildEmpOption(emp));
+          employeeSelect.appendChild(grpO);
+        }
+      } else {
+        for (const emp of employees) {
+          employeeSelect.appendChild(buildEmpOption(emp));
+        }
+      }
+
+      if (prevEmp && [...employeeSelect.options].some((o) => o.value === String(prevEmp))) {
+        employeeSelect.value = String(prevEmp);
+      }
+
+      if (employeeHint) {
+        const qualHint = hasSubject
+          ? tplQualifiedPrefix.replace('{count}', String(qualifiedCount))
+          : '';
+        employeeHint.textContent = busyEmployees > 0
+          ? `${qualHint}${tplEmpBusy.replace('{count}', String(busyEmployees)).replace('{start}', startTime).replace('{end}', endTime)}`
+          : `${qualHint}${lblEmpAllAvail}`;
+      }
+
+      classroomSelect.innerHTML = '';
+      const rPlaceholder = document.createElement('option');
+      rPlaceholder.value = '';
+      rPlaceholder.textContent = lblSelectRoom;
+      classroomSelect.appendChild(rPlaceholder);
+
+      const classrooms = Array.isArray(data.classrooms) ? data.classrooms : [];
+      let busyRooms = 0;
+      for (const r of classrooms) {
+        const opt = document.createElement('option');
+        opt.value = String(r.id);
+        const sameCourseStr = r.same_course_occupied ? ` ${sameCourseLabel}` : '';
+        if (r.available) {
+          opt.textContent = (r.capacity ? `${r.name} (${r.capacity} ${lblSeats})` : r.name) + sameCourseStr;
+        } else {
+          busyRooms++;
+          opt.dataset.busy = '1';
+          opt.textContent = `⚠ ${r.name} — ${lblTagBusy}: ${r.conflict_info || lblTagBooked}`;
+        }
+        classroomSelect.appendChild(opt);
+      }
+
+      const preferredRoom = prevRoom || (defaultClassroomId ? String(defaultClassroomId) : '');
+      if (preferredRoom && [...classroomSelect.options].some((o) => o.value === String(preferredRoom))) {
+        classroomSelect.value = String(preferredRoom);
+      }
+      if (roomHint) {
+        roomHint.textContent = busyRooms > 0
+          ? tplRoomBusy.replace('{count}', String(busyRooms)).replace('{start}', startTime).replace('{end}', endTime)
+          : lblRoomAllAvail;
+      }
+    };
+
+    // Shared Day / Cell Context Menu Popover helpers (Course Calendar & Matrix View)
+    window.closeSharedDayContextMenuPopover = function closeSharedDayContextMenuPopover(popover) {
+      if (!popover) return;
+      try {
+        if (popover.matches(':popover-open')) {
+          popover.hidePopover();
+        }
+      } catch (_) {
+        popover.style.display = 'none';
+      }
+    };
+
+    window.openSharedDayContextMenuPopover = function openSharedDayContextMenuPopover(popover, anchor, triggerEl, point) {
+      if (!popover) return;
+      const isMobile = window.matchMedia('(max-width: 640px)').matches;
+      const supportsAnchor = !isMobile && CSS.supports('position-area: block-end');
+
+      function positionFallback() {
+        if (window.matchMedia('(max-width: 640px)').matches) {
+          popover.style.removeProperty('left');
+          popover.style.removeProperty('top');
+          return;
+        }
+        const rect = popover.getBoundingClientRect();
+        const pad = 8;
+        let x = point ? point.x : 0;
+        let y = point ? point.y : 0;
+        if (!point && triggerEl) {
+          const tr = triggerEl.getBoundingClientRect();
+          x = tr.right - rect.width;
+          y = tr.bottom + 4;
+        }
+        if (x + rect.width > window.innerWidth - pad) {
+          x = window.innerWidth - rect.width - pad;
+        }
+        if (x < pad) x = pad;
+        if (y + rect.height > window.innerHeight - pad) {
+          y = (point ? point.y : (triggerEl ? triggerEl.getBoundingClientRect().top : y)) - rect.height - 4;
+        }
+        if (y < pad) y = pad;
+        popover.style.position = 'fixed';
+        popover.style.inset = 'auto';
+        popover.style.margin = '0';
+        popover.style.left = `${Math.round(x)}px`;
+        popover.style.top = `${Math.round(y)}px`;
+      }
+
+      popover.style.removeProperty('position');
+      popover.style.removeProperty('inset');
+      popover.style.removeProperty('margin');
+      popover.style.removeProperty('left');
+      popover.style.removeProperty('top');
+
+      let sourceEl = triggerEl;
+      if (point && anchor) {
+        anchor.style.left = `${point.x}px`;
+        anchor.style.top = `${point.y}px`;
+        sourceEl = anchor;
+      }
+
+      try {
+        if (popover.matches(':popover-open')) {
+          popover.hidePopover();
+        }
+        if (supportsAnchor && sourceEl) {
+          popover.showPopover({ source: sourceEl });
+        } else {
+          popover.showPopover();
+          if (!isMobile) positionFallback();
+        }
+      } catch (_) {
+        popover.showPopover?.();
+        if (!isMobile) positionFallback();
+      }
+
+      const firstVisible = popover.querySelector('.day-context-item:not([hidden])');
+      if (firstVisible) firstVisible.focus({ preventScroll: true });
+    };
+
+    window.bindSharedDayContextMenuKeyboard = function bindSharedDayContextMenuKeyboard(popover, closeBtn) {
+      if (!popover) return;
+      closeBtn?.addEventListener('click', () => window.closeSharedDayContextMenuPopover(popover));
+      popover.addEventListener('keydown', (e) => {
+        const items = [...popover.querySelectorAll('.day-context-item:not([hidden])')];
+        if (items.length === 0) return;
+        const idx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          items[(idx + 1) % items.length].focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          items[(idx - 1 + items.length) % items.length].focus();
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          items[0].focus();
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          items[items.length - 1].focus();
+        }
+      });
+    };
 
     // Shared RFC-4180 CSV parser supporting UTF-8 BOM and ',' or ';' delimiters
     window.parseCsvText = function parseCsvText(rawText) {

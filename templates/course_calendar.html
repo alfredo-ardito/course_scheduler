@@ -641,48 +641,7 @@
   <button type="button" id="cancel-swap-mode-btn" class="btn btn-secondary btn-sm">{{ tr.t("common.cancel") }}</button>
 </div>
 
-<span id="day-menu-anchor" class="menu-anchor" aria-hidden="true"></span>
-<div id="day-context-menu" popover="auto" class="day-context-menu" aria-labelledby="day-context-date">
-  <div class="day-context-header">
-    <span id="day-context-date" class="day-context-date"></span>
-    <button type="button" id="day-context-close" class="toast-close" style="margin:0;inline-size:1.5rem;block-size:1.5rem;font-size:1.05rem;" aria-label="{{ tr.t("common.close") }}">&times;</button>
-  </div>
-  <div id="day-context-status" class="day-context-status" hidden>
-    <span id="day-context-status-text"></span>
-    <a href="/holidays">{{ tr.t("day_menu.manage_holidays") }} &rarr;</a>
-  </div>
-  <div id="day-context-lesson" class="day-context-status" hidden></div>
-  <div class="day-context-list">
-    <button type="button" class="day-context-item" data-day-action="add">
-      <span aria-hidden="true">&#43;</span>
-      <span>{{ tr.t("day_menu.add_lesson") }}</span>
-    </button>
-    <button type="button" class="day-context-item" data-day-action="manage" id="day-ctx-manage-btn" hidden>
-      <span aria-hidden="true">&#128197;</span>
-      <span>{{ tr.t("day_menu.manage_day") }}</span>
-    </button>
-    <button type="button" class="day-context-item" data-day-action="replace-employee" id="day-ctx-replace-emp-btn" hidden>
-      <span aria-hidden="true">&#128101;</span>
-      <span>{{ tr.t("rep_emp.title") }}</span>
-    </button>
-    <button type="button" class="day-context-item" data-day-action="bulk">
-      <span aria-hidden="true">&#9638;</span>
-      <span>{{ tr.t("day_menu.fill_from_here") }}</span>
-    </button>
-    <button type="button" class="day-context-item" data-day-action="shift-block">
-      <span aria-hidden="true">&#8677;</span>
-      <span>{{ tr.t("day_menu.shift_from_here") }}</span>
-    </button>
-    <button type="button" class="day-context-item" data-day-action="update-times">
-      <span aria-hidden="true">&#128337;</span>
-      <span>{{ tr.t("upd_time.menu_from_here") }}</span>
-    </button>
-    <button type="button" class="day-context-item is-danger" data-day-action="delete-range" id="day-ctx-delete-btn" hidden>
-      <span aria-hidden="true">&#128465;</span>
-      <span>{{ tr.t("day_menu.delete_from_here") }}</span>
-    </button>
-  </div>
-</div>
+{% include "partials/day_context_menu.html" %}
 
 <div id="swap-i18n" hidden
      data-btn="{{ tr.t("swap.btn") }}"
@@ -745,6 +704,8 @@
      data-dr-success-mid="{{ tr.t("del_range.success_mid") }}"
      data-dm-holiday="{{ tr.t("cal.legend_holiday") }}"
      data-dm-inactive="{{ tr.t("cal.legend_inactive") }}"
+     data-delete-lesson-confirm="{{ tr.t("day_menu.delete_lesson_confirm") }}"
+     data-lesson-deleted="{{ tr.t("day_menu.lesson_deleted") }}"
      data-ut-apply-btn="{{ tr.t("upd_time.apply_btn") }}"
      data-ut-applying="{{ tr.t("upd_time.applying") }}"
      data-ut-success-prefix="{{ tr.t("upd_time.success_prefix") }}"
@@ -1111,48 +1072,11 @@
   const dayMenuManageBtn = document.getElementById('day-ctx-manage-btn');
   const dayMenuReplaceEmpBtn = document.getElementById('day-ctx-replace-emp-btn');
   const dayMenuDeleteBtn = document.getElementById('day-ctx-delete-btn');
+  const dayMenuDeleteLessonBtn = document.getElementById('day-ctx-delete-lesson-btn');
   let activeDayMenuCtx = null;
 
   function closeDayContextMenu() {
-    if (!dayMenuPopover) return;
-    try {
-      if (dayMenuPopover.matches(':popover-open')) {
-        dayMenuPopover.hidePopover();
-      }
-    } catch (_) {
-      dayMenuPopover.style.display = 'none';
-    }
-  }
-
-  function positionDayMenuFallback(triggerEl, point) {
-    if (!dayMenuPopover) return;
-    if (window.matchMedia('(max-width: 640px)').matches) {
-      dayMenuPopover.style.removeProperty('left');
-      dayMenuPopover.style.removeProperty('top');
-      return;
-    }
-    const rect = dayMenuPopover.getBoundingClientRect();
-    const pad = 8;
-    let x = point ? point.x : 0;
-    let y = point ? point.y : 0;
-    if (!point && triggerEl) {
-      const tr = triggerEl.getBoundingClientRect();
-      x = tr.right - rect.width;
-      y = tr.bottom + 4;
-    }
-    if (x + rect.width > window.innerWidth - pad) {
-      x = window.innerWidth - rect.width - pad;
-    }
-    if (x < pad) x = pad;
-    if (y + rect.height > window.innerHeight - pad) {
-      y = (point ? point.y : (triggerEl ? triggerEl.getBoundingClientRect().top : y)) - rect.height - 4;
-    }
-    if (y < pad) y = pad;
-    dayMenuPopover.style.position = 'fixed';
-    dayMenuPopover.style.inset = 'auto';
-    dayMenuPopover.style.margin = '0';
-    dayMenuPopover.style.left = `${Math.round(x)}px`;
-    dayMenuPopover.style.top = `${Math.round(y)}px`;
+    window.closeSharedDayContextMenuPopover(dayMenuPopover);
   }
 
   function openDayContextMenu(cell, triggerEl, point, clickedChip = null) {
@@ -1164,17 +1088,19 @@
 
     let targetChip = clickedChip;
     if (!targetChip) {
-      targetChip = cell.querySelector('[data-entry-chip="1"][data-employee-id]');
+      targetChip = cell.querySelector('[data-entry-chip="1"][data-employee-id]')
+        || cell.querySelector('[data-entry-chip="1"]');
     }
     const lessonInfo = targetChip ? chipToLessonInfo(targetChip) : null;
     const hasAssignedEmployee = Boolean(lessonInfo && lessonInfo.employeeId && lessonInfo.employeeId > 0);
+    const canDeleteLesson = Boolean(lessonInfo && lessonInfo.id && (clickedChip || entryCount === 1));
 
     activeDayMenuCtx = {
       date: isoDate,
       holiday,
       isActive,
       entryCount,
-      lesson: hasAssignedEmployee ? lessonInfo : null
+      lesson: lessonInfo || null
     };
     dayMenuDateEl.textContent = formatDateIt(isoDate);
 
@@ -1193,7 +1119,7 @@
     }
 
     if (dayMenuLessonEl) {
-      if (clickedChip && lessonInfo) {
+      if (canDeleteLesson && lessonInfo) {
         dayMenuLessonEl.hidden = false;
         dayMenuLessonEl.textContent = `${lessonInfo.time} · ${lessonInfo.subject}${lessonInfo.employee ? ` · ${lessonInfo.employee}` : ''}`;
       } else {
@@ -1211,66 +1137,14 @@
         : '';
     }
     dayMenuDeleteBtn.hidden = !hasLessons;
-
-    const isMobile = window.matchMedia('(max-width: 640px)').matches;
-    const supportsAnchor = !isMobile && CSS.supports('position-area: block-end');
-
-    dayMenuPopover.style.removeProperty('position');
-    dayMenuPopover.style.removeProperty('inset');
-    dayMenuPopover.style.removeProperty('margin');
-    dayMenuPopover.style.removeProperty('left');
-    dayMenuPopover.style.removeProperty('top');
-
-    let sourceEl = triggerEl;
-    if (point && dayMenuAnchor) {
-      dayMenuAnchor.style.left = `${point.x}px`;
-      dayMenuAnchor.style.top = `${point.y}px`;
-      sourceEl = dayMenuAnchor;
+    if (dayMenuDeleteLessonBtn) {
+      dayMenuDeleteLessonBtn.hidden = !canDeleteLesson;
     }
 
-    try {
-      if (dayMenuPopover.matches(':popover-open')) {
-        dayMenuPopover.hidePopover();
-      }
-      if (supportsAnchor && sourceEl) {
-        dayMenuPopover.showPopover({ source: sourceEl });
-      } else {
-        dayMenuPopover.showPopover();
-        if (!isMobile) {
-          positionDayMenuFallback(triggerEl, point);
-        }
-      }
-    } catch (_) {
-      dayMenuPopover.showPopover?.();
-      if (!isMobile) {
-        positionDayMenuFallback(triggerEl, point);
-      }
-    }
-
-    const firstVisible = dayMenuPopover.querySelector('.day-context-item:not([hidden])');
-    if (firstVisible) firstVisible.focus({ preventScroll: true });
+    window.openSharedDayContextMenuPopover(dayMenuPopover, dayMenuAnchor, triggerEl, point);
   }
 
-  document.getElementById('day-context-close')?.addEventListener('click', closeDayContextMenu);
-
-  dayMenuPopover?.addEventListener('keydown', (e) => {
-    const items = [...dayMenuPopover.querySelectorAll('.day-context-item:not([hidden])')];
-    if (items.length === 0) return;
-    const idx = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      items[(idx + 1) % items.length].focus();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      items[(idx - 1 + items.length) % items.length].focus();
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      items[0].focus();
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      items[items.length - 1].focus();
-    }
-  });
+  window.bindSharedDayContextMenuKeyboard(dayMenuPopover, document.getElementById('day-context-close'));
 
   dayMenuPopover?.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-day-action]');
@@ -1296,6 +1170,23 @@
       await openUpdateTimesModal(ctx.date);
     } else if (action === 'delete-range') {
       await openDeleteRangeModal(ctx.date);
+    } else if (action === 'delete-lesson' && ctx.lesson && ctx.lesson.id) {
+      const targetDate = ctx.lesson.date || ctx.date;
+      const confirmMsg = `${SWAP_I18N.deleteLessonConfirm || 'Delete this lesson?'}\n${ctx.lesson.subject} (${formatDateIt(targetDate)} · ${ctx.lesson.time})`;
+      if (!window.confirm(confirmMsg)) return;
+      try {
+        await apiRequest(`/api/schedule/${ctx.lesson.id}`, 'DELETE');
+        const swapSrc = getSwapSource();
+        if (swapSrc && swapSrc.id === ctx.lesson.id) setSwapSource(null);
+        showCalendarActionBanner(
+          `${SWAP_I18N.lessonDeleted || 'Lesson deleted.'} (${formatDateIt(targetDate)})`,
+          [],
+          'success'
+        );
+        if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+      } catch (err) {
+        showCalendarActionBanner(err.message, [], 'error');
+      }
     }
   });
 
@@ -1413,6 +1304,41 @@
   const schedCancelEditBtn = document.getElementById('sched-cancel-edit-btn');
   const schedConflictBanner = document.getElementById('sched-conflict-banner');
   let conflictCheckSeq = 0;
+  let existingDayEntries = [];
+  const schedDuplicateBanner = document.getElementById('sched-duplicate-banner');
+
+  function hasExactDuplicateLesson() {
+    const editId = schedEditIdInput?.value ? parseInt(schedEditIdInput.value, 10) : 0;
+    if (editId > 0) return false;
+    const lessonDate = schedDateInput.value;
+    const startTime = (schedStartInput.value || '').slice(0, 5);
+    const endTime = (schedEndInput.value || '').slice(0, 5);
+    const subjectId = parseInt(schedSubjectSelect.value, 10);
+    const employeeId = parseInt(schedEmployeeSelect.value, 10);
+    const classroomId = parseInt(schedClassroomSelect.value, 10);
+    if (!lessonDate || !startTime || !endTime || !subjectId || !employeeId || !classroomId) {
+      return false;
+    }
+    return existingDayEntries.some((entry) => (
+      String(entry.lesson_date || lessonDate) === String(lessonDate) &&
+      String(entry.start_time || '').slice(0, 5) === startTime &&
+      String(entry.end_time || '').slice(0, 5) === endTime &&
+      Number(entry.subject_id) === subjectId &&
+      Number(entry.employee_id) === employeeId &&
+      Number(entry.classroom_id) === classroomId
+    ));
+  }
+
+  function updateDuplicateGuard() {
+    const isDup = hasExactDuplicateLesson();
+    if (schedDuplicateBanner) schedDuplicateBanner.hidden = !isDup;
+    if (schedSubmitBtn) schedSubmitBtn.disabled = isDup;
+    if (isDup) {
+      conflictCheckSeq++;
+      renderModalConflictBanner([], false);
+    }
+    return isDup;
+  }
 
   function renderModalConflictBanner(warnings, hasDanger) {
     if (!schedConflictBanner) return;
@@ -1480,6 +1406,7 @@
 
   async function checkLiveModalConflicts() {
     if (!schedConflictBanner) return;
+    if (updateDuplicateGuard()) return;
     if (suppressConflictWarningUntilEdit) {
       renderModalConflictBanner([], false);
       return;
@@ -1512,6 +1439,7 @@
     try {
       const data = await apiRequest(`/api/schedule/check-conflicts?${params.toString()}`, 'GET');
       if (seq !== conflictCheckSeq) return;
+      if (updateDuplicateGuard()) return;
       renderModalConflictBanner(data.warnings || [], Boolean(data.has_danger));
     } catch (_) {
       if (seq === conflictCheckSeq) renderModalConflictBanner([], false);
@@ -1537,9 +1465,11 @@
 
   async function openDayModal(isoDate, holidayName, isActiveWeekday) {
     suppressConflictWarningUntilEdit = false;
+    existingDayEntries = [];
     showAlert('day-modal-alert', '');
     resetLessonEditMode();
     renderModalConflictBanner([], false);
+    updateDuplicateGuard();
     dayTitle.textContent = `Schedule for ${formatDateIt(isoDate)}`;
     schedDateInput.value = isoDate;
     schedStartInput.value = defaultStart;
@@ -1572,6 +1502,7 @@
         `/api/schedule?course_id=${COURSE_ID}&from=${encodeURIComponent(isoDate)}&to=${encodeURIComponent(isoDate)}`,
         'GET'
       );
+      existingDayEntries = Array.isArray(entries) ? entries : [];
       dayExistingLessons.innerHTML = '';
       if (!entries || entries.length === 0) {
         const empty = document.createElement('p');
@@ -1580,6 +1511,7 @@
         empty.style.color = 'var(--text-muted)';
         empty.textContent = 'No lessons scheduled on this date yet.';
         dayExistingLessons.appendChild(empty);
+        updateDuplicateGuard();
         return;
       }
 
@@ -1719,6 +1651,7 @@
           schedEndInput.value = entry.end_time.slice(0, 5);
           schedSubjectSelect.value = String(entry.subject_id);
           document.getElementById('sched-notes').value = entry.notes || '';
+          updateDuplicateGuard();
           await loadAvailability(
             isoDate,
             schedStartInput.value,
@@ -1758,15 +1691,26 @@
       }
 
       dayExistingLessons.appendChild(list);
+      updateDuplicateGuard();
     } catch (err) {
+      existingDayEntries = [];
       dayExistingLessons.textContent = '';
+      updateDuplicateGuard();
       showAlert('day-modal-alert', err.message, 'error');
     }
   }
 
+  let availInputTimer = null;
+  function scheduleAvailabilityRefresh() {
+    clearTimeout(availInputTimer);
+    availInputTimer = setTimeout(() => {
+      loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
+    }, 150);
+  }
+
   async function loadAvailability(isoDate, startTime, endTime, subjectId, forceEmpId, forceRoomId) {
     if (!isoDate || !startTime || !endTime || endTime <= startTime) {
-      employeeHint.textContent = 'End time must be after start time.';
+      employeeHint.textContent = dayModal?.dataset?.availEndAfterStart || 'End time must be after start time.';
       roomHint.textContent = '';
       renderModalConflictBanner([], false);
       return;
@@ -1782,101 +1726,21 @@
 
     try {
       const data = await apiRequest(url, 'GET');
-
-      schedEmployeeSelect.innerHTML = '';
-      const ePlaceholder = document.createElement('option');
-      ePlaceholder.value = '';
-      ePlaceholder.textContent = '— Select employee —';
-      schedEmployeeSelect.appendChild(ePlaceholder);
-
-      let busyEmployees = 0;
-      let qualifiedCount = 0;
-      const hasSubject = Boolean(subjectId);
-
-      const buildEmpOption = (emp) => {
-        const opt = document.createElement('option');
-        opt.value = String(emp.id);
-        const roleTag = emp.role_function ? ` (${emp.role_function})` : '';
-        const qualTag = hasSubject
-          ? (emp.teaches_subject ? ' ★ Qualified' : ' (Other subject)')
-          : '';
-        const sameCourseTag = emp.same_course_occupied
-          ? ` ${SWAP_I18N.collSameCourse || '(Occupied in this course)'}`
-          : '';
-        if (emp.available) {
-          opt.textContent = `${emp.first_name} ${emp.last_name}${roleTag}${qualTag}${sameCourseTag}`;
-        } else {
-          busyEmployees++;
-          opt.dataset.busy = '1';
-          opt.textContent = `⚠ ${emp.first_name} ${emp.last_name}${roleTag}${qualTag} — Busy: ${emp.conflict_info || 'Booked'}`;
-        }
-        return opt;
-      };
-
-      if (hasSubject) {
-        const qualified = data.employees.filter((e) => e.teaches_subject);
-        const others = data.employees.filter((e) => !e.teaches_subject);
-        qualifiedCount = qualified.length;
-
-        if (qualified.length > 0) {
-          const grpQ = document.createElement('optgroup');
-          grpQ.label = 'Qualified for Selected Subject';
-          for (const emp of qualified) grpQ.appendChild(buildEmpOption(emp));
-          schedEmployeeSelect.appendChild(grpQ);
-        }
-        if (others.length > 0) {
-          const grpO = document.createElement('optgroup');
-          grpO.label = 'Other Employees';
-          for (const emp of others) grpO.appendChild(buildEmpOption(emp));
-          schedEmployeeSelect.appendChild(grpO);
-        }
-      } else {
-        for (const emp of data.employees) {
-          schedEmployeeSelect.appendChild(buildEmpOption(emp));
-        }
-      }
-
-      if (prevEmp && [...schedEmployeeSelect.options].some((o) => o.value === prevEmp)) {
-        schedEmployeeSelect.value = prevEmp;
-      }
-
-      const qualHint = hasSubject
-        ? `${qualifiedCount} qualified for this subject. `
-        : '';
-      employeeHint.textContent = busyEmployees > 0
-        ? `${qualHint}${busyEmployees} employee(s) booked during ${startTime}–${endTime} (marked ⚠).`
-        : `${qualHint}All employees available in this time window.`;
-
-      schedClassroomSelect.innerHTML = '';
-      const rPlaceholder = document.createElement('option');
-      rPlaceholder.value = '';
-      rPlaceholder.textContent = '— Select classroom —';
-      schedClassroomSelect.appendChild(rPlaceholder);
-
-      let busyRooms = 0;
-      for (const r of data.classrooms) {
-        const opt = document.createElement('option');
-        opt.value = String(r.id);
-        const sameCourseTag = r.same_course_occupied
-          ? ` ${SWAP_I18N.collSameCourse || '(Occupied in this course)'}`
-          : '';
-        if (r.available) {
-          opt.textContent = (r.capacity ? `${r.name} (${r.capacity} seats)` : r.name) + sameCourseTag;
-        } else {
-          busyRooms++;
-          opt.dataset.busy = '1';
-          opt.textContent = `⚠ ${r.name} — Busy: ${r.conflict_info || 'Booked'}`;
-        }
-        schedClassroomSelect.appendChild(opt);
-      }
-
-      const preferredRoom = prevRoom || (defaultClassroomId ? String(defaultClassroomId) : '');
-      if (preferredRoom && [...schedClassroomSelect.options].some((o) => o.value === preferredRoom)) {
-        schedClassroomSelect.value = preferredRoom;
-      }
-      roomHint.textContent = busyRooms > 0
-        ? `${busyRooms} classroom(s) already booked during ${startTime}–${endTime} (marked ⚠).`
-        : 'All classrooms available in this time window.';
+      window.populateScheduleModalAvailabilitySelects({
+        modalEl: dayModal,
+        data,
+        subjectId,
+        startTime,
+        endTime,
+        employeeSelect: schedEmployeeSelect,
+        classroomSelect: schedClassroomSelect,
+        employeeHint,
+        roomHint,
+        prevEmp,
+        prevRoom,
+        defaultClassroomId,
+        sameCourseTag: SWAP_I18N.collSameCourse
+      });
       checkLiveModalConflicts();
     } catch (err) {
       showAlert('day-modal-alert', err.message, 'error');
@@ -1885,15 +1749,21 @@
 
   schedStartInput.addEventListener('input', () => {
     suppressConflictWarningUntilEdit = false;
+    updateDuplicateGuard();
+    scheduleAvailabilityRefresh();
   });
   schedStartInput.addEventListener('change', () => {
+    clearTimeout(availInputTimer);
     suppressConflictWarningUntilEdit = false;
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });
   schedEndInput.addEventListener('input', () => {
     suppressConflictWarningUntilEdit = false;
+    updateDuplicateGuard();
+    scheduleAvailabilityRefresh();
   });
   schedEndInput.addEventListener('change', () => {
+    clearTimeout(availInputTimer);
     suppressConflictWarningUntilEdit = false;
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });

@@ -33,6 +33,8 @@ use sqlx::{
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
@@ -162,13 +164,13 @@ async fn health_check(State(state): State<AppState>) -> impl IntoResponse {
     {
         Ok(_) => (
             StatusCode::OK,
-            Json(json!({ "status": "ok", "db": "connected" })),
+            Json(json!({ "status": "ok", "db": "connected", "version": APP_VERSION })),
         ),
         Err(err) => {
             tracing::debug!("Health check database probe failed: {}", err);
             (
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({ "status": "error", "db": "unreachable" })),
+                Json(json!({ "status": "error", "db": "unreachable", "version": APP_VERSION })),
             )
         }
     }

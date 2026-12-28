@@ -140,6 +140,7 @@ fn add_hours_to_time(start: NaiveTime, hours: Decimal) -> Result<NaiveTime, AppE
 
 #[derive(Debug, FromRow)]
 struct MatrixEntryRow {
+    id: i32,
     employee_id: i32,
     employee_name: String,
     employee_color: String,
@@ -231,6 +232,13 @@ pub struct MatrixCellView {
     pub is_blocked: bool,
     pub has_value: bool,
     pub tooltip: String,
+    pub entry_count: usize,
+    pub entry_id: i32,
+    pub entry_subject_id: i32,
+    pub entry_employee_id: i32,
+    pub entry_summary: String,
+    pub entry_subject_name: String,
+    pub entry_employee_name: String,
 }
 
 pub struct MatrixRowView {
@@ -373,6 +381,7 @@ async fn build_matrix_month_grid(
 
     let entries = sqlx::query_as::<_, MatrixEntryRow>(
         "SELECT
+             se.id,
              se.employee_id,
              e.last_name || ' ' || e.first_name AS employee_name,
              e.color_code AS employee_color,
@@ -744,6 +753,56 @@ fn build_row_cells(
         };
 
         let hours_display = format_hours_compact(sum);
+        let (
+            entry_count,
+            entry_id,
+            entry_subject_id,
+            entry_employee_id,
+            entry_summary,
+            entry_subject_name,
+            entry_employee_name,
+        ) = if let Some(items) = list {
+            if let Some(first) = items.first() {
+                let summary = if items.len() == 1 {
+                    format!(
+                        "{}–{} · {} · {}",
+                        first.start_time.format("%H:%M"),
+                        first.end_time.format("%H:%M"),
+                        first.subject_name,
+                        first.employee_name
+                    )
+                } else {
+                    format!(
+                        "{} ({}h)",
+                        items
+                            .iter()
+                            .map(|it| format!(
+                                "{}–{} {}",
+                                it.start_time.format("%H:%M"),
+                                it.end_time.format("%H:%M"),
+                                it.subject_name
+                            ))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        hours_display
+                    )
+                };
+                (
+                    items.len(),
+                    first.id,
+                    first.subject_id,
+                    first.employee_id,
+                    summary,
+                    first.subject_name.clone(),
+                    first.employee_name.clone(),
+                )
+            } else {
+                (0, 0, 0, 0, String::new(), String::new(), String::new())
+            }
+        } else {
+            (0, 0, 0, 0, String::new(), String::new(), String::new())
+        };
+
         cells.push(MatrixCellView {
             day: col.day,
             date_iso: col.date_iso.clone(),
@@ -756,6 +815,13 @@ fn build_row_cells(
             hours_display,
             is_blocked: col.is_blocked,
             tooltip,
+            entry_count,
+            entry_id,
+            entry_subject_id,
+            entry_employee_id,
+            entry_summary,
+            entry_subject_name,
+            entry_employee_name,
         });
     }
 
@@ -1416,6 +1482,13 @@ pub struct MatrixCellUpsertResponse {
     pub cell_hours: String,
     pub has_value: bool,
     pub tooltip: String,
+    pub entry_count: usize,
+    pub entry_id: i32,
+    pub entry_subject_id: i32,
+    pub entry_employee_id: i32,
+    pub entry_summary: String,
+    pub entry_subject_name: String,
+    pub entry_employee_name: String,
     pub row_total: String,
     pub day_total: String,
     pub grand_total: String,
@@ -1493,6 +1566,13 @@ async fn upsert_matrix_cell(
     let existing_ids: Vec<i32> = existing_for_row.iter().map(|e| e.id).collect();
     let date_it = format_date_it(req.lesson_date);
     let tooltip: String;
+    let mut resp_entry_count: usize = 0;
+    let mut resp_entry_id: i32 = 0;
+    let mut resp_entry_subject_id: i32 = 0;
+    let mut resp_entry_employee_id: i32 = 0;
+    let mut resp_entry_summary = String::new();
+    let mut resp_entry_subject_name = String::new();
+    let mut resp_entry_employee_name = String::new();
 
     if req.hours == Decimal::ZERO {
         if !existing_ids.is_empty() {
@@ -1862,6 +1942,19 @@ async fn upsert_matrix_cell(
             emp_name,
             room_name
         );
+        resp_entry_count = 1;
+        resp_entry_id = entry.id;
+        resp_entry_subject_id = entry.subject_id;
+        resp_entry_employee_id = entry.employee_id;
+        resp_entry_summary = format!(
+            "{}–{} · {} · {}",
+            start_time.format("%H:%M"),
+            end_time.format("%H:%M"),
+            subj_name,
+            emp_name
+        );
+        resp_entry_subject_name = subj_name;
+        resp_entry_employee_name = emp_name;
     }
 
     // Recompute live totals inside transaction
@@ -1971,6 +2064,13 @@ async fn upsert_matrix_cell(
         cell_hours: format_hours_compact(req.hours),
         has_value: req.hours > Decimal::ZERO,
         tooltip,
+        entry_count: resp_entry_count,
+        entry_id: resp_entry_id,
+        entry_subject_id: resp_entry_subject_id,
+        entry_employee_id: resp_entry_employee_id,
+        entry_summary: resp_entry_summary,
+        entry_subject_name: resp_entry_subject_name,
+        entry_employee_name: resp_entry_employee_name,
         row_total: format_hours_or_zero(row_total),
         day_total: format_hours_compact(day_total),
         grand_total: format_hours_or_zero(grand_total),

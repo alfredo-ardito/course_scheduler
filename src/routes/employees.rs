@@ -164,6 +164,30 @@ async fn create_employee(
     .fetch_one(&mut *tx)
     .await?;
 
+    let mut linked_subject_ids: Vec<i64> = Vec::new();
+    let mut seen_subject_ids: HashSet<i64> = HashSet::new();
+    for sid in payload.subject_ids {
+        if sid > 0 && seen_subject_ids.insert(sid) {
+            sqlx::query(
+                "INSERT INTO employee_subjects (employee_id, subject_id)
+                 VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(i64::from(employee.id))
+            .bind(sid)
+            .execute(&mut *tx)
+            .await?;
+            linked_subject_ids.push(sid);
+        }
+    }
+
+    let mut audit_after = serde_json::to_value(&employee).ok();
+    if !linked_subject_ids.is_empty() {
+        if let Some(serde_json::Value::Object(ref mut map)) = audit_after {
+            map.insert("subject_ids".to_string(), json!(linked_subject_ids));
+        }
+    }
+
     audit::log_event(
         &mut *tx,
         Some(&user),
@@ -172,7 +196,7 @@ async fn create_employee(
         Some(&employee.id.to_string()),
         &format!("Created employee '{} {}'", employee.first_name, employee.last_name),
         None,
-        serde_json::to_value(&employee).ok(),
+        audit_after,
         false,
     )
     .await?;

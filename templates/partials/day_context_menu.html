@@ -1,0 +1,46 @@
+<span id="day-menu-anchor" class="menu-anchor" aria-hidden="true"></span>
+<div id="day-context-menu" popover="auto" class="day-context-menu" aria-labelledby="day-context-date">
+  <div class="day-context-header">
+    <span id="day-context-date" class="day-context-date"></span>
+    <button type="button" id="day-context-close" class="toast-close" style="margin:0;inline-size:1.5rem;block-size:1.5rem;font-size:1.05rem;" aria-label="{{ tr.t("common.close") }}">&times;</button>
+  </div>
+  <div id="day-context-status" class="day-context-status" hidden>
+    <span id="day-context-status-text"></span>
+    <a href="/holidays">{{ tr.t("day_menu.manage_holidays") }} &rarr;</a>
+  </div>
+  <div id="day-context-lesson" class="day-context-status" hidden></div>
+  <div class="day-context-list">
+    <button type="button" class="day-context-item" data-day-action="add">
+      <span aria-hidden="true">&#43;</span>
+      <span>{{ tr.t("day_menu.add_lesson") }}</span>
+    </button>
+    <button type="button" class="day-context-item" data-day-action="manage" id="day-ctx-manage-btn" hidden>
+      <span aria-hidden="true">&#128197;</span>
+      <span>{{ tr.t("day_menu.manage_day") }}</span>
+    </button>
+    <button type="button" class="day-context-item" data-day-action="replace-employee" id="day-ctx-replace-emp-btn" hidden>
+      <span aria-hidden="true">&#128101;</span>
+      <span>{{ tr.t("rep_emp.title") }}</span>
+    </button>
+    <button type="button" class="day-context-item" data-day-action="bulk" id="day-ctx-bulk-btn">
+      <span aria-hidden="true">&#9638;</span>
+      <span>{{ tr.t("day_menu.fill_from_here") }}</span>
+    </button>
+    <button type="button" class="day-context-item" data-day-action="shift-block" id="day-ctx-shift-block-btn">
+      <span aria-hidden="true">&#8677;</span>
+      <span>{{ tr.t("day_menu.shift_from_here") }}</span>
+    </button>
+    <button type="button" class="day-context-item" data-day-action="update-times" id="day-ctx-update-times-btn">
+      <span aria-hidden="true">&#128337;</span>
+      <span>{{ tr.t("upd_time.menu_from_here") }}</span>
+    </button>
+    <button type="button" class="day-context-item is-danger" data-day-action="delete-range" id="day-ctx-delete-btn" hidden>
+      <span aria-hidden="true">&#128465;</span>
+      <span>{{ tr.t("day_menu.delete_from_here") }}</span>
+    </button>
+    <button type="button" class="day-context-item is-danger" data-day-action="delete-lesson" id="day-ctx-delete-lesson-btn" hidden>
+      <span aria-hidden="true">&#128465;</span>
+      <span>{{ tr.t("day_menu.delete_lesson") }}</span>
+    </button>
+  </div>
+</div>

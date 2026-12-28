@@ -152,6 +152,8 @@ pub struct CreateEmployee {
     pub holds_corporate_office: bool,
     pub profile_description: Option<String>,
     pub assigned_units: Option<String>,
+    #[serde(default)]
+    pub subject_ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize)]

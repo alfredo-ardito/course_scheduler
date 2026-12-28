@@ -107,6 +107,10 @@ impl I18n {
         self.lang.is_en()
     }
 
+    pub fn app_version(&self) -> &'static str {
+        crate::APP_VERSION
+    }
+
     pub fn format_date_str(&self, s: &str) -> String {
         format_date_str_it(s)
     }
@@ -953,6 +957,7 @@ impl I18n {
             "conflict.updated_with_warnings" => if it { "Lezione aggiornata con avvisi:" } else { "Lesson updated with warnings:" },
             "conflict.updated_ok" => if it { "Lezione aggiornata con successo." } else { "Lesson updated successfully." },
             "conflict.scheduled_ok" => if it { "Lezione pianificata con successo." } else { "Lesson scheduled successfully." },
+            "conflict.duplicate_lesson" => if it { "Questa lezione identica è già pianificata in questo giorno. Modifica almeno un campo per aggiungerne una nuova." } else { "This exact lesson is already scheduled on this day. Change at least one field to add a new lesson." },
             "conflict.edit_lesson_title" => if it { "Modifica lezione" } else { "Edit lesson" },
             "conflict.update_submit" => if it { "Salva modifiche" } else { "Save Changes" },
             "conflict.cancel_edit" => if it { "Annulla modifica" } else { "Cancel Edit" },
@@ -1446,6 +1451,9 @@ impl I18n {
             "day_menu.fill_from_here" => if it { "Compila intervallo da qui" } else { "Fill Date Range from here" },
             "day_menu.shift_from_here" => if it { "Sposta blocco / spazio da qui" } else { "Shift Block / Gap from here" },
             "day_menu.delete_from_here" => if it { "Elimina intervallo da qui" } else { "Delete Range from here" },
+            "day_menu.delete_lesson" => if it { "Elimina lezione" } else { "Delete lesson" },
+            "day_menu.delete_lesson_confirm" => if it { "Eliminare questa lezione?" } else { "Delete this lesson?" },
+            "day_menu.lesson_deleted" => if it { "Lezione eliminata." } else { "Lesson deleted." },
             "day_menu.manage_day" => if it { "Visualizza / Gestisci giorno" } else { "View / Manage Day" },
             "day_menu.manage_holidays" => if it { "Gestisci festività" } else { "Manage Holidays" },
 
@@ -1512,6 +1520,7 @@ impl I18n {
                 "© 2026–2027 Mediavobis di Ardito Alfredo · Viale Luigi Cadorna 24/B, 70033 Corato (BA), Italy — All rights reserved"
             },
             "brand.footer_city" => "Corato (BA), Italy",
+            "brand.version" => if it { "Versione" } else { "Version" },
 
             // Slot Collision (Overwrite vs Shift Right)
             "coll.title" => if it { "Fascia Oraria Già Occupata" } else { "Time Slot Already Occupied" },
@@ -1891,6 +1900,23 @@ impl I18n {
             "matrix.print_printed" => if it { "Stampato" } else { "Printed" },
             "matrix.last_course_month" => if it { "Ultimo mese del corso" } else { "Last Course Month" },
             "matrix.print_paper" => if it { "Formato Carta" } else { "Paper Size" },
+
+            // Live Availability Select Dropdowns (Schedule Day Modal)
+            "avail.select_employee" => if it { "— Seleziona dipendente —" } else { "— Select employee —" },
+            "avail.select_classroom" => if it { "— Seleziona aula —" } else { "— Select classroom —" },
+            "avail.group_qualified" => if it { "Abilitati per la Materia Selezionata" } else { "Qualified for Selected Subject" },
+            "avail.group_others" => if it { "Altro Personale" } else { "Other Employees" },
+            "avail.tag_qualified" => if it { "★ Abilitato" } else { "★ Qualified" },
+            "avail.tag_other_subject" => if it { "(Altra materia)" } else { "(Other subject)" },
+            "avail.tag_busy" => if it { "Occupato" } else { "Busy" },
+            "avail.tag_booked" => if it { "Prenotato" } else { "Booked" },
+            "avail.seats" => if it { "posti" } else { "seats" },
+            "avail.end_after_start" => if it { "L'ora di fine deve essere successiva all'ora di inizio." } else { "End time must be after start time." },
+            "avail.hint_qualified_prefix" => if it { "{count} abilitato/i per questa materia. " } else { "{count} qualified for this subject. " },
+            "avail.hint_emp_busy" => if it { "{count} dipendente/i occupato/i tra {start}–{end} (indicati con ⚠)." } else { "{count} employee(s) booked during {start}–{end} (marked ⚠)." },
+            "avail.hint_emp_all_avail" => if it { "Tutti i dipendenti disponibili in questa fascia oraria." } else { "All employees available in this time window." },
+            "avail.hint_room_busy" => if it { "{count} aula/e già occupata/e tra {start}–{end} (indicate con ⚠)." } else { "{count} classroom(s) already booked during {start}–{end} (marked ⚠)." },
+            "avail.hint_room_all_avail" => if it { "Tutte le aule disponibili in questa fascia oraria." } else { "All classrooms available in this time window." },
 
             _ => "",
         }

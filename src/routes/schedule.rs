@@ -309,6 +309,37 @@ async fn create_schedule_entry(
     .fetch_all(&mut *tx)
     .await?;
 
+    // Guard against creating an exact duplicate lesson on the same course & day
+    if mode.as_deref() != Some("overwrite") {
+        let exact_dup: Option<i32> = sqlx::query_scalar(
+            "SELECT id
+             FROM schedule_entries
+             WHERE course_id = $1
+               AND lesson_date = $2
+               AND start_time = $3
+               AND end_time = $4
+               AND subject_id = $5
+               AND employee_id = $6
+               AND classroom_id = $7
+             LIMIT 1",
+        )
+        .bind(payload.course_id)
+        .bind(payload.lesson_date)
+        .bind(payload.start_time)
+        .bind(payload.end_time)
+        .bind(payload.subject_id)
+        .bind(payload.employee_id)
+        .bind(payload.classroom_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if exact_dup.is_some() {
+            return Err(AppError::Conflict(
+                tr.t("conflict.duplicate_lesson").to_string(),
+            ));
+        }
+    }
+
     // Check for same-course overlapping entries on the target date/time window
     let overlapping = sqlx::query_as::<_, ScheduleEntryView>(
         "SELECT
