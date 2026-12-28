@@ -1,7 +1,7 @@
 # Course & Timetable Scheduler — Technical Report
 
 **Project:** Course & Timetable Scheduler  
-**Version / Status:** Production-Ready (December 2026)  
+**Version / Status:** v1.1.0 — Production-Ready (December 2026)  
 **Built With:** Made by Gemini and agy CLI (Google Antigravity)  
 **Author / Copyright:** Mediavobis di Ardito Alfredo · Corato (BA), Italy  
 **Stack:** Rust (Axum 0.8 + SQLx 0.8 + Askama 0.12) · HTMX 2 · PostgreSQL 16 (`btree_gist`) · Docker  
@@ -308,7 +308,7 @@ COMPOSE_FILE=docker-compose.prod.yml
 ```
 
 ### Health Check Endpoint (`GET /health`) & Docker `HEALTHCHECK`
-- **Unauthenticated JSON Health Probe (`src/main.rs`)**: `GET /health` executes a lightweight `SELECT 1` against the PostgreSQL pool and returns `200 OK` with `{"status":"ok","db":"connected"}` when healthy, or `503 Service Unavailable` with `{"status":"error","db":"unreachable"}` if PostgreSQL is unreachable. Successful probes produce zero `INFO`-level log noise (failures log only at `debug`).
+- **Unauthenticated JSON Health Probe & Centralized Versioning (`src/main.rs`)**: `GET /health` executes a lightweight `SELECT 1` against the PostgreSQL pool and returns `200 OK` with `{"status":"ok","db":"connected","version":"<CARGO_PKG_VERSION>"}` when healthy, or `503 Service Unavailable` with `{"status":"error","db":"unreachable","version":"<CARGO_PKG_VERSION>"}` if PostgreSQL is unreachable. Application versioning uses `Cargo.toml` (`1.1.0`) as the single source of truth via `pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");` and is exposed to all Askama templates (`templates/base.html` footer badge, `templates/help.html`, and `templates/login.html`) via `tr.app_version()`. Successful probes produce zero `INFO`-level log noise (failures log only at `debug`).
 - **Docker Container Monitoring (`docker-compose.prod.yml`)**: `scheduler_app` defines an automated container `healthcheck` polling `/health` every 30s (`test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health || exit 1"]`, `interval: 30s`, `timeout: 5s`, `retries: 3`).
 
 ### Optional SMTP & App URL Environment Variables (`.env`)
