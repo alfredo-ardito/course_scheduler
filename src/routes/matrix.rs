@@ -779,7 +779,7 @@ async fn load_course_matrix_context(
     AppError,
 > {
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(pool)

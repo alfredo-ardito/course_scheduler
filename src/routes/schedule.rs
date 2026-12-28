@@ -536,7 +536,7 @@ async fn create_schedule_entry(
     // --- Compute Shift Right (+1 active teaching day) plan & conflict check ---
     let active_set: HashSet<i32> = course.active_weekdays.iter().copied().collect();
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)
@@ -1312,7 +1312,7 @@ async fn swap_schedule_entries(
 
     // Check holidays on either target date
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)

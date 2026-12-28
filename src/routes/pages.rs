@@ -230,11 +230,15 @@ pub struct HolidayRowView {
     pub day: i32,
     pub month: i32,
     pub date_label: String,
+    pub resolved_date_badge: String,
     pub year_str: String,
     pub end_day_str: String,
     pub end_month_str: String,
     pub end_year_str: String,
     pub is_recurring: bool,
+    pub is_movable: bool,
+    pub rule_str: String,
+    pub recurrence_kind: &'static str,
     pub recurrence_label: String,
 }
 
@@ -1051,7 +1055,7 @@ async fn build_course_header(
         let scheduled_set: HashSet<NaiveDate> = scheduled_dates.into_iter().collect();
         let active_set: HashSet<i32> = course.active_weekdays.iter().copied().collect();
         let holidays = sqlx::query_as::<_, Holiday>(
-            "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+            "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
              FROM holidays",
         )
         .fetch_all(pool)
@@ -1179,9 +1183,10 @@ async fn build_calendar_month(
     let grid_end = last_of_month + Duration::days(end_offset);
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE is_recurring = TRUE
+            OR rule IS NOT NULL
             OR (year <= $2 AND COALESCE(end_year, year) >= $1)
          ORDER BY is_recurring DESC, id ASC",
     )
@@ -2419,47 +2424,73 @@ async fn holidays_page(
     Extension(tr): Extension<I18n>,
 ) -> Result<impl IntoResponse, AppError> {
     let rows = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
-         ORDER BY is_recurring DESC, year ASC NULLS FIRST, month ASC, day ASC, id ASC",
+         ORDER BY (rule IS NOT NULL) DESC, is_recurring DESC, year ASC NULLS FIRST, month ASC, day ASC, id ASC",
     )
     .fetch_all(&state.pool)
     .await?;
 
+    let current_year = Local::now().date_naive().year();
+
     let holidays = rows
         .into_iter()
         .map(|h| {
-            let date_label = if h.is_recurring {
-                match (h.end_day, h.end_month) {
-                    (Some(ed), Some(em)) => {
-                        format!("{:02}-{:02} – {:02}-{:02}", h.day, h.month, ed, em)
-                    }
-                    _ => format!("{:02}-{:02}", h.day, h.month),
-                }
-            } else {
-                let sy = h.year.unwrap_or(0);
-                match (h.end_day, h.end_month) {
-                    (Some(ed), Some(em)) => {
-                        let ey = h.end_year.unwrap_or(sy);
-                        format!("{:02}-{:02}-{:04} – {:02}-{:02}-{:04}", h.day, h.month, sy, ed, em, ey)
-                    }
-                    _ => format!("{:02}-{:02}-{:04}", h.day, h.month, sy),
-                }
-            };
+            let parsed_rule = h
+                .rule
+                .as_deref()
+                .and_then(|r| crate::holiday_rules::HolidayRule::parse(r).ok());
+
+            let (date_label, resolved_date_badge, is_movable, rule_str, recurrence_kind, recurrence_label) =
+                if let Some(rule) = parsed_rule {
+                    let badge = rule
+                        .resolve(current_year)
+                        .map(|d| format!("{current_year}: {:02}/{:02}", d.day(), d.month()))
+                        .unwrap_or_default();
+                    (
+                        rule.format_label(&tr),
+                        badge,
+                        true,
+                        rule.canonical(),
+                        "movable",
+                        tr.t("hol.recurrence_movable").to_string(),
+                    )
+                } else if h.is_recurring {
+                    let dl = match (h.end_day, h.end_month) {
+                        (Some(ed), Some(em)) => {
+                            format!("{:02}-{:02} – {:02}-{:02}", h.day, h.month, ed, em)
+                        }
+                        _ => format!("{:02}-{:02}", h.day, h.month),
+                    };
+                    (
+                        dl,
+                        String::new(),
+                        false,
+                        String::new(),
+                        "recurring",
+                        tr.t("common.every_year").to_string(),
+                    )
+                } else {
+                    let sy = h.year.unwrap_or(0);
+                    let dl = match (h.end_day, h.end_month) {
+                        (Some(ed), Some(em)) => {
+                            let ey = h.end_year.unwrap_or(sy);
+                            format!("{:02}-{:02}-{:04} – {:02}-{:02}-{:04}", h.day, h.month, sy, ed, em, ey)
+                        }
+                        _ => format!("{:02}-{:02}-{:04}", h.day, h.month, sy),
+                    };
+                    let rl = match (h.year, h.end_year) {
+                        (Some(sy), Some(ey)) if ey != sy => format!("{sy}–{ey}"),
+                        (Some(sy), _) => sy.to_string(),
+                        _ => String::new(),
+                    };
+                    (dl, String::new(), false, String::new(), "oneoff", rl)
+                };
+
             let year_str = h.year.map(|y| y.to_string()).unwrap_or_default();
             let end_day_str = h.end_day.map(|v| v.to_string()).unwrap_or_default();
             let end_month_str = h.end_month.map(|v| v.to_string()).unwrap_or_default();
             let end_year_str = h.end_year.map(|v| v.to_string()).unwrap_or_default();
-
-            let recurrence_label = if h.is_recurring {
-                tr.t("common.every_year").to_string()
-            } else {
-                match (h.year, h.end_year) {
-                    (Some(sy), Some(ey)) if ey != sy => format!("{sy}–{ey}"),
-                    (Some(sy), _) => sy.to_string(),
-                    _ => String::new(),
-                }
-            };
 
             HolidayRowView {
                 id: h.id,
@@ -2467,17 +2498,19 @@ async fn holidays_page(
                 day: h.day,
                 month: h.month,
                 date_label,
+                resolved_date_badge,
                 year_str,
                 end_day_str,
                 end_month_str,
                 end_year_str,
                 is_recurring: h.is_recurring,
+                is_movable,
+                rule_str,
+                recurrence_kind,
                 recurrence_label,
             }
         })
         .collect();
-
-    let current_year = Local::now().date_naive().year();
 
     Ok(HtmlTemplate(HolidaysPageTemplate {
         active_nav: "holidays",
@@ -2618,9 +2651,10 @@ async fn build_master_calendar(
     let grid_end = last_of_month + Duration::days(end_offset);
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE is_recurring = TRUE
+            OR rule IS NOT NULL
             OR (year <= $2 AND COALESCE(end_year, year) >= $1)
          ORDER BY is_recurring DESC, id ASC",
     )
@@ -6775,7 +6809,11 @@ mod master_calendar_tests {
                 end_month_str: String::new(),
                 end_year_str: String::new(),
                 is_recurring: true,
+                is_movable: false,
+                rule_str: String::new(),
+                recurrence_kind: "recurring",
                 date_label: "25 Dec".to_string(),
+                resolved_date_badge: String::new(),
                 recurrence_label: "Every Year".to_string(),
             }],
             current_year: 2026,

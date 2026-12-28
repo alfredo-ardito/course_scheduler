@@ -386,9 +386,10 @@ pub async fn detect_conflicts_for_range(
     }
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE is_recurring = TRUE
+            OR rule IS NOT NULL
             OR (year <= $2 AND COALESCE(end_year, year) >= $1)
          ORDER BY is_recurring DESC, id ASC",
     )
@@ -612,9 +613,10 @@ pub async fn check_candidate_lesson_conflicts(
 
     // 2. Configured holiday / closure on candidate date
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE is_recurring = TRUE
+            OR rule IS NOT NULL
             OR (year <= $1 AND COALESCE(end_year, year) >= $1)
          ORDER BY is_recurring DESC, id ASC",
     )
@@ -808,17 +810,32 @@ mod tests {
             make_entry(6, 5, "Course E", 14, "Paolo Gialli", 105, "Design", 24, "Room 5", (2026, 12, 14), (9, 0), (12, 0)),
         ];
 
-        let holidays = vec![Holiday {
-            id: 1,
-            name: "Christmas".to_string(),
-            day: 25,
-            month: 12,
-            year: None,
-            end_day: None,
-            end_month: None,
-            end_year: None,
-            is_recurring: true,
-        }];
+        let holidays = vec![
+            Holiday {
+                id: 1,
+                name: "Christmas".to_string(),
+                day: 25,
+                month: 12,
+                year: None,
+                end_day: None,
+                end_month: None,
+                end_year: None,
+                is_recurring: true,
+                rule: None,
+            },
+            Holiday {
+                id: 2,
+                name: "Pasquetta".to_string(),
+                day: 6,
+                month: 4,
+                year: None,
+                end_day: None,
+                end_month: None,
+                end_year: None,
+                is_recurring: true,
+                rule: Some("easter:+1".to_string()),
+            },
+        ];
 
         let mut subject_caps = HashMap::new();
         subject_caps.insert((1, 100), (Decimal::from(44), Decimal::from(40))); // Overload
@@ -848,5 +865,50 @@ mod tests {
         assert!(b5.iter().any(|b| b.kind == "holiday" && b.severity == "warning"));
 
         assert!(!map.contains_key(&6), "clean lesson 6 must have zero badges");
+    }
+
+    #[test]
+    fn movable_holidays_trigger_holiday_warning_badge() {
+        let entries = vec![
+            // Lesson on Pasquetta 2026 (2026-04-06)
+            make_entry(10, 1, "Course A", 10, "Mario Rossi", 100, "Excel", 20, "Room 1", (2026, 4, 6), (9, 0), (12, 0)),
+            // Lesson on Festa Patronale Corato 2027 (3rd Sunday of Aug = 2027-08-15)
+            make_entry(11, 1, "Course A", 10, "Mario Rossi", 100, "Excel", 20, "Room 1", (2027, 8, 15), (9, 0), (12, 0)),
+        ];
+        let holidays = vec![
+            Holiday {
+                id: 2,
+                name: "Pasquetta".to_string(),
+                day: 1,
+                month: 1,
+                year: None,
+                end_day: None,
+                end_month: None,
+                end_year: None,
+                is_recurring: true,
+                rule: Some("easter:+1".to_string()),
+            },
+            Holiday {
+                id: 3,
+                name: "Festa Patronale Corato".to_string(),
+                day: 1,
+                month: 1,
+                year: None,
+                end_day: None,
+                end_month: None,
+                end_year: None,
+                is_recurring: true,
+                rule: Some("nth_weekday:3:sun:8".to_string()),
+            },
+        ];
+        let map = analyze_entries_in_memory(
+            &entries,
+            &holidays,
+            &HashMap::new(),
+            &HashMap::new(),
+            I18n::new(Lang::En),
+        );
+        assert!(map.get(&10).unwrap().iter().any(|b| b.kind == "holiday" && b.detail.contains("Pasquetta")));
+        assert!(map.get(&11).unwrap().iter().any(|b| b.kind == "holiday" && b.detail.contains("Festa Patronale Corato")));
     }
 }

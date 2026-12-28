@@ -3,7 +3,7 @@
 {% block title %}{{ tr.t("nav.holidays") }}{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header no-print">
   <div>
     <h1>{{ tr.t("hol.title") }}</h1>
     <p class="page-subtitle">{{ tr.t("hol.subtitle") }}</p>
@@ -18,7 +18,13 @@
 <div class="dir-toolbar no-print"
      data-dir-toolbar="holidays-table"
      data-count-tpl="{{ tr.t("dir.showing_of") }}"
-     data-no-matches="{{ tr.t("dir.no_matches") }}">
+     data-no-matches="{{ tr.t("dir.no_matches") }}"
+     data-dir-print-title="{{ tr.t("hol.title") }}"
+     data-dir-print-generated="{{ tr.t("dir.print_generated") }}"
+     data-dir-print-search-label="{{ tr.t("dir.print_search_label") }}"
+     data-dir-print-filter-tpl="{{ tr.t("dir.print_filter_tpl") }}"
+     data-dir-print-filtered-count-tpl="{{ tr.t("dir.print_filtered_count_tpl") }}"
+     data-dir-print-all-tpl="{{ tr.t("dir.print_all_tpl") }}">
   <div class="dir-toolbar-left">
     <div class="dir-search-wrap">
       <input type="search"
@@ -33,7 +39,30 @@
     </div>
     <span class="dir-count-badge" aria-live="polite"></span>
   </div>
-  <button type="button" class="btn btn-secondary btn-sm" data-dir-export="holidays">&#11015; {{ tr.t("dir.export_csv") }}</button>
+  <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+    <label class="dir-filter-group">
+      <span class="dir-filter-label">{{ tr.t("hol.col_recurrence") }}:</span>
+      <select id="hol-recurrence-filter"
+              class="dir-select-filter"
+              data-dir-filter-attr="recurrence"
+              data-dir-filter-label="{{ tr.t("hol.col_recurrence") }}"
+              aria-label="{{ tr.t("hol.col_recurrence") }}">
+        <option value="">{{ tr.t("hol.filter_all") }}</option>
+        <option value="recurring">{{ tr.t("hol.filter_every_year") }}</option>
+        <option value="movable">{{ tr.t("hol.filter_movable") }}</option>
+        <option value="oneoff">{{ tr.t("hol.filter_one_off") }}</option>
+      </select>
+    </label>
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-export="holidays">&#11015; {{ tr.t("dir.export_csv") }}</button>
+    <div class="dir-cols-wrap">
+      <button type="button" class="btn btn-secondary btn-sm" data-dir-cols-btn="1" aria-expanded="false">&#9776; {{ tr.t("dir.columns_btn") }}</button>
+      <div class="dir-cols-popover" data-dir-cols-popover="1" hidden>
+        <div class="dir-cols-popover-title">{{ tr.t("dir.columns_hint") }}</div>
+        <div data-dir-cols-list="1"></div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" data-dir-print="1">&#128424; {{ tr.t("dir.print_pdf") }}</button>
+  </div>
 </div>
 
 <div tabindex="0" role="region" aria-labelledby="holidays-table-caption" class="table-wrap table-wrapper">
@@ -52,11 +81,18 @@
       <tr><td colspan="4" class="empty-state">{{ tr.t("hol.empty") }}</td></tr>
       {% else %}
       {% for h in holidays %}
-      <tr data-dir-row="1">
-        <th style="white-space:nowrap;">{{ h.date_label }}</th>
+      <tr data-dir-row="1" data-recurrence="{{ h.recurrence_kind }}">
+        <th style="white-space:nowrap;">
+          <span>{{ h.date_label }}</span>
+          {% if !h.resolved_date_badge.is_empty() %}
+          <span class="badge badge-neutral" style="margin-inline-start:0.4rem;font-weight:500;">{{ h.resolved_date_badge }}</span>
+          {% endif %}
+        </th>
         <td>
-          {% if h.is_recurring %}
-          <span class="badge badge-primary">{{ tr.t("common.every_year") }}</span>
+          {% if h.is_movable %}
+          <span class="badge badge-info">{{ h.recurrence_label }}</span>
+          {% else if h.is_recurring %}
+          <span class="badge badge-primary">{{ h.recurrence_label }}</span>
           {% else %}
           <span class="badge badge-neutral">{{ h.recurrence_label }}</span>
           {% endif %}
@@ -74,7 +110,8 @@
                     data-end-day="{{ h.end_day_str }}"
                     data-end-month="{{ h.end_month_str }}"
                     data-end-year="{{ h.end_year_str }}"
-                    data-recurring="{{ h.is_recurring }}">
+                    data-recurring="{{ h.is_recurring }}"
+                    data-rule="{{ h.rule_str }}">
               {{ tr.t("common.edit") }}
             </button>
             <button type="button"
@@ -106,17 +143,122 @@
         <input id="h-name" name="name" type="text" required autofocus>
       </div>
 
-      <label class="choice-item" style="padding:0.25rem 0;">
-        <input id="h-recurring" name="is_recurring" type="checkbox">
-        <span><strong>{{ tr.t("hol.repeats_every_year") }}</strong></span>
-      </label>
+      <div class="field">
+        <label for="h-type">{{ tr.t("hol.type_label") }}</label>
+        <select id="h-type" name="recurrence_type">
+          <option value="fixed">{{ tr.t("hol.type_fixed") }}</option>
+          <option value="oneoff">{{ tr.t("hol.type_oneoff") }}</option>
+          <option value="easter">{{ tr.t("hol.type_easter") }}</option>
+          <option value="nth_weekday">{{ tr.t("hol.type_nth_weekday") }}</option>
+          <option value="fullweek_weekday">{{ tr.t("hol.type_fullweek_weekday") }}</option>
+        </select>
+      </div>
 
-      <fieldset>
-        <legend>{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></legend>
-        <div class="form-row" style="margin-top:0.35rem;">
+      <div id="h-date-sections" class="form-grid">
+        <fieldset>
+          <legend>{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></legend>
+          <div class="form-row" style="margin-top:0.35rem;">
+            <div class="field">
+              <label for="h-month">{{ tr.t("hol.month") }}</label>
+              <select id="h-month" name="month">
+                <option value="1">{{ tr.month_name(1) }}</option>
+                <option value="2">{{ tr.month_name(2) }}</option>
+                <option value="3">{{ tr.month_name(3) }}</option>
+                <option value="4">{{ tr.month_name(4) }}</option>
+                <option value="5">{{ tr.month_name(5) }}</option>
+                <option value="6">{{ tr.month_name(6) }}</option>
+                <option value="7">{{ tr.month_name(7) }}</option>
+                <option value="8">{{ tr.month_name(8) }}</option>
+                <option value="9">{{ tr.month_name(9) }}</option>
+                <option value="10">{{ tr.month_name(10) }}</option>
+                <option value="11">{{ tr.month_name(11) }}</option>
+                <option value="12">{{ tr.month_name(12) }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="h-day">{{ tr.t("hol.day") }}</label>
+              <input id="h-day" name="day" type="number" min="1" max="31" value="1">
+            </div>
+            <div id="h-year-field" class="field">
+              <label for="h-year">{{ tr.t("hol.year") }}</label>
+              <input id="h-year" name="year" type="number" min="2000" max="2100" value="{{ current_year }}">
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>{{ tr.t("hol.end_range_heading") }}</legend>
+          <div class="form-row" style="margin-top:0.35rem;">
+            <div class="field">
+              <label for="h-end-month">{{ tr.t("hol.end_month") }}</label>
+              <select id="h-end-month" name="end_month">
+                <option value="">—</option>
+                <option value="1">{{ tr.month_name(1) }}</option>
+                <option value="2">{{ tr.month_name(2) }}</option>
+                <option value="3">{{ tr.month_name(3) }}</option>
+                <option value="4">{{ tr.month_name(4) }}</option>
+                <option value="5">{{ tr.month_name(5) }}</option>
+                <option value="6">{{ tr.month_name(6) }}</option>
+                <option value="7">{{ tr.month_name(7) }}</option>
+                <option value="8">{{ tr.month_name(8) }}</option>
+                <option value="9">{{ tr.month_name(9) }}</option>
+                <option value="10">{{ tr.month_name(10) }}</option>
+                <option value="11">{{ tr.month_name(11) }}</option>
+                <option value="12">{{ tr.month_name(12) }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="h-end-day">{{ tr.t("hol.end_day") }}</label>
+              <input id="h-end-day" name="end_day" type="number" min="1" max="31">
+            </div>
+            <div id="h-end-year-field" class="field">
+              <label for="h-end-year">{{ tr.t("hol.end_year") }}</label>
+              <input id="h-end-year" name="end_year" type="number" min="2000" max="2100">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div id="h-easter-section" class="form-grid" hidden>
+        <div class="field">
+          <label for="h-easter-offset">{{ tr.t("hol.easter_offset_label") }}</label>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+            <input id="h-easter-offset" name="easter_offset" type="number" min="-180" max="180" value="1" style="max-inline-size:120px;">
+            <button type="button" class="btn btn-secondary btn-sm" data-easter-preset="0" data-target="h-easter-offset">{{ tr.t("hol.preset_easter") }}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-easter-preset="1" data-target="h-easter-offset">{{ tr.t("hol.preset_pasquetta") }}</button>
+          </div>
+          <small style="color:var(--text-muted);">{{ tr.t("hol.easter_offset_hint") }}</small>
+        </div>
+      </div>
+
+      <div id="h-nth-section" class="form-grid" hidden>
+        <div class="form-row">
           <div class="field">
-            <label for="h-month">{{ tr.t("hol.month") }}</label>
-            <select id="h-month" name="month" required>
+            <label for="h-nth-ord">{{ tr.t("hol.ordinal_label") }}</label>
+            <select id="h-nth-ord" name="nth_ord">
+              <option value="1">{{ tr.t("hol.ord_1") }}</option>
+              <option value="2">{{ tr.t("hol.ord_2") }}</option>
+              <option value="3" selected>{{ tr.t("hol.ord_3") }}</option>
+              <option value="4">{{ tr.t("hol.ord_4") }}</option>
+              <option value="5">{{ tr.t("hol.ord_5") }}</option>
+              <option value="last">{{ tr.t("hol.ord_last") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-nth-wd">{{ tr.t("hol.weekday_label") }}</label>
+            <select id="h-nth-wd" name="nth_wd">
+              <option value="mon">{{ tr.t("hol.wd_mon") }}</option>
+              <option value="tue">{{ tr.t("hol.wd_tue") }}</option>
+              <option value="wed">{{ tr.t("hol.wd_wed") }}</option>
+              <option value="thu">{{ tr.t("hol.wd_thu") }}</option>
+              <option value="fri">{{ tr.t("hol.wd_fri") }}</option>
+              <option value="sat">{{ tr.t("hol.wd_sat") }}</option>
+              <option value="sun" selected>{{ tr.t("hol.wd_sun") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-nth-month">{{ tr.t("hol.month") }}</label>
+            <select id="h-nth-month" name="nth_month">
               <option value="1">{{ tr.month_name(1) }}</option>
               <option value="2">{{ tr.month_name(2) }}</option>
               <option value="3">{{ tr.month_name(3) }}</option>
@@ -124,31 +266,38 @@
               <option value="5">{{ tr.month_name(5) }}</option>
               <option value="6">{{ tr.month_name(6) }}</option>
               <option value="7">{{ tr.month_name(7) }}</option>
-              <option value="8">{{ tr.month_name(8) }}</option>
+              <option value="8" selected>{{ tr.month_name(8) }}</option>
               <option value="9">{{ tr.month_name(9) }}</option>
               <option value="10">{{ tr.month_name(10) }}</option>
               <option value="11">{{ tr.month_name(11) }}</option>
               <option value="12">{{ tr.month_name(12) }}</option>
             </select>
           </div>
-          <div class="field">
-            <label for="h-day">{{ tr.t("hol.day") }}</label>
-            <input id="h-day" name="day" type="number" min="1" max="31" value="1" required>
-          </div>
-          <div id="h-year-field" class="field">
-            <label for="h-year">{{ tr.t("hol.year") }}</label>
-            <input id="h-year" name="year" type="number" min="2000" max="2100" value="{{ current_year }}" required>
-          </div>
         </div>
-      </fieldset>
+        <div class="field">
+          <label for="h-nth-offset">{{ tr.t("hol.day_offset_label") }}</label>
+          <input id="h-nth-offset" name="nth_offset" type="number" min="-180" max="180" value="0" style="max-inline-size:120px;">
+          <small style="color:var(--text-muted);">{{ tr.t("hol.day_offset_hint") }}</small>
+        </div>
+      </div>
 
-      <fieldset>
-        <legend>{{ tr.t("hol.end_range_heading") }}</legend>
-        <div class="form-row" style="margin-top:0.35rem;">
+      <div id="h-fullweek-section" class="form-grid" hidden>
+        <div class="form-row">
           <div class="field">
-            <label for="h-end-month">{{ tr.t("hol.end_month") }}</label>
-            <select id="h-end-month" name="end_month">
-              <option value="">—</option>
+            <label for="h-fw-wd">{{ tr.t("hol.weekday_label") }}</label>
+            <select id="h-fw-wd" name="fw_wd">
+              <option value="mon">{{ tr.t("hol.wd_mon") }}</option>
+              <option value="tue">{{ tr.t("hol.wd_tue") }}</option>
+              <option value="wed">{{ tr.t("hol.wd_wed") }}</option>
+              <option value="thu">{{ tr.t("hol.wd_thu") }}</option>
+              <option value="fri">{{ tr.t("hol.wd_fri") }}</option>
+              <option value="sat">{{ tr.t("hol.wd_sat") }}</option>
+              <option value="sun" selected>{{ tr.t("hol.wd_sun") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-fw-month">{{ tr.t("hol.month") }}</label>
+            <select id="h-fw-month" name="fw_month">
               <option value="1">{{ tr.month_name(1) }}</option>
               <option value="2">{{ tr.month_name(2) }}</option>
               <option value="3">{{ tr.month_name(3) }}</option>
@@ -156,23 +305,26 @@
               <option value="5">{{ tr.month_name(5) }}</option>
               <option value="6">{{ tr.month_name(6) }}</option>
               <option value="7">{{ tr.month_name(7) }}</option>
-              <option value="8">{{ tr.month_name(8) }}</option>
+              <option value="8" selected>{{ tr.month_name(8) }}</option>
               <option value="9">{{ tr.month_name(9) }}</option>
               <option value="10">{{ tr.month_name(10) }}</option>
               <option value="11">{{ tr.month_name(11) }}</option>
               <option value="12">{{ tr.month_name(12) }}</option>
             </select>
           </div>
-          <div class="field">
-            <label for="h-end-day">{{ tr.t("hol.end_day") }}</label>
-            <input id="h-end-day" name="end_day" type="number" min="1" max="31">
-          </div>
-          <div id="h-end-year-field" class="field">
-            <label for="h-end-year">{{ tr.t("hol.end_year") }}</label>
-            <input id="h-end-year" name="end_year" type="number" min="2000" max="2100">
-          </div>
         </div>
-      </fieldset>
+        <div class="field">
+          <label for="h-fw-offset">{{ tr.t("hol.day_offset_label") }}</label>
+          <input id="h-fw-offset" name="fw_offset" type="number" min="-180" max="180" value="0" style="max-inline-size:120px;">
+          <small style="color:var(--text-muted);">{{ tr.t("hol.day_offset_hint") }}</small>
+        </div>
+        <small style="color:var(--text-muted);">{{ tr.t("hol.fullweek_hint") }}</small>
+      </div>
+
+      <div id="h-rule-preview" class="alert alert-info" role="note" style="display:none;margin:0;font-size:0.86rem;">
+        <strong>{{ tr.t("hol.preview_label") }}</strong>
+        <span id="h-rule-preview-dates" style="margin-inline-start:0.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></span>
+      </div>
     </form>
   </div>
   <div class="dialog-footer">
@@ -198,17 +350,122 @@
         <input id="eh-name" name="name" type="text" required autofocus>
       </div>
 
-      <label class="choice-item" style="padding:0.25rem 0;">
-        <input id="eh-recurring" name="is_recurring" type="checkbox">
-        <span><strong>{{ tr.t("hol.repeats_every_year") }}</strong></span>
-      </label>
+      <div class="field">
+        <label for="eh-type">{{ tr.t("hol.type_label") }}</label>
+        <select id="eh-type" name="recurrence_type">
+          <option value="fixed">{{ tr.t("hol.type_fixed") }}</option>
+          <option value="oneoff">{{ tr.t("hol.type_oneoff") }}</option>
+          <option value="easter">{{ tr.t("hol.type_easter") }}</option>
+          <option value="nth_weekday">{{ tr.t("hol.type_nth_weekday") }}</option>
+          <option value="fullweek_weekday">{{ tr.t("hol.type_fullweek_weekday") }}</option>
+        </select>
+      </div>
 
-      <fieldset>
-        <legend>{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></legend>
-        <div class="form-row" style="margin-top:0.35rem;">
+      <div id="eh-date-sections" class="form-grid">
+        <fieldset>
+          <legend>{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></legend>
+          <div class="form-row" style="margin-top:0.35rem;">
+            <div class="field">
+              <label for="eh-month">{{ tr.t("hol.month") }}</label>
+              <select id="eh-month" name="month">
+                <option value="1">{{ tr.month_name(1) }}</option>
+                <option value="2">{{ tr.month_name(2) }}</option>
+                <option value="3">{{ tr.month_name(3) }}</option>
+                <option value="4">{{ tr.month_name(4) }}</option>
+                <option value="5">{{ tr.month_name(5) }}</option>
+                <option value="6">{{ tr.month_name(6) }}</option>
+                <option value="7">{{ tr.month_name(7) }}</option>
+                <option value="8">{{ tr.month_name(8) }}</option>
+                <option value="9">{{ tr.month_name(9) }}</option>
+                <option value="10">{{ tr.month_name(10) }}</option>
+                <option value="11">{{ tr.month_name(11) }}</option>
+                <option value="12">{{ tr.month_name(12) }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="eh-day">{{ tr.t("hol.day") }}</label>
+              <input id="eh-day" name="day" type="number" min="1" max="31">
+            </div>
+            <div id="eh-year-field" class="field">
+              <label for="eh-year">{{ tr.t("hol.year") }}</label>
+              <input id="eh-year" name="year" type="number" min="2000" max="2100">
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>{{ tr.t("hol.end_range_heading") }}</legend>
+          <div class="form-row" style="margin-top:0.35rem;">
+            <div class="field">
+              <label for="eh-end-month">{{ tr.t("hol.end_month") }}</label>
+              <select id="eh-end-month" name="end_month">
+                <option value="">—</option>
+                <option value="1">{{ tr.month_name(1) }}</option>
+                <option value="2">{{ tr.month_name(2) }}</option>
+                <option value="3">{{ tr.month_name(3) }}</option>
+                <option value="4">{{ tr.month_name(4) }}</option>
+                <option value="5">{{ tr.month_name(5) }}</option>
+                <option value="6">{{ tr.month_name(6) }}</option>
+                <option value="7">{{ tr.month_name(7) }}</option>
+                <option value="8">{{ tr.month_name(8) }}</option>
+                <option value="9">{{ tr.month_name(9) }}</option>
+                <option value="10">{{ tr.month_name(10) }}</option>
+                <option value="11">{{ tr.month_name(11) }}</option>
+                <option value="12">{{ tr.month_name(12) }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="eh-end-day">{{ tr.t("hol.end_day") }}</label>
+              <input id="eh-end-day" name="end_day" type="number" min="1" max="31">
+            </div>
+            <div id="eh-end-year-field" class="field">
+              <label for="eh-end-year">{{ tr.t("hol.end_year") }}</label>
+              <input id="eh-end-year" name="end_year" type="number" min="2000" max="2100">
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div id="eh-easter-section" class="form-grid" hidden>
+        <div class="field">
+          <label for="eh-easter-offset">{{ tr.t("hol.easter_offset_label") }}</label>
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+            <input id="eh-easter-offset" name="easter_offset" type="number" min="-180" max="180" value="1" style="max-inline-size:120px;">
+            <button type="button" class="btn btn-secondary btn-sm" data-easter-preset="0" data-target="eh-easter-offset">{{ tr.t("hol.preset_easter") }}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-easter-preset="1" data-target="eh-easter-offset">{{ tr.t("hol.preset_pasquetta") }}</button>
+          </div>
+          <small style="color:var(--text-muted);">{{ tr.t("hol.easter_offset_hint") }}</small>
+        </div>
+      </div>
+
+      <div id="eh-nth-section" class="form-grid" hidden>
+        <div class="form-row">
           <div class="field">
-            <label for="eh-month">{{ tr.t("hol.month") }}</label>
-            <select id="eh-month" name="month" required>
+            <label for="eh-nth-ord">{{ tr.t("hol.ordinal_label") }}</label>
+            <select id="eh-nth-ord" name="nth_ord">
+              <option value="1">{{ tr.t("hol.ord_1") }}</option>
+              <option value="2">{{ tr.t("hol.ord_2") }}</option>
+              <option value="3">{{ tr.t("hol.ord_3") }}</option>
+              <option value="4">{{ tr.t("hol.ord_4") }}</option>
+              <option value="5">{{ tr.t("hol.ord_5") }}</option>
+              <option value="last">{{ tr.t("hol.ord_last") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eh-nth-wd">{{ tr.t("hol.weekday_label") }}</label>
+            <select id="eh-nth-wd" name="nth_wd">
+              <option value="mon">{{ tr.t("hol.wd_mon") }}</option>
+              <option value="tue">{{ tr.t("hol.wd_tue") }}</option>
+              <option value="wed">{{ tr.t("hol.wd_wed") }}</option>
+              <option value="thu">{{ tr.t("hol.wd_thu") }}</option>
+              <option value="fri">{{ tr.t("hol.wd_fri") }}</option>
+              <option value="sat">{{ tr.t("hol.wd_sat") }}</option>
+              <option value="sun">{{ tr.t("hol.wd_sun") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eh-nth-month">{{ tr.t("hol.month") }}</label>
+            <select id="eh-nth-month" name="nth_month">
               <option value="1">{{ tr.month_name(1) }}</option>
               <option value="2">{{ tr.month_name(2) }}</option>
               <option value="3">{{ tr.month_name(3) }}</option>
@@ -223,24 +480,31 @@
               <option value="12">{{ tr.month_name(12) }}</option>
             </select>
           </div>
-          <div class="field">
-            <label for="eh-day">{{ tr.t("hol.day") }}</label>
-            <input id="eh-day" name="day" type="number" min="1" max="31" required>
-          </div>
-          <div id="eh-year-field" class="field">
-            <label for="eh-year">{{ tr.t("hol.year") }}</label>
-            <input id="eh-year" name="year" type="number" min="2000" max="2100" required>
-          </div>
         </div>
-      </fieldset>
+        <div class="field">
+          <label for="eh-nth-offset">{{ tr.t("hol.day_offset_label") }}</label>
+          <input id="eh-nth-offset" name="nth_offset" type="number" min="-180" max="180" value="0" style="max-inline-size:120px;">
+          <small style="color:var(--text-muted);">{{ tr.t("hol.day_offset_hint") }}</small>
+        </div>
+      </div>
 
-      <fieldset>
-        <legend>{{ tr.t("hol.end_range_heading") }}</legend>
-        <div class="form-row" style="margin-top:0.35rem;">
+      <div id="eh-fullweek-section" class="form-grid" hidden>
+        <div class="form-row">
           <div class="field">
-            <label for="eh-end-month">{{ tr.t("hol.end_month") }}</label>
-            <select id="eh-end-month" name="end_month">
-              <option value="">—</option>
+            <label for="eh-fw-wd">{{ tr.t("hol.weekday_label") }}</label>
+            <select id="eh-fw-wd" name="fw_wd">
+              <option value="mon">{{ tr.t("hol.wd_mon") }}</option>
+              <option value="tue">{{ tr.t("hol.wd_tue") }}</option>
+              <option value="wed">{{ tr.t("hol.wd_wed") }}</option>
+              <option value="thu">{{ tr.t("hol.wd_thu") }}</option>
+              <option value="fri">{{ tr.t("hol.wd_fri") }}</option>
+              <option value="sat">{{ tr.t("hol.wd_sat") }}</option>
+              <option value="sun" selected>{{ tr.t("hol.wd_sun") }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="eh-fw-month">{{ tr.t("hol.month") }}</label>
+            <select id="eh-fw-month" name="fw_month">
               <option value="1">{{ tr.month_name(1) }}</option>
               <option value="2">{{ tr.month_name(2) }}</option>
               <option value="3">{{ tr.month_name(3) }}</option>
@@ -248,23 +512,26 @@
               <option value="5">{{ tr.month_name(5) }}</option>
               <option value="6">{{ tr.month_name(6) }}</option>
               <option value="7">{{ tr.month_name(7) }}</option>
-              <option value="8">{{ tr.month_name(8) }}</option>
+              <option value="8" selected>{{ tr.month_name(8) }}</option>
               <option value="9">{{ tr.month_name(9) }}</option>
               <option value="10">{{ tr.month_name(10) }}</option>
               <option value="11">{{ tr.month_name(11) }}</option>
               <option value="12">{{ tr.month_name(12) }}</option>
             </select>
           </div>
-          <div class="field">
-            <label for="eh-end-day">{{ tr.t("hol.end_day") }}</label>
-            <input id="eh-end-day" name="end_day" type="number" min="1" max="31">
-          </div>
-          <div id="eh-end-year-field" class="field">
-            <label for="eh-end-year">{{ tr.t("hol.end_year") }}</label>
-            <input id="eh-end-year" name="end_year" type="number" min="2000" max="2100">
-          </div>
         </div>
-      </fieldset>
+        <div class="field">
+          <label for="eh-fw-offset">{{ tr.t("hol.day_offset_label") }}</label>
+          <input id="eh-fw-offset" name="fw_offset" type="number" min="-180" max="180" value="0" style="max-inline-size:120px;">
+          <small style="color:var(--text-muted);">{{ tr.t("hol.day_offset_hint") }}</small>
+        </div>
+        <small style="color:var(--text-muted);">{{ tr.t("hol.fullweek_hint") }}</small>
+      </div>
+
+      <div id="eh-rule-preview" class="alert alert-info" role="note" style="display:none;margin:0;font-size:0.86rem;">
+        <strong>{{ tr.t("hol.preview_label") }}</strong>
+        <span id="eh-rule-preview-dates" style="margin-inline-start:0.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></span>
+      </div>
     </form>
   </div>
   <div class="dialog-footer">
@@ -275,7 +542,9 @@
 
 <div id="hol-meta" hidden
      data-current-year="{{ current_year }}"
-     data-err-end-pair="{{ tr.t("hol.err_end_pair") }}"></div>
+     data-err-end-pair="{{ tr.t("hol.err_end_pair") }}"
+     data-preview-none="{{ tr.t("hol.preview_none") }}"
+     data-easter-label="{{ tr.t("hol.type_easter") }}"></div>
 {% endblock %}
 
 {% block scripts %}
@@ -283,17 +552,81 @@
   const HOL_META = document.getElementById('hol-meta')?.dataset || {};
   const CURRENT_YEAR = parseInt(HOL_META.currentYear || String(new Date().getFullYear()), 10);
   const ERR_END_PAIR = HOL_META.errEndPair || 'Provide both End Month and End Day for a holiday range, or leave both blank for a single day.';
+  const PREVIEW_NONE = HOL_META.previewNone || 'No valid dates';
 
-  function syncYearFields(checkboxEl, startWrapEl, startInputEl, endWrapEl, endInputEl) {
-    const recurring = checkboxEl.checked;
-    startWrapEl.hidden = recurring;
-    startInputEl.disabled = recurring;
-    startInputEl.required = !recurring;
-    endWrapEl.hidden = recurring;
-    endInputEl.disabled = recurring;
-    if (!recurring && !startInputEl.value) {
-      startInputEl.value = String(CURRENT_YEAR);
+  const WD_JS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+
+  function computeEasterSunday(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+
+  function resolveEasterOffset(year, offset) {
+    if (!Number.isFinite(offset) || offset < -180 || offset > 180) return null;
+    const dt = computeEasterSunday(year);
+    dt.setUTCDate(dt.getUTCDate() + offset);
+    return dt;
+  }
+
+  function resolveWeekdayOfMonth(year, ordinal, wdCode, month) {
+    const target = WD_JS[wdCode];
+    if (target === undefined || !Number.isFinite(month) || month < 1 || month > 12) return null;
+    if (ordinal === 'last') {
+      const last = new Date(Date.UTC(year, month, 0));
+      const diff = (last.getUTCDay() - target + 7) % 7;
+      last.setUTCDate(last.getUTCDate() - diff);
+      return last;
     }
+    const n = parseInt(ordinal, 10);
+    if (!Number.isFinite(n) || n < 1 || n > 5) return null;
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const diff = (target - first.getUTCDay() + 7) % 7;
+    const day = 1 + diff + (n - 1) * 7;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (dt.getUTCMonth() !== month - 1) return null;
+    return dt;
+  }
+
+  function resolveFullweekWeekday(year, n, wdCode, month) {
+    if (!Number.isFinite(n) || n < 1 || n > 4 || !Number.isFinite(month) || month < 1 || month > 12) return null;
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const jsDay = first.getUTCDay();
+    const firstWeekday = jsDay === 0 ? 7 : jsDay; // Mon=1..Sun=7
+    const daysInFirstWeek = 8 - firstWeekday;
+    const effN = daysInFirstWeek > 3 ? n : n + 1;
+    return resolveWeekdayOfMonth(year, String(effN), wdCode, month);
+  }
+
+  function addUtcDays(dt, offset) {
+    if (!dt || !Number.isFinite(offset) || offset < -180 || offset > 180) return null;
+    const out = new Date(dt.getTime());
+    out.setUTCDate(out.getUTCDate() + offset);
+    return out;
+  }
+
+  function formatRuleOffsetSuffix(offset) {
+    if (!Number.isFinite(offset) || offset === 0) return '';
+    return offset > 0 ? `:+${offset}` : `:${offset}`;
+  }
+
+  function formatUtcDateIt(dt) {
+    const dd = String(dt.getUTCDate()).padStart(2, '0');
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const yyyy = dt.getUTCFullYear();
+    return `${dd}-${mm}-${yyyy}`;
   }
 
   function parseOptionalInt(val) {
@@ -301,24 +634,233 @@
     return t ? parseInt(t, 10) : null;
   }
 
+  function formatEasterRule(offset) {
+    if (offset > 0) return `easter:+${offset}`;
+    return `easter:${offset}`;
+  }
+
+  function bindHolidayFormController(prefix) {
+    const typeSel = document.getElementById(`${prefix}-type`);
+    const dateSections = document.getElementById(`${prefix}-date-sections`);
+    const monthSel = document.getElementById(`${prefix}-month`);
+    const dayInput = document.getElementById(`${prefix}-day`);
+    const yearWrap = document.getElementById(`${prefix}-year-field`);
+    const yearInput = document.getElementById(`${prefix}-year`);
+    const endMonthSel = document.getElementById(`${prefix}-end-month`);
+    const endDayInput = document.getElementById(`${prefix}-end-day`);
+    const endYearWrap = document.getElementById(`${prefix}-end-year-field`);
+    const endYearInput = document.getElementById(`${prefix}-end-year`);
+    const easterSec = document.getElementById(`${prefix}-easter-section`);
+    const easterOffset = document.getElementById(`${prefix}-easter-offset`);
+    const nthSec = document.getElementById(`${prefix}-nth-section`);
+    const nthOrd = document.getElementById(`${prefix}-nth-ord`);
+    const nthWd = document.getElementById(`${prefix}-nth-wd`);
+    const nthMonth = document.getElementById(`${prefix}-nth-month`);
+    const nthOffset = document.getElementById(`${prefix}-nth-offset`);
+    const fwSec = document.getElementById(`${prefix}-fullweek-section`);
+    const fwWd = document.getElementById(`${prefix}-fw-wd`);
+    const fwMonth = document.getElementById(`${prefix}-fw-month`);
+    const fwOffset = document.getElementById(`${prefix}-fw-offset`);
+    const previewBox = document.getElementById(`${prefix}-rule-preview`);
+    const previewDates = document.getElementById(`${prefix}-rule-preview-dates`);
+    let fullweekBaseN = 3;
+
+    function setFullweekBaseN(n) {
+      fullweekBaseN = Number.isFinite(n) && n >= 1 && n <= 4 ? n : 3;
+    }
+
+    function readOffset(inputEl) {
+      if (!inputEl) return 0;
+      const raw = String(inputEl.value ?? '').trim();
+      if (!raw) return 0;
+      return parseInt(raw, 10);
+    }
+
+    function updatePreview() {
+      const mode = typeSel.value;
+      if (mode !== 'easter' && mode !== 'nth_weekday' && mode !== 'fullweek_weekday') {
+        previewBox.style.display = 'none';
+        return;
+      }
+      const dates = [];
+      for (let y = CURRENT_YEAR; y < CURRENT_YEAR + 3; y++) {
+        let dt = null;
+        if (mode === 'easter' && easterOffset) {
+          const off = parseInt(easterOffset.value, 10);
+          dt = resolveEasterOffset(y, off);
+        } else if (mode === 'nth_weekday') {
+          const base = resolveWeekdayOfMonth(y, nthOrd.value, nthWd.value, parseInt(nthMonth.value, 10));
+          dt = addUtcDays(base, readOffset(nthOffset));
+        } else {
+          const base = resolveFullweekWeekday(y, fullweekBaseN, fwWd.value, parseInt(fwMonth.value, 10));
+          dt = addUtcDays(base, readOffset(fwOffset));
+        }
+        if (dt) dates.push(formatUtcDateIt(dt));
+      }
+      previewDates.textContent = dates.length > 0 ? dates.join(', ') : PREVIEW_NONE;
+      previewBox.style.display = 'block';
+    }
+
+    function syncUI() {
+      const mode = typeSel.value;
+      const isDateMode = mode === 'fixed' || mode === 'oneoff';
+      const isOneOff = mode === 'oneoff';
+
+      dateSections.hidden = !isDateMode;
+      monthSel.disabled = !isDateMode;
+      dayInput.disabled = !isDateMode;
+      dayInput.required = isDateMode;
+      endMonthSel.disabled = !isDateMode;
+      endDayInput.disabled = !isDateMode;
+
+      yearWrap.hidden = !isOneOff;
+      yearInput.disabled = !isOneOff;
+      yearInput.required = isOneOff;
+      endYearWrap.hidden = !isOneOff;
+      endYearInput.disabled = !isOneOff;
+      if (isOneOff && !yearInput.value) {
+        yearInput.value = String(CURRENT_YEAR);
+      }
+
+      if (easterSec) easterSec.hidden = mode !== 'easter';
+      if (easterOffset) {
+        easterOffset.disabled = mode !== 'easter';
+        easterOffset.required = mode === 'easter';
+      }
+
+      nthSec.hidden = mode !== 'nth_weekday';
+      nthOrd.disabled = mode !== 'nth_weekday';
+      nthWd.disabled = mode !== 'nth_weekday';
+      nthMonth.disabled = mode !== 'nth_weekday';
+      if (nthOffset) nthOffset.disabled = mode !== 'nth_weekday';
+
+      fwSec.hidden = mode !== 'fullweek_weekday';
+      fwWd.disabled = mode !== 'fullweek_weekday';
+      fwMonth.disabled = mode !== 'fullweek_weekday';
+      if (fwOffset) fwOffset.disabled = mode !== 'fullweek_weekday';
+
+      updatePreview();
+    }
+
+    function buildPayload(nameVal) {
+      const mode = typeSel.value;
+      const name = String(nameVal || '').trim();
+      if (mode === 'easter' && easterOffset) {
+        const off = parseInt(easterOffset.value, 10);
+        return {
+          payload: {
+            name,
+            is_recurring: true,
+            year: null,
+            end_day: null,
+            end_month: null,
+            end_year: null,
+            rule: formatEasterRule(Number.isFinite(off) ? off : 0)
+          }
+        };
+      }
+      if (mode === 'nth_weekday') {
+        const ord = nthOrd.value;
+        const wd = nthWd.value;
+        const mo = parseInt(nthMonth.value, 10);
+        const offSuffix = formatRuleOffsetSuffix(readOffset(nthOffset));
+        const rule = ord === 'last'
+          ? `last_weekday:${wd}:${mo}${offSuffix}`
+          : `nth_weekday:${ord}:${wd}:${mo}${offSuffix}`;
+        return {
+          payload: {
+            name,
+            is_recurring: true,
+            year: null,
+            end_day: null,
+            end_month: null,
+            end_year: null,
+            rule
+          }
+        };
+      }
+      if (mode === 'fullweek_weekday') {
+        const wd = fwWd.value;
+        const mo = parseInt(fwMonth.value, 10);
+        const offSuffix = formatRuleOffsetSuffix(readOffset(fwOffset));
+        return {
+          payload: {
+            name,
+            is_recurring: true,
+            year: null,
+            end_day: null,
+            end_month: null,
+            end_year: null,
+            rule: `fullweek_weekday:${fullweekBaseN}:${wd}:${mo}${offSuffix}`
+          }
+        };
+      }
+
+      const isRecurring = mode === 'fixed';
+      const endMonth = parseOptionalInt(endMonthSel.value);
+      const endDay = parseOptionalInt(endDayInput.value);
+      const hasEnd = endMonth !== null || endDay !== null;
+      if (hasEnd && (endMonth === null || endDay === null)) {
+        return { error: ERR_END_PAIR };
+      }
+      return {
+        payload: {
+          name,
+          month: parseInt(monthSel.value, 10),
+          day: parseInt(dayInput.value, 10),
+          year: isRecurring ? null : parseOptionalInt(yearInput.value),
+          end_month: endMonth,
+          end_day: endDay,
+          end_year: isRecurring || !hasEnd ? null : parseOptionalInt(endYearInput.value),
+          is_recurring: isRecurring,
+          rule: null
+        }
+      };
+    }
+
+    typeSel.addEventListener('change', syncUI);
+    easterOffset?.addEventListener('input', updatePreview);
+    nthOrd.addEventListener('change', updatePreview);
+    nthWd.addEventListener('change', updatePreview);
+    nthMonth.addEventListener('change', updatePreview);
+    nthOffset?.addEventListener('input', updatePreview);
+    fwWd.addEventListener('change', updatePreview);
+    fwMonth.addEventListener('change', updatePreview);
+    fwOffset?.addEventListener('input', updatePreview);
+
+    return {
+      syncUI,
+      buildPayload,
+      setFullweekBaseN,
+      els: {
+        typeSel, monthSel, dayInput, yearInput,
+        endMonthSel, endDayInput, endYearInput,
+        easterOffset, nthOrd, nthWd, nthMonth, nthOffset,
+        fwWd, fwMonth, fwOffset
+      }
+    };
+  }
+
   // Add Holiday modal
   const addDialog = document.getElementById('add-holiday-dialog');
   const addForm = document.getElementById('holiday-form');
-  const addRecurring = document.getElementById('h-recurring');
-  const addYearWrap = document.getElementById('h-year-field');
-  const addYearInput = document.getElementById('h-year');
-  const addEndYearWrap = document.getElementById('h-end-year-field');
-  const addEndYearInput = document.getElementById('h-end-year');
+  const addCtrl = bindHolidayFormController('h');
 
-  addRecurring?.addEventListener('change', () =>
-    syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput)
-  );
   document.getElementById('open-add-holiday-btn')?.addEventListener('click', () => {
     showAlert('add-holiday-alert', '');
     addForm?.reset();
-    if (addYearInput) addYearInput.value = String(CURRENT_YEAR);
-    if (addRecurring) addRecurring.checked = false;
-    syncYearFields(addRecurring, addYearWrap, addYearInput, addEndYearWrap, addEndYearInput);
+    addCtrl.els.typeSel.value = 'fixed';
+    addCtrl.els.yearInput.value = String(CURRENT_YEAR);
+    if (addCtrl.els.easterOffset) addCtrl.els.easterOffset.value = '1';
+    addCtrl.els.nthOrd.value = '3';
+    addCtrl.els.nthWd.value = 'sun';
+    addCtrl.els.nthMonth.value = '8';
+    if (addCtrl.els.nthOffset) addCtrl.els.nthOffset.value = '0';
+    addCtrl.setFullweekBaseN(3);
+    addCtrl.els.fwWd.value = 'sun';
+    addCtrl.els.fwMonth.value = '8';
+    if (addCtrl.els.fwOffset) addCtrl.els.fwOffset.value = '0';
+    addCtrl.syncUI();
     addDialog?.showModal();
   });
   document.getElementById('cancel-add-holiday')?.addEventListener('click', () => addDialog?.close());
@@ -326,32 +868,27 @@
   addForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     showAlert('add-holiday-alert', '');
-    const f = new FormData(e.target);
-    const isRecurring = addRecurring.checked;
-    const endMonth = parseOptionalInt(f.get('end_month'));
-    const endDay = parseOptionalInt(f.get('end_day'));
-    const hasEnd = endMonth !== null || endDay !== null;
-    if (hasEnd && (endMonth === null || endDay === null)) {
-      showAlert('add-holiday-alert', ERR_END_PAIR, 'error');
+    const res = addCtrl.buildPayload(document.getElementById('h-name').value);
+    if (res.error) {
+      showAlert('add-holiday-alert', res.error, 'error');
       return;
     }
-    const payload = {
-      name: (f.get('name') || '').trim(),
-      month: parseInt(f.get('month'), 10),
-      day: parseInt(f.get('day'), 10),
-      year: isRecurring ? null : parseOptionalInt(addYearInput.value),
-      end_month: endMonth,
-      end_day: endDay,
-      end_year: isRecurring || !hasEnd ? null : parseOptionalInt(addEndYearInput.value),
-      is_recurring: isRecurring
-    };
     try {
-      await apiRequest('/api/holidays', 'POST', payload);
+      await apiRequest('/api/holidays', 'POST', res.payload);
       addDialog?.close();
       location.reload();
     } catch (err) {
       showAlert('add-holiday-alert', err.message, 'error');
     }
+  });
+
+  document.querySelectorAll('[data-easter-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.target);
+      if (!target) return;
+      target.value = btn.dataset.easterPreset;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    });
   });
 
   // Delete Holiday buttons
@@ -370,15 +907,8 @@
   // Edit Holiday modal
   const editDialog = document.getElementById('edit-holiday-dialog');
   const editForm = document.getElementById('edit-holiday-form');
-  const editRecurring = document.getElementById('eh-recurring');
-  const editYearWrap = document.getElementById('eh-year-field');
-  const editYearInput = document.getElementById('eh-year');
-  const editEndYearWrap = document.getElementById('eh-end-year-field');
-  const editEndYearInput = document.getElementById('eh-end-year');
+  const editCtrl = bindHolidayFormController('eh');
 
-  editRecurring?.addEventListener('change', () =>
-    syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput)
-  );
   document.getElementById('cancel-edit-holiday')?.addEventListener('click', () => editDialog?.close());
 
   document.querySelectorAll('.edit-holiday-btn').forEach((btn) => {
@@ -387,14 +917,66 @@
       const d = btn.dataset;
       document.getElementById('eh-id').value = d.id || '';
       document.getElementById('eh-name').value = d.name || '';
-      document.getElementById('eh-month').value = d.month || '1';
-      document.getElementById('eh-day').value = d.day || '1';
-      editYearInput.value = d.year || String(CURRENT_YEAR);
-      document.getElementById('eh-end-month').value = d.endMonth || '';
-      document.getElementById('eh-end-day').value = d.endDay || '';
-      editEndYearInput.value = d.endYear || '';
-      editRecurring.checked = d.recurring === 'true';
-      syncYearFields(editRecurring, editYearWrap, editYearInput, editEndYearWrap, editEndYearInput);
+      editCtrl.els.monthSel.value = d.month || '1';
+      editCtrl.els.dayInput.value = d.day || '1';
+      editCtrl.els.yearInput.value = d.year || String(CURRENT_YEAR);
+      editCtrl.els.endMonthSel.value = d.endMonth || '';
+      editCtrl.els.endDayInput.value = d.endDay || '';
+      editCtrl.els.endYearInput.value = d.endYear || '';
+      if (editCtrl.els.easterOffset) editCtrl.els.easterOffset.value = '1';
+      editCtrl.els.nthOrd.value = '3';
+      editCtrl.els.nthWd.value = 'sun';
+      editCtrl.els.nthMonth.value = '8';
+      if (editCtrl.els.nthOffset) editCtrl.els.nthOffset.value = '0';
+      editCtrl.setFullweekBaseN(3);
+      editCtrl.els.fwWd.value = 'sun';
+      editCtrl.els.fwMonth.value = '8';
+      if (editCtrl.els.fwOffset) editCtrl.els.fwOffset.value = '0';
+
+      const rule = (d.rule || '').trim().toLowerCase();
+      if (rule.startsWith('easter:')) {
+        editCtrl.els.typeSel.value = 'easter';
+        const off = parseInt(rule.slice('easter:'.length), 10);
+        if (editCtrl.els.easterOffset) {
+          editCtrl.els.easterOffset.value = Number.isFinite(off) ? String(off) : '0';
+        }
+      } else if (rule.startsWith('nth_weekday:')) {
+        const parts = rule.split(':');
+        editCtrl.els.typeSel.value = 'nth_weekday';
+        editCtrl.els.nthOrd.value = parts[1] || '1';
+        editCtrl.els.nthWd.value = parts[2] || 'sun';
+        editCtrl.els.nthMonth.value = parts[3] || '8';
+        if (editCtrl.els.nthOffset) {
+          const off = parts[4] !== undefined ? parseInt(parts[4], 10) : 0;
+          editCtrl.els.nthOffset.value = Number.isFinite(off) ? String(off) : '0';
+        }
+      } else if (rule.startsWith('fullweek_weekday:')) {
+        const parts = rule.split(':');
+        editCtrl.els.typeSel.value = 'fullweek_weekday';
+        editCtrl.setFullweekBaseN(parseInt(parts[1] || '3', 10));
+        editCtrl.els.fwWd.value = parts[2] || 'sun';
+        editCtrl.els.fwMonth.value = parts[3] || '8';
+        if (editCtrl.els.fwOffset) {
+          const off = parts[4] !== undefined ? parseInt(parts[4], 10) : 0;
+          editCtrl.els.fwOffset.value = Number.isFinite(off) ? String(off) : '0';
+        }
+      } else if (rule.startsWith('last_weekday:')) {
+        const parts = rule.split(':');
+        editCtrl.els.typeSel.value = 'nth_weekday';
+        editCtrl.els.nthOrd.value = 'last';
+        editCtrl.els.nthWd.value = parts[1] || 'sun';
+        editCtrl.els.nthMonth.value = parts[2] || '8';
+        if (editCtrl.els.nthOffset) {
+          const off = parts[3] !== undefined ? parseInt(parts[3], 10) : 0;
+          editCtrl.els.nthOffset.value = Number.isFinite(off) ? String(off) : '0';
+        }
+      } else if (d.recurring === 'true') {
+        editCtrl.els.typeSel.value = 'fixed';
+      } else {
+        editCtrl.els.typeSel.value = 'oneoff';
+      }
+
+      editCtrl.syncUI();
       editDialog?.showModal();
     });
   });
@@ -403,26 +985,13 @@
     e.preventDefault();
     showAlert('edit-holiday-alert', '');
     const id = document.getElementById('eh-id').value;
-    const isRecurring = editRecurring.checked;
-    const endMonth = parseOptionalInt(document.getElementById('eh-end-month').value);
-    const endDay = parseOptionalInt(document.getElementById('eh-end-day').value);
-    const hasEnd = endMonth !== null || endDay !== null;
-    if (hasEnd && (endMonth === null || endDay === null)) {
-      showAlert('edit-holiday-alert', ERR_END_PAIR, 'error');
+    const res = editCtrl.buildPayload(document.getElementById('eh-name').value);
+    if (res.error) {
+      showAlert('edit-holiday-alert', res.error, 'error');
       return;
     }
-    const payload = {
-      name: (document.getElementById('eh-name').value || '').trim(),
-      month: parseInt(document.getElementById('eh-month').value, 10),
-      day: parseInt(document.getElementById('eh-day').value, 10),
-      year: isRecurring ? null : parseOptionalInt(editYearInput.value),
-      end_month: endMonth,
-      end_day: endDay,
-      end_year: isRecurring || !hasEnd ? null : parseOptionalInt(editEndYearInput.value),
-      is_recurring: isRecurring
-    };
     try {
-      await apiRequest(`/api/holidays/${id}/edit`, 'POST', payload);
+      await apiRequest(`/api/holidays/${id}/edit`, 'POST', res.payload);
       editDialog?.close();
       location.reload();
     } catch (err) {

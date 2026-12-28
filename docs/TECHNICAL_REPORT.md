@@ -66,6 +66,7 @@ course-scheduler/
 │   ├── auth.rs                    # Login/logout, /login/2fa, rate limiter, /settings/security (+ superuser 2FA policy), Argon2, sessions, RBAC, /users, /forgot-password & /reset-password
 │   ├── totp.rs                    # Pure-Rust RFC 6238 TOTP (HMAC-SHA1), Base32, one-time recovery codes & ISO/IEC 18004 QR SVG generator
 │   ├── conflicts.rs               # Shared real-time conflict & overload detection engine (clashes, holidays, >=90% near-cap, >100% overload)
+│   ├── holiday_rules.rs           # Pure-Rust movable holiday rule engine (Gregorian Computus Easter, nth/last weekday, Corato 1st-week >3d, optional day offsets)
 │   ├── ical.rs                    # Pure-Rust RFC 5545 iCal (.ics) generator & ADMIN-only /staff|students/{id}/email-ical dispatch
 │   ├── audit.rs                   # Application-level audit_logs helper, /settings/audit-logs read-only viewer & CSV export
 │   ├── email.rs                   # Optional SMTP config, multi-attachment async lettre mailer (PDF + .ics), email_logs schema & /settings/email-logs UI + SMTP test
@@ -86,7 +87,7 @@ course-scheduler/
 │       ├── subjects.rs            # Subject CRUD (CLASSROOM / STAGE / ORIENTAMENTO / STARTUP)
 │       ├── classrooms.rs          # Classroom CRUD
 │       ├── students.rs            # Directory Student CRUD & /students/import bulk CSV
-│       ├── holidays.rs            # Single-day & date-range recurring/specific holiday CRUD
+│       ├── holidays.rs            # Fixed, one-off date-range & movable-rule holiday CRUD + idempotent rule schema migration
 │       └── school.rs              # Organization settings, host_companies CRUD (+ email/phone) & host-company email dispatch
 └── templates/
     ├── base.html                  # Shared layout, single-row desktop navbar, mobile drawer, global CSS, CSV parser & JS helpers
@@ -119,7 +120,7 @@ Defined in `db/init.sql` (PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS btr
 - **`classrooms`**: Rooms and labs with optional `capacity` and `location`.
 - **`students`**, **`enrollments`**, & **`course_students`**: Global student registry (`students` + many-to-many `enrollments`) plus lightweight per-course roster table `course_students` (`id`, `course_id`, `full_name`, `email`, `phone`, `created_at`). Application queries unify both sources seamlessly and deduplicate email recipients case-insensitively.
 - **`host_companies`** & **`course_host_companies`**: Stage host companies (`id`, `name`, optional nullable `email TEXT` and `phone TEXT` added via idempotent migration `ensure_host_company_contact_columns` + `db/init.sql`, `description`), linked many-to-many to courses with optional `max_slots` and `notes`.
-- **`holidays`**: Unified table supporting single-day and *From → To* date ranges, both annual recurring (`is_recurring = TRUE`, including year-wrap ranges such as Dec 20 – Jan 6) and specific-year closures, guarded by check constraints and partial unique indexes.
+- **`holidays`**: Unified table supporting single-day and *From → To* date ranges, annual recurring (`is_recurring = TRUE`, including year-wrap ranges such as Dec 20 – Jan 6), specific-year closures, and **movable holiday formulas** stored in a single nullable `rule TEXT` column (`NULL` for fixed `MM-DD` and one-off ranges, added via idempotent startup migration `ensure_rule_schema` + `db/init.sql`, requiring no extra columns or scripting-engine dependencies). Guarded by check constraints and partial unique indexes (`idx_holidays_recurring` and `idx_holidays_specific` scoped to `AND rule IS NULL`, plus `idx_holidays_rule` unique on `rule WHERE rule IS NOT NULL`).
 - **`courses`**: Course metadata, `total_hours`, `classroom_hours`, `stage_hours`, `start_date`, `session_type` (`MORNING` / `AFTERNOON`), `daily_start_time`, `daily_hours`, `classroom_id`, `active_weekdays INT[]`, `parent_course_id` (grouping main courses with afternoon tracks), and `color_code`.
 - **`course_subjects`** & **`employee_subjects`**: Per-course required subject hours and per-employee subject qualifications.
 - **`schedule_entries`**: Scheduled lessons containing a stored generated timestamp range indexed with GiST (`idx_schedule_entries_lesson_range`) for fast overlap queries:
@@ -168,13 +169,20 @@ All multi-entry mutations execute inside PostgreSQL transactions (`BEGIN … COM
    - Shared pure-Rust conflict-checking helper reused across Course Calendar, Master Calendar (Grid & Holland), Course Subjects, `GET /api/schedule`, `GET /api/schedule/check-conflicts`, `POST /api/schedule` (including `collision_mode: "allow"`), and `PUT /api/schedule/{id}`.
    - Batched range detection (`detect_conflicts_for_range`) and candidate lesson preview (`check_candidate_lesson_conflicts`) flag:
      - **Instructor Clash** (`Conflitto Docente`, red), **Room Clash** (`Conflitto Aula`, red), and **Group Clash** (`Conflitto Corso`, red) on overlapping time windows (`start_time < other.end_time AND end_time > other.start_time`) across any course on the same date.
-     - **Holiday / Closure Warning** (`Festività`, amber) matching both fixed recurring `MM-DD` and specific/date-range entries in `holidays`.
+     - **Holiday / Closure Warning** (`Festività`, amber) matching fixed recurring `MM-DD`, specific/date-range, and movable `rule` entries in `holidays`.
      - **Hours Cap / Overload**: compares scheduled vs. planned subject/module and course hours (`>= 90%` & `< 100%` → amber **Near Cap**, `== 100%` → green **Complete** on the subjects table and clean on lesson chips, `> 100%` → red **Overload**). Normal non-conflicting lessons render clean with zero badges.
    - Calendar headers display a clickable `Conflicts: N` / `Conflitti: N` filter pill (`.no-print`), and the Create / Edit Lesson modal shows a live inline yellow/red warning banner with exact conflict details while keeping saves non-blocking and recording conflict warnings in `audit_logs`.
 9. **One-Click Course Cloning (`POST /courses/{id}/clone`)**:
    - Restricted to `ADMIN` users (`403 Forbidden` otherwise) and wrapped in a single PostgreSQL transaction (atomic rollback on failure).
    - Duplicates the course metadata, optionally copies linked `course_subjects`, and optionally clones `schedule_entries` shifted proportionally from the original course's first lesson date to the chosen **New Start Date**.
-   - When **Skip configured holidays & weekends** is checked, `compute_cloned_date_map` advances any shifted date landing on Saturday/Sunday or a configured `holidays` entry to the next valid working day while preserving original start/end times and preventing distinct original dates from collapsing onto the same day. Records a `CLONE` entry in `audit_logs` and redirects to `/courses/{new_id}?cloned=1&lessons=N&shifted=M` with a dismissible success banner.
+   - When **Skip configured holidays & weekends** is checked, `compute_cloned_date_map` advances any shifted date landing on Saturday/Sunday or a configured `holidays` entry (fixed, one-off, or movable rule) to the next valid working day while preserving original start/end times and preventing distinct original dates from collapsing onto the same day. Records a `CLONE` entry in `audit_logs` and redirects to `/courses/{new_id}?cloned=1&lessons=N&shifted=M` with a dismissible success banner.
+10. **Pure-Rust Movable Holiday Rules Engine (`src/holiday_rules.rs`, `src/routes/holidays.rs`, `templates/holidays.html`)**:
+    - Evaluates formula-driven holidays stored in `holidays.rule` (`TEXT NULL`, zero new crates):
+      - `easter:<offset>`: Anonymous Gregorian Computus algorithm (Meeus/Jones/Butcher) for Easter Sunday + `chrono::Duration::days(offset)` (e.g., `easter:0` = Easter Sunday, `easter:+1` = Easter Monday / *Pasquetta*).
+      - `nth_weekday:<1-5>:<day>:<month>[:<offset>]` and `last_weekday:<day>:<month>[:<offset>]`: Nth or last occurrence of `<day>` (`mon`..`sun`) in `<month>` (`1..=12`), plus an optional signed day `<offset>` (`-180..=180`, omitted when `0`).
+      - `fullweek_weekday:<1-4>:<day>:<month>[:<offset>]`: Computes `days_in_first_week = 8 - first_weekday` (`Mon=1 .. Sun=7`), selects the `<n>`-th occurrence when `days_in_first_week > 3` and the `(<n>+1)`-th when `<= 3`, then applies the optional signed `<offset>` (omitted when `0`). Supports Corato's *San Cataldo* patronal feast across Saturday (`:-1`), Sunday (`0`), and Monday (`:+1`) (e.g., `fullweek_weekday:3:sun:8` → `2026-08-23`, `2027-08-22`, `2028-08-20`; `:+1` → `2026-08-24`, `2027-08-23`, `2028-08-21`).
+    - **Integration Points**: Centralized `Holiday::matches_date(NaiveDate)` transparently powers conflict/holiday warning detection (`src/conflicts.rs`), course cloning skip logic, end-date projection, auto-distribute, start/block shifts, and Master/Course/Matrix calendar highlighting. The **Settings → Holidays & Closures** page (`/holidays`) provides a 5-option **Recurrence Type** modal with live 3-year JS date preview, current-year resolved date badges in the table, **Search**, **Recurrence** filter (`All / Every year / Movable Rule / One-off`), **Export CSV**, **Columns** popover, and filtered **Print / PDF** output.
+    - **Architectural Trade-off**: Keeping rule formulas as typed, hard-coded pure-Rust enum variants keeps the application zero-extra-crate, single-binary, fast, and immune to admin syntax errors; introducing a brand-new calendar formula requires adding a Rust `match` arm + UI option and rebuilding the binary.
 
 ---
 

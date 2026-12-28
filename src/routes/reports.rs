@@ -272,7 +272,7 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
     .unwrap_or_else(|| "Course Scheduler".to_string());
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(pool)

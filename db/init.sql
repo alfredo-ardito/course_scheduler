@@ -67,6 +67,7 @@ CREATE TABLE holidays (
     end_month INT NULL CHECK (end_month IS NULL OR end_month BETWEEN 1 AND 12),
     end_year INT NULL,
     is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+    rule TEXT NULL,
     CONSTRAINT holiday_year_check CHECK (
         (is_recurring = TRUE AND year IS NULL)
         OR (is_recurring = FALSE AND year IS NOT NULL)
@@ -84,11 +85,15 @@ CREATE TABLE holidays (
 
 CREATE UNIQUE INDEX idx_holidays_recurring
     ON holidays (month, day)
-    WHERE is_recurring = TRUE;
+    WHERE is_recurring = TRUE AND rule IS NULL;
 
 CREATE UNIQUE INDEX idx_holidays_specific
     ON holidays (year, month, day)
-    WHERE is_recurring = FALSE;
+    WHERE is_recurring = FALSE AND rule IS NULL;
+
+CREATE UNIQUE INDEX idx_holidays_rule
+    ON holidays (rule)
+    WHERE rule IS NOT NULL;
 
 CREATE TABLE host_companies (
     id BIGSERIAL PRIMARY KEY,

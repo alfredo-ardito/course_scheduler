@@ -4,15 +4,51 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, Local, NaiveDate};
+use sqlx::PgPool;
 
 use crate::{
     audit,
     auth::AuthUser,
     errors::AppError,
+    holiday_rules::HolidayRule,
     models::{CreateHoliday, Holiday, UpdateHoliday},
     AppState,
 };
+
+pub async fn ensure_rule_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("ALTER TABLE holidays ADD COLUMN IF NOT EXISTS rule TEXT NULL")
+        .execute(pool)
+        .await?;
+    sqlx::query("DROP INDEX IF EXISTS idx_holidays_recurring")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "CREATE UNIQUE INDEX idx_holidays_recurring
+         ON holidays (month, day)
+         WHERE is_recurring = TRUE AND rule IS NULL",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query("DROP INDEX IF EXISTS idx_holidays_specific")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "CREATE UNIQUE INDEX idx_holidays_specific
+         ON holidays (year, month, day)
+         WHERE is_recurring = FALSE AND rule IS NULL",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_holidays_rule
+         ON holidays (rule)
+         WHERE rule IS NOT NULL",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -36,18 +72,20 @@ struct NormalizedHoliday {
     end_month: Option<i32>,
     end_year: Option<i32>,
     is_recurring: bool,
+    rule: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn validate_holiday_fields(
     name: &str,
-    day: i32,
-    month: i32,
+    day: Option<i32>,
+    month: Option<i32>,
     year: Option<i32>,
     end_day: Option<i32>,
     end_month: Option<i32>,
     end_year: Option<i32>,
     is_recurring: bool,
+    rule: Option<&str>,
 ) -> Result<NormalizedHoliday, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -55,6 +93,37 @@ fn validate_holiday_fields(
             "Holiday name/description is required.".to_string(),
         ));
     }
+
+    if let Some(raw_rule) = rule.map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = HolidayRule::parse(raw_rule).map_err(AppError::BadRequest)?;
+        let canonical = parsed.canonical();
+        let ref_year = Local::now().date_naive().year();
+        let resolved = parsed
+            .resolve(ref_year)
+            .or_else(|| parsed.resolve(ref_year + 1));
+        let (r_day, r_month) = resolved
+            .map(|d| (d.day() as i32, d.month() as i32))
+            .unwrap_or((1, 1));
+        return Ok(NormalizedHoliday {
+            name: trimmed.to_string(),
+            day: r_day,
+            month: r_month,
+            year: None,
+            end_day: None,
+            end_month: None,
+            end_year: None,
+            is_recurring: true,
+            rule: Some(canonical),
+        });
+    }
+
+    let month = month.ok_or_else(|| {
+        AppError::BadRequest("Month must be between 1 and 12.".to_string())
+    })?;
+    let day = day.ok_or_else(|| {
+        AppError::BadRequest("Day must be between 1 and 31.".to_string())
+    })?;
+
     if !(1..=12).contains(&month) {
         return Err(AppError::BadRequest(
             "Month must be between 1 and 12.".to_string(),
@@ -150,14 +219,15 @@ fn validate_holiday_fields(
         end_month: norm_end_month,
         end_year: norm_end_year,
         is_recurring,
+        rule: None,
     })
 }
 
 async fn list_holidays(State(state): State<AppState>) -> Result<Json<Vec<Holiday>>, AppError> {
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
-         ORDER BY is_recurring DESC, year ASC NULLS FIRST, month ASC, day ASC, id ASC",
+         ORDER BY (rule IS NOT NULL) DESC, is_recurring DESC, year ASC NULLS FIRST, month ASC, day ASC, id ASC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -170,7 +240,7 @@ async fn get_holiday(
     Path(id): Path<i64>,
 ) -> Result<Json<Holiday>, AppError> {
     let holiday = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE id = $1",
     )
@@ -195,14 +265,15 @@ async fn create_holiday(
         payload.end_month,
         payload.end_year,
         payload.is_recurring,
+        payload.rule.as_deref(),
     )?;
 
     let mut tx = state.pool.begin().await?;
 
     let holiday = sqlx::query_as::<_, Holiday>(
-        "INSERT INTO holidays (name, day, month, year, end_day, end_month, end_year, is_recurring)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring",
+        "INSERT INTO holidays (name, day, month, year, end_day, end_month, end_year, is_recurring, rule)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule",
     )
     .bind(&norm.name)
     .bind(norm.day)
@@ -212,6 +283,7 @@ async fn create_holiday(
     .bind(norm.end_month)
     .bind(norm.end_year)
     .bind(norm.is_recurring)
+    .bind(&norm.rule)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -242,7 +314,7 @@ async fn update_holiday(
     let mut tx = state.pool.begin().await?;
 
     let existing = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays
          WHERE id = $1
          FOR UPDATE",
@@ -254,8 +326,8 @@ async fn update_holiday(
     let old_snapshot = serde_json::to_value(&existing).ok();
 
     let merged_name = payload.name.unwrap_or(existing.name);
-    let merged_day = payload.day.unwrap_or(existing.day);
-    let merged_month = payload.month.unwrap_or(existing.month);
+    let merged_day = payload.day.or(Some(existing.day));
+    let merged_month = payload.month.or(Some(existing.month));
     let merged_recurring = payload.is_recurring.unwrap_or(existing.is_recurring);
     let merged_year = match payload.year {
         Some(y) => y,
@@ -273,6 +345,10 @@ async fn update_holiday(
         Some(v) => v,
         None => existing.end_year,
     };
+    let merged_rule = match payload.rule {
+        Some(r) => r,
+        None => existing.rule,
+    };
 
     let norm = validate_holiday_fields(
         &merged_name,
@@ -283,6 +359,7 @@ async fn update_holiday(
         merged_end_month,
         merged_end_year,
         merged_recurring,
+        merged_rule.as_deref(),
     )?;
 
     let holiday = sqlx::query_as::<_, Holiday>(
@@ -294,9 +371,10 @@ async fn update_holiday(
              end_day      = $5,
              end_month    = $6,
              end_year     = $7,
-             is_recurring = $8
-         WHERE id = $9
-         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring",
+             is_recurring = $8,
+             rule         = $9
+         WHERE id = $10
+         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule",
     )
     .bind(&norm.name)
     .bind(norm.day)
@@ -306,6 +384,7 @@ async fn update_holiday(
     .bind(norm.end_month)
     .bind(norm.end_year)
     .bind(norm.is_recurring)
+    .bind(&norm.rule)
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
@@ -338,7 +417,7 @@ async fn delete_holiday(
     let deleted = sqlx::query_as::<_, Holiday>(
         "DELETE FROM holidays
          WHERE id = $1
-         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring",
+         RETURNING id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule",
     )
     .bind(id)
     .fetch_optional(&mut *tx)

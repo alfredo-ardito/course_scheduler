@@ -3223,6 +3223,32 @@
       color: var(--text-muted);
       white-space: nowrap;
     }
+    .dir-filter-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .dir-filter-label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .dir-select-filter {
+      padding: 0.34rem 0.6rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.45rem;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .dir-select-filter:focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 1px;
+    }
     .alert-close,
     .alert-dismiss-btn {
       flex-shrink: 0;
@@ -4036,6 +4062,7 @@
         const clearBtn = toolbar.querySelector('.dir-search-clear');
         const countBadge = toolbar.querySelector('.dir-count-badge');
         const exportBtn = toolbar.querySelector('[data-dir-export]');
+        const selectFilters = [...toolbar.querySelectorAll('select[data-dir-filter-attr]')];
         const countTpl = toolbar.dataset.countTpl || 'Showing {visible} of {total}';
         const noMatchesText = toolbar.dataset.noMatches || 'No matching records found.';
         const dataRows = [...tbody.querySelectorAll('tr[data-dir-row="1"]')];
@@ -4071,7 +4098,17 @@
           if (clearBtn) clearBtn.hidden = q.length === 0;
           let visible = 0;
           for (const tr of dataRows) {
-            const match = q.length === 0 || rowSearchText(tr).includes(q);
+            let match = q.length === 0 || rowSearchText(tr).includes(q);
+            if (match && selectFilters.length > 0) {
+              for (const sel of selectFilters) {
+                const val = (sel.value || '').trim();
+                const attr = sel.dataset.dirFilterAttr;
+                if (val && attr && tr.dataset[attr] !== val) {
+                  match = false;
+                  break;
+                }
+              }
+            }
             tr.hidden = !match;
             if (match) visible += 1;
           }
@@ -4088,6 +4125,9 @@
         }
 
         searchInput?.addEventListener('input', applyFilter);
+        for (const sel of selectFilters) {
+          sel.addEventListener('change', applyFilter);
+        }
         clearBtn?.addEventListener('click', () => {
           if (!searchInput) return;
           searchInput.value = '';
@@ -4182,6 +4222,8 @@
             const titleText = toolbar.dataset.dirPrintTitle || document.title;
             const genLabel = toolbar.dataset.dirPrintGenerated || 'Generated';
             const filterTpl = toolbar.dataset.dirPrintFilterTpl || 'Filter: "{q}" — {visible} of {total} records';
+            const filteredCountTpl = toolbar.dataset.dirPrintFilteredCountTpl || '{visible} of {total} records';
+            const searchLabel = toolbar.dataset.dirPrintSearchLabel || 'Filter';
             const allTpl = toolbar.dataset.dirPrintAllTpl || 'All records ({total})';
             const rawQ = (searchInput?.value || '').trim();
 
@@ -4193,9 +4235,31 @@
             const min = String(now.getMinutes()).padStart(2, '0');
             const ts = `${dd}-${mm}-${yyyy} ${hh}:${min}`;
 
-            const filterSummary = rawQ
-              ? filterTpl.replace('{q}', rawQ).replace('{visible}', String(visibleCount)).replace('{total}', String(total))
-              : allTpl.replace('{total}', String(total));
+            const activeSelectParts = [];
+            for (const sel of selectFilters) {
+              const val = (sel.value || '').trim();
+              if (!val) continue;
+              const optLabel = sel.options[sel.selectedIndex]?.textContent?.trim() || val;
+              const fLabel = sel.dataset.dirFilterLabel || '';
+              activeSelectParts.push(fLabel ? `${fLabel}: ${optLabel}` : optLabel);
+            }
+
+            let filterSummary;
+            if (activeSelectParts.length === 0 && !rawQ) {
+              filterSummary = allTpl.replace('{total}', String(total));
+            } else if (activeSelectParts.length === 0) {
+              filterSummary = filterTpl
+                .replace('{q}', rawQ)
+                .replace('{visible}', String(visibleCount))
+                .replace('{total}', String(total));
+            } else {
+              const parts = [...activeSelectParts];
+              if (rawQ) parts.push(`${searchLabel}: "${rawQ}"`);
+              const countStr = filteredCountTpl
+                .replace('{visible}', String(visibleCount))
+                .replace('{total}', String(total));
+              filterSummary = `${parts.join(' | ')} — ${countStr}`;
+            }
 
             printHeader.innerHTML = '';
             const hEl = document.createElement('div');

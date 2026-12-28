@@ -260,10 +260,18 @@ pub struct Holiday {
     pub end_month: Option<i32>,
     pub end_year: Option<i32>,
     pub is_recurring: bool,
+    #[serde(default)]
+    pub rule: Option<String>,
 }
 
 impl Holiday {
     pub fn matches_date(&self, d: NaiveDate) -> bool {
+        if let Some(ref rule) = self.rule {
+            if !rule.trim().is_empty() {
+                return crate::holiday_rules::matches_rule(rule, d);
+            }
+        }
+
         let start_md = (self.month as u32, self.day as u32);
         let cur_md = (d.month(), d.day());
 
@@ -305,14 +313,18 @@ impl Holiday {
 #[derive(Debug, Deserialize)]
 pub struct CreateHoliday {
     pub name: String,
-    pub day: i32,
-    pub month: i32,
+    #[serde(default)]
+    pub day: Option<i32>,
+    #[serde(default)]
+    pub month: Option<i32>,
     pub year: Option<i32>,
     pub end_day: Option<i32>,
     pub end_month: Option<i32>,
     pub end_year: Option<i32>,
     #[serde(default)]
     pub is_recurring: bool,
+    #[serde(default)]
+    pub rule: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -329,6 +341,8 @@ pub struct UpdateHoliday {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub end_year: Option<Option<i32>>,
     pub is_recurring: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub rule: Option<Option<String>>,
 }
 
 // --- Courses & Enrollments ---

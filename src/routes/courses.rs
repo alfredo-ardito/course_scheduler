@@ -143,7 +143,7 @@ pub async fn calculate_projected_end_date(
     }
 
     let all_holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(pool)
@@ -1218,7 +1218,7 @@ async fn auto_distribute_course(
     }
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)
@@ -1706,7 +1706,7 @@ async fn bulk_schedule_course(
     }
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)
@@ -2271,7 +2271,7 @@ async fn shift_block_course(
     .await?;
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)
@@ -3479,7 +3479,7 @@ async fn shift_course_start(
     .await?;
 
     let holidays = sqlx::query_as::<_, Holiday>(
-        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+        "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
     )
     .fetch_all(&mut *tx)
@@ -3969,7 +3969,7 @@ async fn clone_course(
         if !orig_lessons.is_empty() {
             let holidays = if skip_holidays_weekends {
                 sqlx::query_as::<_, Holiday>(
-                    "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring
+                    "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
                      FROM holidays",
                 )
                 .fetch_all(&mut *tx)
@@ -4076,17 +4076,32 @@ mod clone_tests {
         // New start: Thu 2026-12-24 -> +2 days = Sat Dec 26 (weekend + St Stephen),
         // Dec 27 = Sun -> advances to Mon Dec 28; +3 days = Sun Dec 27 -> advances past Dec 28 to Tue Dec 29
         let new_start = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
-        let holidays = vec![Holiday {
-            id: 1,
-            name: "Christmas".to_string(),
-            day: 25,
-            month: 12,
-            year: None,
-            end_day: Some(26),
-            end_month: Some(12),
-            end_year: None,
-            is_recurring: true,
-        }];
+        let holidays = vec![
+            Holiday {
+                id: 1,
+                name: "Christmas".to_string(),
+                day: 25,
+                month: 12,
+                year: None,
+                end_day: Some(26),
+                end_month: Some(12),
+                end_year: None,
+                is_recurring: true,
+                rule: None,
+            },
+            Holiday {
+                id: 2,
+                name: "Pasquetta".to_string(),
+                day: 6,
+                month: 4,
+                year: None,
+                end_day: None,
+                end_month: None,
+                end_year: None,
+                is_recurring: true,
+                rule: Some("easter:+1".to_string()),
+            },
+        ];
 
         let (map, shifted) = compute_cloned_date_map(
             &[anchor, d2, d3],
@@ -4100,5 +4115,49 @@ mod clone_tests {
         assert_eq!(map[&d2], NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
         assert_eq!(map[&d3], NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
         assert_eq!(shifted, 2);
+    }
+
+    #[test]
+    fn clone_skips_movable_pasquetta_holiday() {
+        let anchor = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 3, 4).unwrap(); // +3 days
+
+        // New start: Fri 2026-04-03 -> +3 days = Mon 2026-04-06 (Pasquetta via easter:+1) -> advances to Tue 2026-04-07
+        let new_start = NaiveDate::from_ymd_opt(2026, 4, 3).unwrap();
+        let holidays = vec![Holiday {
+            id: 2,
+            name: "Pasquetta".to_string(),
+            day: 6,
+            month: 4,
+            year: None,
+            end_day: None,
+            end_month: None,
+            end_year: None,
+            is_recurring: true,
+            rule: Some("easter:+1".to_string()),
+        }];
+
+        let (map, shifted) = compute_cloned_date_map(
+            &[anchor, d2],
+            anchor,
+            new_start,
+            true,
+            &holidays,
+        );
+        assert_eq!(map[&anchor], NaiveDate::from_ymd_opt(2026, 4, 3).unwrap());
+        assert_eq!(map[&d2], NaiveDate::from_ymd_opt(2026, 4, 7).unwrap());
+        assert_eq!(shifted, 1);
+
+        // And in 2027, Pasquetta is Mon 2027-03-29 -> advances to Tue 2027-03-30
+        let new_start_2027 = NaiveDate::from_ymd_opt(2027, 3, 26).unwrap();
+        let (map27, shifted27) = compute_cloned_date_map(
+            &[anchor, d2],
+            anchor,
+            new_start_2027,
+            true,
+            &holidays,
+        );
+        assert_eq!(map27[&d2], NaiveDate::from_ymd_opt(2027, 3, 30).unwrap());
+        assert_eq!(shifted27, 1);
     }
 }

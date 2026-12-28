@@ -244,7 +244,7 @@
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
-        <li><strong>Festività (<a href="/holidays">/holidays</a>):</strong> gestisce sia festività ricorrenti ogni anno (es. 25-12 Natale, 10-08 – 21-08 chiusura estiva) sia chiusure specifiche per un anno. Supporta giorni singoli e intervalli <em>Da &rarr; A</em> (anche a cavallo d'anno, es. 20-12 – 06-01), automaticamente saltati dal calcolo fine corso, dalla distribuzione automatica e dallo spostamento blocchi. Adotta il layout a tutta larghezza con pulsante <strong>+ Aggiungi Festività / Chiusura</strong> in finestra modale, barra di ricerca istantanea, <strong>Esporta CSV</strong> (<code>holidays_YYYY-MM-DD.csv</code>) e pulsanti in linea <strong>Modifica</strong> ed <strong>Elimina</strong>.</li>
+        <li><strong>Festività (<a href="/holidays">/holidays</a>):</strong> gestisce festività fisse ricorrenti ogni anno (es. 25-12 Natale, 10-08 – 21-08 chiusura estiva), chiusure occasionali (giorno singolo o intervallo <em>Da &rarr; A</em> anche a cavallo d'anno) e <strong>regole mobili</strong> (vedi <a href="#movable-holidays"><em>Regole per Festività Mobili</em></a> sotto). Adotta il layout a tutta larghezza con pulsante <strong>+ Aggiungi Festività / Chiusura</strong> in finestra modale, barra di ricerca istantanea, filtro <strong>Ricorrenza</strong> (<em>Tutti / Annuale / Regola mobile / Occasionale</em>), <strong>Esporta CSV</strong> (<code>holidays_YYYY-MM-DD.csv</code>), popover <strong>Colonne</strong>, <strong>Stampa / PDF</strong> (stampa solo le righe filtrate con intestazione dedicata e riepilogo filtri) e pulsanti in linea <strong>Modifica</strong> ed <strong>Elimina</strong>.</li>
         <li><strong>Personale, Materie, Aule, Allievi, Aziende Ospitanti Stage, Ente e Utenti:</strong> nella barra in alto le anagrafiche sono raggruppate sotto <strong>Anagrafiche &#9662;</strong> (<em>Personale</em>, <em>Materie</em>, <em>Aule</em>, <em>Allievi</em> e <a href="/host-companies"><em>Aziende Ospitanti Stage</em></a>) e le configurazioni sotto <strong>Impostazioni &#9662;</strong> (<em>Festività</em>, <em>Ente</em>, <em>Cambia password</em>, <em>Sicurezza / 2FA</em> e, per gli admin, <em>Utenti</em>, <em>Backup e ripristino</em>, <em>Registro attività</em> e <a href="/settings/email-logs"><em>Registro Email</em></a>); su schermi mobili tutte le sezioni sono accessibili dal menu a discesa <strong>&#9776;</strong>.</li>
         <li><strong>Ricerca rapida, Stampa / PDF con selezione colonne, Importa CSV ed Esporta CSV sulle Anagrafiche (layout a tutta larghezza):</strong> tutte le cinque tabelle delle anagrafiche (<a href="/employees">Personale</a>, <a href="/subjects">Materie e Moduli</a>, <a href="/classrooms">Aule e Laboratori</a>, <a href="/students">Allievi</a> e <a href="/host-companies">Aziende Ospitanti Stage</a>) adottano un layout a tutta larghezza con pulsante <strong>+ Aggiungi</strong> in finestra modale nell'intestazione, azioni in linea ancorate a destra, barra di ricerca istantanea lato client (con pulsante <code>&times;</code> e contatore <em>Mostrati X di Y</em>) e pulsante <strong>Esporta CSV</strong> (scarica solo le righe visibili/filtrate in UTF-8 con BOM senza la colonna <em>Azioni</em>). Accanto a <em>Esporta CSV</em> sono presenti il popover <strong>Colonne</strong> (per scegliere quali colonne dati includere nel report, con la colonna <em>Azioni</em> sempre esclusa in stampa) e il pulsante <strong>Stampa / PDF</strong>, che stampa solo le righe attualmente visibili/filtrate aggiungendo un'intestazione dedicata con titolo della pagina, data/ora di generazione e riepilogo del filtro attivo. Su <a href="/students">Allievi</a> e <a href="/employees">Personale</a> gli utenti <strong>ADMIN</strong> dispongono inoltre del pulsante <strong>Importa CSV</strong> con modale in due fasi (supporto UTF-8/BOM e separatore <code>,</code> o <code>;</code>, tabella di anteprima con evidenziazione di email duplicate o campi obbligatori mancanti e importazione transazionale con registrazione nel Log Audit); barra di navigazione, pulsanti <em>+ Aggiungi</em>, barra strumenti e colonna <em>Azioni</em> sono nascosti automaticamente in stampa.</li>
         <li><strong>Registro Email in sola lettura e Verifica SMTP (solo ADMIN, <a href="/settings/email-logs">/settings/email-logs</a>):</strong> mostra gli ultimi 100 invii registrati (<em>Inviata il</em>, <em>Destinatario</em>, <em>Tipo</em>, <em>Contesto</em>, <em>Oggetto</em>, <em>Stato</em> e <em>Errore</em>), con filtri <em>Tutti / Inviata / Fallita</em>, filtro per tipo, barra di ricerca rapida, <strong>Esporta CSV</strong> e il pannello <strong>Verifica SMTP — Invia Email di Prova</strong> per testare subito la consegna email (registrata come tipo <code>smtp_test</code>).</li>
@@ -265,6 +265,68 @@
         <li><strong>Backup e ripristino database (solo ADMIN):</strong> il database PostgreSQL persiste i dati in <code>./persist/pgdata</code> e i backup SQL compressi generati con <code>./backup.sh</code> vengono salvati fuori da Git in <code>./persist/backups/</code>. Da <strong>Impostazioni &#9662; &rarr; <a href="/admin/backup-restore">Backup e ripristino</a></strong> gli utenti <strong>ADMIN</strong> possono scaricare un dump compresso <code>.sql.gz</code> (ripristinabile anche da terminale con <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) oppure caricare un file <code>.sql.gz</code> o <code>.sql</code> per ripristinare il database in transazione atomica: il sistema richiede di digitare <code>RESTORE</code>, verifica la validità dell'archivio prima di toccare i dati e salva automaticamente uno snapshot di sicurezza pre-ripristino.</li>
         <li><strong>Log Audit / Registro attività (solo ADMIN):</strong> da <strong>Impostazioni &#9662; &rarr; <a href="/settings/audit-logs">Log Audit</a></strong> (<code>/settings/audit-logs</code>, vista in sola lettura a tutta larghezza con gli ultimi 200 eventi per pagina, filtro per intervallo date, barra di ricerca istantanea e pulsante <strong>Esporta CSV</strong> UTF-8 con BOM che scarica <code>audit_logs_YYYY-MM-DD.csv</code>) gli amministratori possono consultare chi ha modificato cosa e quando su corsi (inclusa la duplicazione), calendario (auto-distribuzione, spostamenti, scambi, sostituzioni, eliminazioni), anagrafiche (incluse le importazioni CSV), utenti, cambi password e operazioni di backup/ripristino (senza mai salvare password o hash).</li>
       </ul>
+      <h3 id="movable-holidays" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Regole per Festività Mobili (Impostazioni &rarr; Festività e Chiusure)</h3>
+      <p>Le <strong>festività mobili</strong> si salvano <strong>una sola volta</strong> come formula e vengono calcolate automaticamente per ogni anno passato e futuro durante la visualizzazione dei calendari, il controllo dei conflitti/avvisi, la proiezione fine corso, la distribuzione automatica e la duplicazione dei corsi.</p>
+      <ul>
+        <li><strong>Descrizione Festività:</strong> nome mostrato nei calendari e nei report (es. <em>Pasqua</em>, <em>Pasquetta</em>, <em>San Cataldo</em>).</li>
+        <li><strong>Tipo di ricorrenza:</strong>
+          <ol style="margin-top:0.3rem;">
+            <li><strong>Data fissa annuale</strong> — stesso giorno e mese ogni anno (<code>GG-MM</code>, singolo giorno o intervallo).</li>
+            <li><strong>Data / periodo occasionale</strong> — data di un singolo anno o intervallo di chiusura su più giorni.</li>
+            <li><strong>Pasqua / scostamento da Pasqua</strong> — calcolata dalla Domenica di Pasqua gregoriana più lo scostamento in giorni (con pulsanti rapidi <code>0 · Pasqua</code> e <code>+1 · Pasquetta</code>).</li>
+            <li><strong>Feste Locali con &quot;Ordine del Mese&quot;</strong> — <em>n</em>-esimo (o ultimo) giorno della settimana di un mese (es. 3ª Domenica di Agosto), più scostamento opzionale in giorni.</li>
+            <li><strong>San Cataldo 3ª/4ª settimana (1ª sett. &gt; 3 giorni)</strong> — regola patronale di Corato: 3° giorno della settimana se la 1ª settimana del mese (Lun–Dom) ha più di 3 giorni, altrimenti 4° giorno della settimana, più scostamento opzionale in giorni.</li>
+          </ol>
+        </li>
+        <li><strong>Ordine nel mese / Giorno della settimana / Mese:</strong> definiscono la data base nel mese per le due regole di feste locali.</li>
+        <li><strong>Scostamento (giorni):</strong> numero intero con segno applicato dopo la data base (<code>0</code> = stesso giorno, <code>-1</code> = giorno precedente / sabato, <code>+1</code> = giorno successivo / lunedì).</li>
+        <li><strong>Anteprima prossimi 3 anni:</strong> mostra in tempo reale le tre date calcolate (<code>gg-mm-aaaa</code>) prima di salvare.</li>
+      </ul>
+      <div class="table-wrap" style="margin:0.65rem 0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Festività</th>
+              <th>Tipo di ricorrenza</th>
+              <th>Parametri / Scostamento</th>
+              <th>Date calcolate (2026 / 2027 / 2028)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Pasqua</strong></td>
+              <td>Pasqua / scostamento da Pasqua</td>
+              <td>Scostamento <code>0</code></td>
+              <td><code>05-04-2026</code>, <code>28-03-2027</code>, <code>16-04-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>Pasquetta</strong></td>
+              <td>Pasqua / scostamento da Pasqua</td>
+              <td>Scostamento <code>+1</code></td>
+              <td><code>06-04-2026</code>, <code>29-03-2027</code>, <code>17-04-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Sabato</strong></td>
+              <td>San Cataldo 3ª/4ª settimana (1ª sett. &gt; 3 giorni)</td>
+              <td>Dom, Ago, Scostamento <code>-1</code></td>
+              <td><code>22-08-2026</code>, <code>21-08-2027</code>, <code>19-08-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Domenica</strong></td>
+              <td>San Cataldo 3ª/4ª settimana (1ª sett. &gt; 3 giorni)</td>
+              <td>Dom, Ago, Scostamento <code>0</code></td>
+              <td><code>23-08-2026</code>, <code>22-08-2027</code>, <code>20-08-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Lunedì</strong></td>
+              <td>San Cataldo 3ª/4ª settimana (1ª sett. &gt; 3 giorni)</td>
+              <td>Dom, Ago, Scostamento <code>+1</code></td>
+              <td><code>24-08-2026</code>, <code>23-08-2027</code>, <code>21-08-2028</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:0.88rem;color:var(--text-muted);"><em>Nota:</em> ogni giorno di una festa su più giornate (es. Sabato, Domenica e Lunedì) va inserito come riga separata. Il pulsante <strong>Stampa / PDF</strong> nella pagina Festività rispetta automaticamente i filtri attivi di <strong>Ricerca</strong>, <strong>Ricorrenza</strong> e selezione <strong>Colonne</strong>.</p>
       <h3 id="audit-log" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Verifica delle modifiche passate (Registro attività)</h3>
       <p>Per verificare cosa è stato modificato in un giorno specifico (ad esempio ieri) e da quale utente:</p>
       <ol>
@@ -520,7 +582,7 @@
         <a href="#top" class="help-back-top">{{ tr.t("help.back_top") }} &uarr;</a>
       </h2>
       <ul>
-        <li><strong>Holidays (<a href="/holidays">/holidays</a>):</strong> supports both annual recurring holidays (e.g. 25-12 Christmas, 10-08 – 21-08 summer closure) and specific-year closures, either single days or <em>From &rarr; To</em> ranges (including year-wrap ranges like 20-12 – 06-01). All active-day calculations automatically skip configured holidays. Uses the unified full-width table layout with a header <strong>+ Add Holiday / Closure</strong> modal, instant client-side search bar, <strong>Export CSV</strong> (<code>holidays_YYYY-MM-DD.csv</code>), and inline <strong>Edit</strong> and <strong>Delete</strong> actions.</li>
+        <li><strong>Holidays (<a href="/holidays">/holidays</a>):</strong> supports fixed annual recurring holidays (e.g. 25-12 Christmas, 10-08 – 21-08 summer closure), one-off specific-year closures (single days or <em>From &rarr; To</em> ranges including year-wrap ranges), and <strong>movable holiday rules</strong> (see <a href="#movable-holidays"><em>Movable Holiday Rules</em></a> below). Uses the unified full-width table layout with a header <strong>+ Add Holiday / Closure</strong> modal, instant client-side search bar, <strong>Recurrence</strong> filter (<em>All / Every year / Movable Rule / One-off</em>), <strong>Export CSV</strong> (<code>holidays_YYYY-MM-DD.csv</code>), <strong>Columns</strong> popover, <strong>Print / PDF</strong> (prints only matching filtered rows with a dedicated print header and active filter summary), and inline <strong>Edit</strong> and <strong>Delete</strong> actions.</li>
         <li><strong>Directory &amp; Settings Navigation:</strong> master records are grouped under <strong>Directory &#9662;</strong> (<em>Employees</em>, <em>Subjects</em>, <em>Classrooms</em>, <em>Students</em>, and <a href="/host-companies"><em>Stage Host Companies</em></a>) and configuration under <strong>Settings &#9662;</strong> (<em>Holidays</em>, <em>School</em>, <em>Change Password</em>, <em>Security / 2FA</em>, plus <em>Users</em>, <em>Backup &amp; Restore</em>, <em>Audit Log</em>, and <a href="/settings/email-logs"><em>Email Logs</em></a> for admins) in the top navbar; on mobile screens all grouped links and logout are accessible via the <strong>&#9776;</strong> hamburger menu.</li>
         <li><strong>Directory Search, Print / PDF Reports, CSV Import &amp; CSV Export:</strong> all five Directory tables (<a href="/employees">Staff</a>, <a href="/subjects">Subjects &amp; Modules</a>, <a href="/classrooms">Classrooms &amp; Labs</a>, <a href="/students">Students</a>, and <a href="/host-companies">Stage Host Companies</a>) share a unified full-width layout with a header <strong>+ Add</strong> modal button, sticky-right inline action buttons, an instant client-side search bar (with clear <code>&times;</code> button and live <em>Showing X of Y</em> badge), and an <strong>Export CSV</strong> button (downloads currently visible/filtered rows as UTF-8 with BOM excluding <em>Actions</em>). Next to <em>Export CSV</em>, a <strong>Columns</strong> popover lets you pick which data columns appear in the printed report (<em>Actions</em> is always excluded), and <strong>Print / PDF</strong> prints only the currently visible filtered rows with a clean print header displaying the page title, generated date/time, and active filter summary. On <a href="/students">Students</a> and <a href="/employees">Staff</a>, <strong>ADMIN</strong> users also have an <strong>Import CSV</strong> button opening a two-step modal (UTF-8/BOM with <code>,</code> or <code>;</code> auto-detection, live preview table flagging duplicate emails or missing required fields, and transactional import recorded in Audit Logs); navbar, <em>+ Add</em> buttons, toolbar controls, and <em>Actions</em> columns are hidden automatically in Print Preview.</li>
         <li><strong>Read-Only Email Delivery Log &amp; SMTP Health Check (ADMIN only, <a href="/settings/email-logs">/settings/email-logs</a>):</strong> displays the latest 100 email attempts (<em>Sent At</em>, <em>Recipient</em>, <em>Type</em>, <em>Context</em>, <em>Subject</em>, <em>Status</em>, and <em>Error</em>) with <em>All / Sent / Failed</em> status filtering, type filtering, quick client-side search, <strong>Export CSV</strong>, and an <strong>SMTP Health Check — Send Test Email</strong> panel to verify SMTP delivery on demand (logged as <code>smtp_test</code>).</li>
@@ -541,6 +603,68 @@
         <li><strong>Database Backup &amp; Restore (ADMIN only):</strong> PostgreSQL data persists locally in <code>./persist/pgdata</code>, and compressed SQL dumps created via <code>./backup.sh</code> are stored safely outside Git in <code>./persist/backups/</code>. Under <strong>Settings &#9662; &rarr; <a href="/admin/backup-restore">Backup &amp; Restore</a></strong>, <strong>ADMIN</strong> users can download a compressed <code>.sql.gz</code> dump (also restorable via CLI with <code>gunzip -c backup.sql.gz | psql "$DATABASE_URL"</code>) or upload a <code>.sql.gz</code> / <code>.sql</code> file to restore atomically: the server requires typing <code>RESTORE</code>, verifies archive integrity before touching the database, and automatically saves a pre-restore safety snapshot.</li>
         <li><strong>Audit Logs (ADMIN only):</strong> under <strong>Settings &#9662; &rarr; <a href="/settings/audit-logs">Audit Logs</a></strong> (<code>/settings/audit-logs</code>, read-only full-width table showing the latest 200 events per page with date-range filtering, instant client-side search, live count badge, and filtered UTF-8 BOM <strong>Export CSV</strong> downloading <code>audit_logs_YYYY-MM-DD.csv</code>), administrators can review who changed what and when across courses (including cloning), schedule operations (auto-distribute, shifts, swaps, staff replacements, deletions), directory records (including bulk CSV imports), user lifecycle/password events, and database backups/restores (passwords and hashes are never logged).</li>
       </ul>
+      <h3 id="movable-holidays" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Movable Holiday Rules (Settings &rarr; Holidays &amp; Closures)</h3>
+      <p><strong>Movable holidays</strong> are saved <strong>once</strong> as a formula and automatically calculated for every past and future year when viewing calendars, checking scheduling conflicts/warnings, projecting course end dates, auto-distributing, or cloning courses.</p>
+      <ul>
+        <li><strong>Holiday Description:</strong> name shown on calendars and reports (e.g., <em>Pasqua</em>, <em>Pasquetta</em>, <em>San Cataldo</em>).</li>
+        <li><strong>Recurrence Type:</strong>
+          <ol style="margin-top:0.3rem;">
+            <li><strong>Fixed annual date</strong> — same month and day every year (<code>DD-MM</code>, single day or range).</li>
+            <li><strong>One-off date / range</strong> — specific-year date or multi-day closure range.</li>
+            <li><strong>Easter / Easter offset</strong> — computed from Gregorian Easter Sunday plus the signed day offset (with quick presets <code>0 · Easter Sunday</code> and <code>+1 · Easter Monday</code>).</li>
+            <li><strong>Feste Locali con &quot;Ordine del Mese&quot;</strong> — Nth (or last) weekday of a given month (e.g., 3rd Sunday of August), plus optional day offset.</li>
+            <li><strong>San Cataldo 3rd/4th week (1st wk &gt; 3 days)</strong> — Corato patronal feast rule: 3rd weekday if the 1st week of the month (Mon–Sun) has more than 3 days; otherwise 4th weekday, plus optional day offset.</li>
+          </ol>
+        </li>
+        <li><strong>Ordinal / Weekday / Month:</strong> select the base position in the month for the two local-feast rules.</li>
+        <li><strong>Day Offset:</strong> signed integer applied after the base date (<code>0</code> = same day, <code>-1</code> = day before / Saturday, <code>+1</code> = day after / Monday).</li>
+        <li><strong>Next 3 years preview:</strong> displays the next three resolved dates (<code>dd-mm-yyyy</code>) live before saving.</li>
+      </ul>
+      <div class="table-wrap" style="margin:0.65rem 0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Holiday</th>
+              <th>Recurrence Type</th>
+              <th>Settings / Offset</th>
+              <th>Resolved Dates (2026 / 2027 / 2028)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Pasqua</strong> (Easter Sunday)</td>
+              <td>Easter / Easter offset</td>
+              <td>Offset <code>0</code></td>
+              <td><code>05-04-2026</code>, <code>28-03-2027</code>, <code>16-04-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>Pasquetta</strong> (Easter Monday)</td>
+              <td>Easter / Easter offset</td>
+              <td>Offset <code>+1</code></td>
+              <td><code>06-04-2026</code>, <code>29-03-2027</code>, <code>17-04-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Saturday</strong></td>
+              <td>San Cataldo 3rd/4th week (1st wk &gt; 3 days)</td>
+              <td>Sun, Aug, Offset <code>-1</code></td>
+              <td><code>22-08-2026</code>, <code>21-08-2027</code>, <code>19-08-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Sunday</strong></td>
+              <td>San Cataldo 3rd/4th week (1st wk &gt; 3 days)</td>
+              <td>Sun, Aug, Offset <code>0</code></td>
+              <td><code>23-08-2026</code>, <code>22-08-2027</code>, <code>20-08-2028</code></td>
+            </tr>
+            <tr>
+              <td><strong>San Cataldo — Monday</strong></td>
+              <td>San Cataldo 3rd/4th week (1st wk &gt; 3 days)</td>
+              <td>Sun, Aug, Offset <code>+1</code></td>
+              <td><code>24-08-2026</code>, <code>23-08-2027</code>, <code>21-08-2028</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:0.88rem;color:var(--text-muted);"><em>Note:</em> each day of a multi-day feast (e.g., Saturday, Sunday, and Monday) is entered as its own row. <strong>Print / PDF</strong> on the Holidays page automatically honors the active <strong>Search</strong>, <strong>Recurrence</strong> filter, and <strong>Columns</strong> selection.</p>
       <h3 id="audit-log" style="margin:1rem 0 0.45rem;font-size:1.02rem;color:var(--text);scroll-margin-top:5rem;">Checking Past Changes (Audit Log)</h3>
       <p>To check what changed on a specific day (for example, yesterday) and by whom:</p>
       <ol>
