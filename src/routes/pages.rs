@@ -302,6 +302,9 @@ struct CourseCalendarTemplate {
     available_students: Vec<Student>,
     linked_host_companies: Vec<CourseHostCompanyView>,
     available_host_companies: Vec<HostCompany>,
+    after_lesson_save: String,
+    day_modal_start_time: String,
+    day_modal_end_time: String,
 }
 
 #[derive(Template)]
@@ -1765,6 +1768,16 @@ async fn course_calendar_page(
     let (linked_host_companies, available_host_companies) =
         fetch_host_companies_split(&state.pool, course_id).await?;
 
+    let after_lesson_save: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT after_lesson_save FROM school_settings ORDER BY id ASC LIMIT 1), 'close_modal')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or_else(|_| "close_modal".to_string());
+
+    let day_modal_start_time = header.daily_start_time.clone();
+    let day_modal_end_time = header.default_end_time.clone();
+
     Ok(HtmlTemplate(CourseCalendarTemplate {
         active_nav: "courses",
         current_user,
@@ -1782,6 +1795,9 @@ async fn course_calendar_page(
         available_students,
         linked_host_companies,
         available_host_companies,
+        after_lesson_save,
+        day_modal_start_time,
+        day_modal_end_time,
     }))
 }
 
@@ -1871,7 +1887,7 @@ async fn school_page(
 ) -> Result<impl IntoResponse, AppError> {
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language, after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -1892,6 +1908,7 @@ async fn school_page(
         fax: None,
         email: None,
         default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
     });
 
     Ok(HtmlTemplate(SchoolPageTemplate {
@@ -3026,7 +3043,7 @@ async fn master_calendar_print_page(
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language, after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -3047,6 +3064,7 @@ async fn master_calendar_print_page(
         fax: None,
         email: None,
         default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
     });
     let school_full_address = format_school_address(&school);
 
@@ -3427,7 +3445,7 @@ async fn master_calendar_email_staff(
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language, after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -3450,6 +3468,7 @@ async fn master_calendar_email_staff(
         fax: None,
         email: None,
         default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
     });
     let school_full_address = format_school_address(&school);
     let school_name = if school.name.trim().is_empty() {
@@ -3843,7 +3862,7 @@ async fn load_course_print_dataset(
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language, after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -3864,6 +3883,7 @@ async fn load_course_print_dataset(
         fax: None,
         email: None,
         default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
     });
 
     let school_full_address = format_school_address(&school);
@@ -5864,6 +5884,7 @@ mod master_calendar_tests {
             fax: None,
             email: None,
             default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
         };
         // All Courses print Holland (3-row chip with course name)
         let cal_all = sample_month(Lang::It, "holland", "staff_first", false);
@@ -6056,6 +6077,7 @@ mod master_calendar_tests {
                 fax: None,
                 email: None,
                 default_language: "en".to_string(),
+                after_lesson_save: "close_modal".to_string(),
             },
             school_full_address: String::new(),
             year: 2027,
@@ -6127,6 +6149,7 @@ mod master_calendar_tests {
                 fax: None,
                 email: None,
                 default_language: "en".to_string(),
+                after_lesson_save: "close_modal".to_string(),
             },
             school_full_address: String::new(),
             header: CourseHeaderView {
@@ -6279,6 +6302,7 @@ mod master_calendar_tests {
                 fax: None,
                 email: None,
                 default_language: "en".to_string(),
+                after_lesson_save: "close_modal".to_string(),
             },
             school_full_address: String::new(),
             header: CourseHeaderView {
@@ -6396,6 +6420,7 @@ mod master_calendar_tests {
                 fax: None,
                 email: None,
                 default_language: "it".to_string(),
+        after_lesson_save: "close_modal".to_string(),
             },
             school_full_address: String::new(),
             header: CourseHeaderView {

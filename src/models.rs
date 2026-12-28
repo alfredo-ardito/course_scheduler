@@ -49,6 +49,10 @@ pub enum SessionType {
 
 // --- School Settings ---
 
+fn default_after_lesson_save() -> String {
+    "close_modal".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct SchoolSettings {
     pub id: i64,
@@ -64,6 +68,8 @@ pub struct SchoolSettings {
     pub fax: Option<String>,
     pub email: Option<String>,
     pub default_language: String,
+    #[serde(default = "default_after_lesson_save")]
+    pub after_lesson_save: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,6 +86,8 @@ pub struct UpsertSchoolSettings {
     pub fax: Option<String>,
     pub email: Option<String>,
     pub default_language: Option<String>,
+    #[serde(default)]
+    pub after_lesson_save: Option<String>,
 }
 
 // --- Host Companies ---

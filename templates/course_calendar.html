@@ -85,87 +85,7 @@
   </div>
 </section>
 
-<dialog id="day-modal" closedby="any" aria-labelledby="day-modal-title">
-  <div class="dialog-header">
-    <h1 id="day-modal-title">{{ tr.t("cal.day_modal_title") }}</h1>
-    <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
-    </form>
-  </div>
-
-  <div class="dialog-body">
-    <div id="day-holiday-alert" class="alert alert-warning" style="display:none;"></div>
-    <div id="day-modal-alert" class="alert" role="alert" aria-live="polite"></div>
-
-    <div style="margin-block-end:1.1rem;">
-      <h2 style="margin:0 0 0.5rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
-        {{ tr.t("cal.existing_lessons") }}
-      </h2>
-      <div id="day-existing-lessons"></div>
-    </div>
-
-    <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;">
-
-    <h2 id="sched-form-heading" style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
-      {{ tr.t("cal.add_new_lesson") }}
-    </h2>
-
-    <form id="schedule-form" class="form-grid" action="/api/schedule" method="POST">
-      <input type="hidden" id="sched-date" name="lesson_date">
-      <input type="hidden" id="sched-edit-id" value="">
-
-      <div class="form-row">
-        <div class="field">
-          <label for="sched-start">{{ tr.t("cal.start_time") }} <span aria-hidden="true">*</span></label>
-          <input id="sched-start" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
-        </div>
-        <div class="field">
-          <label for="sched-end">{{ tr.t("cal.end_time") }} <span aria-hidden="true">*</span></label>
-          <input id="sched-end" name="end_time" type="time" value="{{ header.default_end_time }}" required>
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="sched-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-subject" name="subject_id" required>
-          <option value="">{{ tr.t("cal.select_subject") }}</option>
-          {% for s in modal_subjects %}
-          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
-          {% endfor %}
-        </select>
-      </div>
-
-      <div class="field">
-        <label for="sched-employee">{{ tr.t("cal.employee_live") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-employee" name="employee_id" required>
-          <option value="">{{ tr.t("common.loading") }}</option>
-        </select>
-        <span id="employee-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
-      </div>
-
-      <div class="field">
-        <label for="sched-classroom">{{ tr.t("cal.classroom_live") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-classroom" name="classroom_id" required>
-          <option value="">{{ tr.t("common.loading") }}</option>
-        </select>
-        <span id="room-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
-      </div>
-
-      <div class="field">
-        <label for="sched-notes">{{ tr.t("common.notes") }}</label>
-        <input id="sched-notes" name="notes" type="text" placeholder="{{ tr.t("cal.notes_placeholder") }}">
-      </div>
-
-      <div id="sched-conflict-banner" class="sched-conflict-banner" role="alert" aria-live="polite" hidden></div>
-    </form>
-  </div>
-
-  <div class="dialog-footer">
-    <button type="button" id="cancel-day-modal" class="btn btn-secondary">{{ tr.t("common.close") }}</button>
-    <button type="button" id="sched-cancel-edit-btn" class="btn btn-secondary" hidden>{{ tr.t("conflict.cancel_edit") }}</button>
-    <button type="submit" id="sched-submit-btn" form="schedule-form" class="btn btn-primary">{{ tr.t("cal.schedule_submit") }}</button>
-  </div>
-</dialog>
+{% include "partials/schedule_day_modal.html" %}
 
 {% include "partials/edit_course_modal.html" %}
 {% if current_user.is_admin() %}
@@ -628,62 +548,7 @@
   </div>
 </dialog>
 
-<dialog id="slot-collision-dialog" class="shift-dialog" closedby="any" aria-labelledby="slot-collision-title">
-  <div class="dialog-header">
-    <h1 id="slot-collision-title">&#9888; {{ tr.t("coll.title") }}</h1>
-    <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
-    </form>
-  </div>
-  <div class="dialog-body" style="display:grid;gap:0.9rem;">
-    <p style="margin:0;font-size:0.88rem;color:var(--text-muted);">
-      {{ tr.t("coll.subtitle") }}
-      <strong id="coll-slot-label" style="color:var(--text);"></strong>
-    </p>
-    <div id="coll-modal-alert" class="alert" role="alert" aria-live="polite" style="margin:0;"></div>
-
-    <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.75rem 0.85rem;background:var(--surface-muted);">
-      <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-bottom:0.45rem;">
-        {{ tr.t("coll.current_slot") }}
-      </div>
-      <div id="coll-occupying-list" style="display:grid;gap:0.45rem;"></div>
-    </div>
-
-    <div style="display:grid;gap:0.75rem;">
-      <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.8rem 0.9rem;background:var(--surface);">
-        <div style="font-weight:700;font-size:0.92rem;margin-bottom:0.25rem;">{{ tr.t("coll.overwrite_title") }}</div>
-        <p style="margin:0 0 0.5rem;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("coll.overwrite_desc") }}</p>
-        <div id="coll-overwrite-status" style="font-size:0.83rem;"></div>
-      </div>
-
-      <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.8rem 0.9rem;background:var(--surface);">
-        <div style="font-weight:700;font-size:0.92rem;margin-bottom:0.25rem;">{{ tr.t("coll.shift_title") }}</div>
-        <p style="margin:0 0 0.5rem;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("coll.shift_desc") }}</p>
-        <div id="coll-shift-status" style="font-size:0.83rem;margin-bottom:0.5rem;"></div>
-        <div id="coll-shift-summary" style="font-size:0.82rem;color:var(--text-muted);margin-bottom:0.45rem;"></div>
-        <div id="coll-shift-preview-wrap" class="shift-preview-scroll" style="max-block-size:210px;display:none;">
-          <table class="shift-preview-table">
-            <thead>
-              <tr>
-                <th>{{ tr.t("print.col_subject") }}</th>
-                <th>{{ tr.t("print.col_employee") }}</th>
-                <th>{{ tr.t("swap.before") }}</th>
-                <th>{{ tr.t("swap.after") }}</th>
-              </tr>
-            </thead>
-            <tbody id="coll-shift-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="dialog-footer" style="flex-wrap:wrap;">
-    <button type="button" id="cancel-slot-collision" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
-    <button type="button" id="confirm-coll-allow-btn" class="btn btn-secondary">{{ tr.t("conflict.allow_overlap_btn") }}</button>
-    <button type="button" id="confirm-coll-overwrite-btn" class="btn btn-danger">{{ tr.t("coll.overwrite_btn") }}</button>
-    <button type="button" id="confirm-coll-shift-btn" class="btn btn-primary">{{ tr.t("coll.shift_btn") }}</button>
-  </div>
-</dialog>
+{% include "partials/slot_collision_modal.html" %}
 
 <dialog id="replace-employee-dialog" closedby="any" aria-labelledby="replace-employee-title">
   <div class="dialog-header">
@@ -840,6 +705,7 @@
      data-saved-with-warnings="{{ tr.t("conflict.saved_with_warnings") }}"
      data-updated-with-warnings="{{ tr.t("conflict.updated_with_warnings") }}"
      data-updated-ok="{{ tr.t("conflict.updated_ok") }}"
+     data-scheduled-ok="{{ tr.t("conflict.scheduled_ok") }}"
      data-allow-overlap-success="{{ tr.t("conflict.allow_overlap_success") }}"
      data-close-label="{{ tr.t("common.close") }}"
      data-shift-btn="{{ tr.t("shift.btn") }}"
@@ -1584,8 +1450,40 @@
     schedConflictBanner.hidden = false;
   }
 
+  let suppressConflictWarningUntilEdit = false;
+
+  function parseHmToMins(hm) {
+    const parts = String(hm || '').split(':');
+    if (parts.length < 2) return null;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return h * 60 + m;
+  }
+
+  function formatMinsToHm(totalMins) {
+    const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMins));
+    const h = Math.floor(clamped / 60);
+    const m = clamped % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  function computeNextSlot(startTime, endTime) {
+    const s = parseHmToMins(startTime);
+    const e = parseHmToMins(endTime);
+    if (s === null || e === null || e <= s) return { start: startTime, end: endTime };
+    const dur = e - s;
+    const nextStart = Math.min(23 * 60 + 59, e);
+    const nextEnd = Math.min(23 * 60 + 59, nextStart + dur);
+    return { start: formatMinsToHm(nextStart), end: formatMinsToHm(nextEnd) };
+  }
+
   async function checkLiveModalConflicts() {
     if (!schedConflictBanner) return;
+    if (suppressConflictWarningUntilEdit) {
+      renderModalConflictBanner([], false);
+      return;
+    }
     const lessonDate = schedDateInput.value;
     const startTime = schedStartInput.value;
     const endTime = schedEndInput.value;
@@ -1628,6 +1526,7 @@
   }
 
   schedCancelEditBtn?.addEventListener('click', async () => {
+    suppressConflictWarningUntilEdit = false;
     resetLessonEditMode();
     schedStartInput.value = defaultStart;
     schedEndInput.value = defaultEnd;
@@ -1637,6 +1536,7 @@
   });
 
   async function openDayModal(isoDate, holidayName, isActiveWeekday) {
+    suppressConflictWarningUntilEdit = false;
     showAlert('day-modal-alert', '');
     resetLessonEditMode();
     renderModalConflictBanner([], false);
@@ -1689,25 +1589,21 @@
 
       for (const entry of entries) {
         const row = document.createElement('div');
-        row.style.display = 'flex';
-        row.style.justifyContent = 'space-between';
-        row.style.alignItems = 'center';
-        row.style.gap = '0.75rem';
-        row.style.padding = '0.55rem 0.7rem';
-        row.style.borderRadius = '0.45rem';
-        row.style.border = '1px solid var(--border)';
+        row.className = 'day-lesson-card';
         row.style.borderInlineStart = `4px solid ${entry.employee_color || '#4f46e5'}`;
-        row.style.background = 'var(--surface-muted)';
 
         const info = document.createElement('div');
+        info.className = 'day-lesson-info';
         const title = document.createElement('div');
         title.style.fontWeight = '700';
         title.style.fontSize = '0.9rem';
+        title.style.lineHeight = '1.35';
         title.textContent = `${entry.subject_name} (${entry.start_time.slice(0, 5)}–${entry.end_time.slice(0, 5)})`;
 
         const meta = document.createElement('div');
         meta.style.fontSize = '0.82rem';
         meta.style.color = 'var(--text-muted)';
+        meta.style.marginTop = '0.15rem';
         meta.textContent = `${entry.employee_name} · ${entry.classroom_name}` + (entry.notes ? ` · ${entry.notes}` : '');
 
         info.appendChild(title);
@@ -1738,10 +1634,7 @@
         };
 
         const actions = document.createElement('div');
-        actions.style.display = 'flex';
-        actions.style.gap = '0.35rem';
-        actions.style.flexWrap = 'wrap';
-        actions.style.flexShrink = '0';
+        actions.className = 'day-lesson-actions';
 
         const isSwapTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'swap' && activeSwapSrc.id !== entry.id);
         const isShiftTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'shift' && activeSwapSrc.id !== entry.id);
@@ -1812,6 +1705,7 @@
         editBtn.className = 'btn btn-secondary btn-sm';
         editBtn.textContent = `✎ ${SWAP_I18N.editBtn || 'Edit'}`;
         editBtn.addEventListener('click', async () => {
+          suppressConflictWarningUntilEdit = false;
           showAlert('day-modal-alert', '');
           if (schedEditIdInput) schedEditIdInput.value = String(entry.id);
           if (schedFormHeading) {
@@ -1989,19 +1883,30 @@
     }
   }
 
+  schedStartInput.addEventListener('input', () => {
+    suppressConflictWarningUntilEdit = false;
+  });
   schedStartInput.addEventListener('change', () => {
+    suppressConflictWarningUntilEdit = false;
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });
+  schedEndInput.addEventListener('input', () => {
+    suppressConflictWarningUntilEdit = false;
+  });
   schedEndInput.addEventListener('change', () => {
+    suppressConflictWarningUntilEdit = false;
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });
   schedSubjectSelect.addEventListener('change', () => {
+    suppressConflictWarningUntilEdit = false;
     loadAvailability(schedDateInput.value, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value);
   });
   schedEmployeeSelect.addEventListener('change', () => {
+    suppressConflictWarningUntilEdit = false;
     checkLiveModalConflicts();
   });
   schedClassroomSelect.addEventListener('change', () => {
+    suppressConflictWarningUntilEdit = false;
     checkLiveModalConflicts();
   });
 
@@ -2246,29 +2151,68 @@
       }
 
       const warns = Array.isArray(data?.warnings) ? data.warnings : [];
-      if (warns.length > 0) {
-        const prefix = editId > 0
-          ? (SWAP_I18N.updatedWithWarnings || 'Lesson updated with warnings:')
-          : (SWAP_I18N.savedWithWarnings || 'Lesson saved with warnings:');
-        const details = warns.map((w) => `[${w.label}] ${w.detail}`).join(' ');
-        showAlert('day-modal-alert', `${prefix} ${details}`, 'warning');
-        showCalendarActionBanner(prefix, warns.map((w) => w.detail), 'warning');
-      } else {
-        showAlert(
-          'day-modal-alert',
-          editId > 0 ? (SWAP_I18N.updatedOk || 'Lesson updated successfully.') : 'Lesson scheduled successfully.',
-          'success'
-        );
-      }
+      const afterSaveMode = dayModal?.dataset?.afterSave || 'close_modal';
+      const okMsg = editId > 0
+        ? (SWAP_I18N.updatedOk || 'Lesson updated successfully.')
+        : (SWAP_I18N.scheduledOk || 'Lesson scheduled successfully.');
 
       resetLessonEditMode();
       document.getElementById('sched-notes').value = '';
       if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
-      await Promise.all([
-        refreshModalSubjectsDropdown(),
-        loadExistingDayLessons(payload.lesson_date),
-        loadAvailability(payload.lesson_date, payload.start_time, payload.end_time, String(payload.subject_id))
-      ]);
+
+      if (afterSaveMode === 'close_modal') {
+        suppressConflictWarningUntilEdit = false;
+        renderModalConflictBanner([], false);
+        dayModal.close();
+        if (warns.length > 0) {
+          const prefix = editId > 0
+            ? (SWAP_I18N.updatedWithWarnings || 'Lesson updated with warnings:')
+            : (SWAP_I18N.savedWithWarnings || 'Lesson saved with warnings:');
+          showCalendarActionBanner(prefix, warns.map((w) => w.detail), 'warning');
+        } else {
+          showCalendarActionBanner(`${okMsg} (${formatDateIt(payload.lesson_date)})`, [], 'success');
+        }
+        await refreshModalSubjectsDropdown();
+      } else if (afterSaveMode === 'advance_time') {
+        suppressConflictWarningUntilEdit = false;
+        if (warns.length > 0) {
+          const prefix = editId > 0
+            ? (SWAP_I18N.updatedWithWarnings || 'Lesson updated with warnings:')
+            : (SWAP_I18N.savedWithWarnings || 'Lesson saved with warnings:');
+          const details = warns.map((w) => `[${w.label}] ${w.detail}`).join(' ');
+          showAlert('day-modal-alert', `${prefix} ${details}`, 'warning');
+          showCalendarActionBanner(prefix, warns.map((w) => w.detail), 'warning');
+        } else {
+          showAlert('day-modal-alert', okMsg, 'success');
+        }
+        const nextSlot = computeNextSlot(payload.start_time, payload.end_time);
+        schedStartInput.value = nextSlot.start;
+        schedEndInput.value = nextSlot.end;
+        await Promise.all([
+          refreshModalSubjectsDropdown(),
+          loadExistingDayLessons(payload.lesson_date),
+          loadAvailability(payload.lesson_date, nextSlot.start, nextSlot.end, String(payload.subject_id))
+        ]);
+      } else {
+        // keep_open: keep modal open and suppress self-clash warning until user edits a field
+        suppressConflictWarningUntilEdit = true;
+        renderModalConflictBanner([], false);
+        if (warns.length > 0) {
+          const prefix = editId > 0
+            ? (SWAP_I18N.updatedWithWarnings || 'Lesson updated with warnings:')
+            : (SWAP_I18N.savedWithWarnings || 'Lesson saved with warnings:');
+          const details = warns.map((w) => `[${w.label}] ${w.detail}`).join(' ');
+          showAlert('day-modal-alert', `${prefix} ${details}`, 'warning');
+          showCalendarActionBanner(prefix, warns.map((w) => w.detail), 'warning');
+        } else {
+          showAlert('day-modal-alert', okMsg, 'success');
+        }
+        await Promise.all([
+          refreshModalSubjectsDropdown(),
+          loadExistingDayLessons(payload.lesson_date),
+          loadAvailability(payload.lesson_date, payload.start_time, payload.end_time, String(payload.subject_id))
+        ]);
+      }
     } catch (err) {
       showAlert('day-modal-alert', err.message, 'error');
     }

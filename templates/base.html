@@ -1186,6 +1186,34 @@
       display: flex;
       flex-direction: column;
     }
+    #day-modal {
+      max-inline-size: min(640px, calc(100dvw - 2rem));
+    }
+    .day-lesson-card {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: 0.45rem;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      min-inline-size: 0;
+    }
+    .day-lesson-info {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+    .day-lesson-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.375rem;
+      align-items: center;
+      padding-block-start: 0.45rem;
+      border-top: 1px solid var(--border);
+    }
+    .day-lesson-actions .btn {
+      white-space: nowrap;
+    }
     dialog:modal {
       overscroll-behavior: contain;
     }

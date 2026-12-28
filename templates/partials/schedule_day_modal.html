@@ -1,0 +1,81 @@
+<dialog id="day-modal" closedby="any" aria-labelledby="day-modal-title" data-after-save="{{ after_lesson_save }}">
+  <div class="dialog-header">
+    <h1 id="day-modal-title">{{ tr.t("cal.day_modal_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+
+  <div class="dialog-body">
+    <div id="day-holiday-alert" class="alert alert-warning" style="display:none;"></div>
+    <div id="day-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <div style="margin-block-end:1.1rem;">
+      <h2 style="margin:0 0 0.5rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
+        {{ tr.t("cal.existing_lessons") }}
+      </h2>
+      <div id="day-existing-lessons"></div>
+    </div>
+
+    <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;">
+
+    <h2 id="sched-form-heading" style="margin:0 0 0.75rem;font-size:0.95rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">
+      {{ tr.t("cal.add_new_lesson") }}
+    </h2>
+
+    <form id="schedule-form" class="form-grid" action="/api/schedule" method="POST">
+      <input type="hidden" id="sched-date" name="lesson_date">
+      <input type="hidden" id="sched-edit-id" value="">
+
+      <div class="form-row">
+        <div class="field">
+          <label for="sched-start">{{ tr.t("cal.start_time") }} <span aria-hidden="true">*</span></label>
+          <input id="sched-start" name="start_time" type="time" value="{{ day_modal_start_time }}" required>
+        </div>
+        <div class="field">
+          <label for="sched-end">{{ tr.t("cal.end_time") }} <span aria-hidden="true">*</span></label>
+          <input id="sched-end" name="end_time" type="time" value="{{ day_modal_end_time }}" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="sched-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
+        <select id="sched-subject" name="subject_id" required>
+          <option value="">{{ tr.t("cal.select_subject") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sched-employee">{{ tr.t("cal.employee_live") }} <span aria-hidden="true">*</span></label>
+        <select id="sched-employee" name="employee_id" required>
+          <option value="">{{ tr.t("common.loading") }}</option>
+        </select>
+        <span id="employee-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="sched-classroom">{{ tr.t("cal.classroom_live") }} <span aria-hidden="true">*</span></label>
+        <select id="sched-classroom" name="classroom_id" required>
+          <option value="">{{ tr.t("common.loading") }}</option>
+        </select>
+        <span id="room-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="sched-notes">{{ tr.t("common.notes") }}</label>
+        <input id="sched-notes" name="notes" type="text" placeholder="{{ tr.t("cal.notes_placeholder") }}">
+      </div>
+
+      <div id="sched-conflict-banner" class="sched-conflict-banner" role="alert" aria-live="polite" hidden></div>
+    </form>
+  </div>
+
+  <div class="dialog-footer">
+    <button type="button" id="cancel-day-modal" class="btn btn-secondary">{{ tr.t("common.close") }}</button>
+    <button type="button" id="sched-cancel-edit-btn" class="btn btn-secondary" hidden>{{ tr.t("conflict.cancel_edit") }}</button>
+    <button type="submit" id="sched-submit-btn" form="schedule-form" class="btn btn-primary">{{ tr.t("cal.schedule_submit") }}</button>
+  </div>
+</dialog>

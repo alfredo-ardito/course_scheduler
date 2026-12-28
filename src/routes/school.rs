@@ -32,6 +32,29 @@ pub async fn ensure_host_company_contact_columns(pool: &PgPool) -> Result<(), sq
     Ok(())
 }
 
+pub async fn ensure_school_settings_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "ALTER TABLE school_settings
+         ADD COLUMN IF NOT EXISTS after_lesson_save TEXT NOT NULL DEFAULT 'close_modal'",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "ALTER TABLE school_settings
+         DROP CONSTRAINT IF EXISTS school_settings_after_lesson_save_check",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "ALTER TABLE school_settings
+         ADD CONSTRAINT school_settings_after_lesson_save_check
+         CHECK (after_lesson_save IN ('close_modal', 'advance_time', 'keep_open'))",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(
@@ -86,12 +109,30 @@ fn normalize_default_language(opt: &Option<String>) -> Result<&'static str, AppE
     }
 }
 
+fn normalize_after_lesson_save(opt: &Option<String>) -> Result<&'static str, AppError> {
+    match opt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        None | Some("close_modal") => Ok("close_modal"),
+        Some("advance_time") => Ok("advance_time"),
+        Some("keep_open") => Ok("keep_open"),
+        Some(_) => Err(AppError::BadRequest(
+            "after_lesson_save must be 'close_modal', 'advance_time', or 'keep_open'.".to_string(),
+        )),
+    }
+}
+
 async fn get_school_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SchoolSettings>, AppError> {
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language,
+                after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",
@@ -108,7 +149,8 @@ async fn get_school_settings_by_id(
 ) -> Result<Json<SchoolSettings>, AppError> {
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language,
+                after_lesson_save
          FROM school_settings
          WHERE id = $1",
     )
@@ -129,17 +171,20 @@ async fn create_school_settings(
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
     let default_language = normalize_default_language(&payload.default_language)?;
+    let after_lesson_save = normalize_after_lesson_save(&payload.after_lesson_save)?;
 
     let mut tx = state.pool.begin().await?;
 
     let settings = sqlx::query_as::<_, SchoolSettings>(
         "INSERT INTO school_settings (
              name, legal_representative, accreditation_code, accreditation_details,
-             address, postal_code, city, province, phone, fax, email, default_language
+             address, postal_code, city, province, phone, fax, email, default_language,
+             after_lesson_save
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                   address, postal_code, city, province, phone, fax, email, default_language",
+                   address, postal_code, city, province, phone, fax, email, default_language,
+                   after_lesson_save",
     )
     .bind(name)
     .bind(trim_opt(&payload.legal_representative))
@@ -153,6 +198,7 @@ async fn create_school_settings(
     .bind(trim_opt(&payload.fax))
     .bind(trim_opt(&payload.email))
     .bind(default_language)
+    .bind(after_lesson_save)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -184,12 +230,14 @@ async fn update_default_school_settings(
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
     let default_language = normalize_default_language(&payload.default_language)?;
+    let after_lesson_save = normalize_after_lesson_save(&payload.after_lesson_save)?;
 
     let mut tx = state.pool.begin().await?;
 
     let existing = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language,
+                after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1
@@ -214,10 +262,12 @@ async fn update_default_school_settings(
                      phone                 = $9,
                      fax                   = $10,
                      email                 = $11,
-                     default_language      = COALESCE($12, default_language)
-                 WHERE id = $13
+                     default_language      = COALESCE($12, default_language),
+                     after_lesson_save     = COALESCE($13, after_lesson_save)
+                 WHERE id = $14
                  RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                           address, postal_code, city, province, phone, fax, email, default_language",
+                           address, postal_code, city, province, phone, fax, email, default_language,
+                           after_lesson_save",
             )
             .bind(name)
             .bind(trim_opt(&payload.legal_representative))
@@ -231,6 +281,7 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.fax))
             .bind(trim_opt(&payload.email))
             .bind(payload.default_language.as_ref().map(|_| default_language))
+            .bind(payload.after_lesson_save.as_ref().map(|_| after_lesson_save))
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -240,11 +291,13 @@ async fn update_default_school_settings(
             let inserted = sqlx::query_as::<_, SchoolSettings>(
                 "INSERT INTO school_settings (
                      name, legal_representative, accreditation_code, accreditation_details,
-                     address, postal_code, city, province, phone, fax, email, default_language
+                     address, postal_code, city, province, phone, fax, email, default_language,
+                     after_lesson_save
                  )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                  RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                           address, postal_code, city, province, phone, fax, email, default_language",
+                           address, postal_code, city, province, phone, fax, email, default_language,
+                           after_lesson_save",
             )
             .bind(name)
             .bind(trim_opt(&payload.legal_representative))
@@ -258,6 +311,7 @@ async fn update_default_school_settings(
             .bind(trim_opt(&payload.fax))
             .bind(trim_opt(&payload.email))
             .bind(default_language)
+            .bind(after_lesson_save)
             .fetch_one(&mut *tx)
             .await?;
             ("CREATE", None, inserted)
@@ -293,12 +347,14 @@ async fn update_school_settings_by_id(
         return Err(AppError::BadRequest("School name is required.".to_string()));
     }
     let default_language = normalize_default_language(&payload.default_language)?;
+    let after_lesson_save = normalize_after_lesson_save(&payload.after_lesson_save)?;
 
     let mut tx = state.pool.begin().await?;
 
     let old_s = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language,
+                after_lesson_save
          FROM school_settings
          WHERE id = $1
          FOR UPDATE",
@@ -320,10 +376,12 @@ async fn update_school_settings_by_id(
              phone                 = $9,
              fax                   = $10,
              email                 = $11,
-             default_language      = COALESCE($12, default_language)
-         WHERE id = $13
+             default_language      = COALESCE($12, default_language),
+             after_lesson_save     = COALESCE($13, after_lesson_save)
+         WHERE id = $14
          RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                   address, postal_code, city, province, phone, fax, email, default_language",
+                   address, postal_code, city, province, phone, fax, email, default_language,
+                   after_lesson_save",
     )
     .bind(name)
     .bind(trim_opt(&payload.legal_representative))
@@ -337,6 +395,7 @@ async fn update_school_settings_by_id(
     .bind(trim_opt(&payload.fax))
     .bind(trim_opt(&payload.email))
     .bind(payload.default_language.as_ref().map(|_| default_language))
+    .bind(payload.after_lesson_save.as_ref().map(|_| after_lesson_save))
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
@@ -370,7 +429,8 @@ async fn delete_school_settings(
         "DELETE FROM school_settings
          WHERE id = $1
          RETURNING id, name, legal_representative, accreditation_code, accreditation_details,
-                   address, postal_code, city, province, phone, fax, email, default_language",
+                   address, postal_code, city, province, phone, fax, email, default_language,
+                   after_lesson_save",
     )
     .bind(id)
     .fetch_optional(&mut *tx)

@@ -930,6 +930,12 @@ struct CourseMatrixTemplate {
     year_options: Vec<MatrixYearOption>,
     extra_employees: Vec<MatrixOptionItem>,
     course_subject_options: Vec<MatrixOptionItem>,
+    modal_subjects: Vec<crate::routes::pages::ModalSubjectOption>,
+    all_employee_options: Vec<MatrixOptionItem>,
+    default_classroom_id: Option<i32>,
+    after_lesson_save: String,
+    day_modal_start_time: String,
+    day_modal_end_time: String,
     print_url: String,
     calendar_url: String,
 }
@@ -993,15 +999,72 @@ async fn course_matrix_page(
     )
     .await?;
 
-    let course_subject_options: Vec<MatrixOptionItem> = course_subjects
-        .iter()
-        .filter_map(|cs| {
-            Some(MatrixOptionItem {
-                id: i32::try_from(cs.subject_id).ok()?,
-                label: cs.subject_name.clone(),
+    let (course_subject_options, modal_subjects): (
+        Vec<MatrixOptionItem>,
+        Vec<crate::routes::pages::ModalSubjectOption>,
+    ) = if !course_subjects.is_empty() {
+        let opts = course_subjects
+            .iter()
+            .filter_map(|cs| {
+                Some(MatrixOptionItem {
+                    id: i32::try_from(cs.subject_id).ok()?,
+                    label: cs.subject_name.clone(),
+                })
             })
+            .collect();
+        let modals = course_subjects
+            .iter()
+            .map(|cs| crate::routes::pages::ModalSubjectOption {
+                id: cs.subject_id,
+                name: cs.subject_name.clone(),
+                category: cs.category.clone(),
+            })
+            .collect();
+        (opts, modals)
+    } else {
+        let all_subjs: Vec<(i32, String, String)> = sqlx::query_as(
+            "SELECT id, name, category FROM subjects ORDER BY name ASC, id ASC",
+        )
+        .fetch_all(&state.pool)
+        .await?;
+        let opts = all_subjs
+            .iter()
+            .map(|(id, name, _)| MatrixOptionItem {
+                id: *id,
+                label: name.clone(),
+            })
+            .collect();
+        let modals = all_subjs
+            .into_iter()
+            .map(|(id, name, category)| crate::routes::pages::ModalSubjectOption {
+                id: i64::from(id),
+                name,
+                category,
+            })
+            .collect();
+        (opts, modals)
+    };
+
+    let all_employee_options: Vec<MatrixOptionItem> = all_employees
+        .iter()
+        .map(|e| MatrixOptionItem {
+            id: e.id,
+            label: format!("{} {} ({})", e.first_name, e.last_name, e.role_function),
         })
         .collect();
+
+    let after_lesson_save: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT after_lesson_save FROM school_settings ORDER BY id ASC LIMIT 1), 'close_modal')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or_else(|_| "close_modal".to_string());
+
+    let daily_start_time = summary.course.daily_start_time.format("%H:%M").to_string();
+    let day_modal_end_time = add_hours_to_time(summary.course.daily_start_time, summary.course.daily_hours)
+        .map(|t| t.format("%H:%M").to_string())
+        .unwrap_or_else(|_| "13:30".to_string());
+    let default_classroom_id = summary.course.classroom_id;
 
     let (prev_year, prev_month) = shift_month(year, month, -1);
     let (next_year, next_month) = shift_month(year, month, 1);
@@ -1026,7 +1089,9 @@ async fn course_matrix_page(
         start_date_it: summary.start_date_it,
         projected_end_it: summary.projected_end_it,
         classroom_name: summary.classroom_name,
-        daily_start_time: summary.course.daily_start_time.format("%H:%M").to_string(),
+        day_modal_start_time: daily_start_time.clone(),
+        daily_start_time,
+        day_modal_end_time,
         daily_hours_compact: summary.daily_hours_compact,
         total_hours_display: format_hours_or_zero(summary.course.total_hours),
         scheduled_hours_display: format_hours_or_zero(summary.scheduled_hours),
@@ -1046,6 +1111,10 @@ async fn course_matrix_page(
         year_options,
         extra_employees,
         course_subject_options,
+        modal_subjects,
+        all_employee_options,
+        default_classroom_id,
+        after_lesson_save,
         print_url,
         calendar_url,
     };
@@ -1237,7 +1306,7 @@ async fn course_matrix_print_page(
 
     let school = sqlx::query_as::<_, SchoolSettings>(
         "SELECT id, name, legal_representative, accreditation_code, accreditation_details,
-                address, postal_code, city, province, phone, fax, email, default_language
+                address, postal_code, city, province, phone, fax, email, default_language, after_lesson_save
          FROM school_settings
          ORDER BY id ASC
          LIMIT 1",

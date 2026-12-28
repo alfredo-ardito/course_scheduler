@@ -1,0 +1,56 @@
+<dialog id="slot-collision-dialog" class="shift-dialog" closedby="any" aria-labelledby="slot-collision-title">
+  <div class="dialog-header">
+    <h1 id="slot-collision-title">&#9888; {{ tr.t("coll.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body" style="display:grid;gap:0.9rem;">
+    <p style="margin:0;font-size:0.88rem;color:var(--text-muted);">
+      {{ tr.t("coll.subtitle") }}
+      <strong id="coll-slot-label" style="color:var(--text);"></strong>
+    </p>
+    <div id="coll-modal-alert" class="alert" role="alert" aria-live="polite" style="margin:0;"></div>
+
+    <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.75rem 0.85rem;background:var(--surface-muted);">
+      <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-bottom:0.45rem;">
+        {{ tr.t("coll.current_slot") }}
+      </div>
+      <div id="coll-occupying-list" style="display:grid;gap:0.45rem;"></div>
+    </div>
+
+    <div style="display:grid;gap:0.75rem;">
+      <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.8rem 0.9rem;background:var(--surface);">
+        <div style="font-weight:700;font-size:0.92rem;margin-bottom:0.25rem;">{{ tr.t("coll.overwrite_title") }}</div>
+        <p style="margin:0 0 0.5rem;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("coll.overwrite_desc") }}</p>
+        <div id="coll-overwrite-status" style="font-size:0.83rem;"></div>
+      </div>
+
+      <div style="border:1px solid var(--border);border-radius:0.55rem;padding:0.8rem 0.9rem;background:var(--surface);">
+        <div style="font-weight:700;font-size:0.92rem;margin-bottom:0.25rem;">{{ tr.t("coll.shift_title") }}</div>
+        <p style="margin:0 0 0.5rem;font-size:0.84rem;color:var(--text-muted);">{{ tr.t("coll.shift_desc") }}</p>
+        <div id="coll-shift-status" style="font-size:0.83rem;margin-bottom:0.5rem;"></div>
+        <div id="coll-shift-summary" style="font-size:0.82rem;color:var(--text-muted);margin-bottom:0.45rem;"></div>
+        <div id="coll-shift-preview-wrap" class="shift-preview-scroll" style="max-block-size:210px;display:none;">
+          <table class="shift-preview-table">
+            <thead>
+              <tr>
+                <th>{{ tr.t("print.col_subject") }}</th>
+                <th>{{ tr.t("print.col_employee") }}</th>
+                <th>{{ tr.t("swap.before") }}</th>
+                <th>{{ tr.t("swap.after") }}</th>
+              </tr>
+            </thead>
+            <tbody id="coll-shift-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer" style="flex-wrap:wrap;">
+    <button type="button" id="cancel-slot-collision" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-coll-allow-btn" class="btn btn-secondary">{{ tr.t("conflict.allow_overlap_btn") }}</button>
+    <button type="button" id="confirm-coll-overwrite-btn" class="btn btn-danger">{{ tr.t("coll.overwrite_btn") }}</button>
+    <button type="button" id="confirm-coll-shift-btn" class="btn btn-primary">{{ tr.t("coll.shift_btn") }}</button>
+  </div>
+</dialog>

@@ -16,6 +16,7 @@ CREATE TABLE school_settings (
     fax TEXT,
     email TEXT,
     default_language TEXT NOT NULL DEFAULT 'it' CHECK (default_language IN ('it', 'en')),
+    after_lesson_save TEXT NOT NULL DEFAULT 'close_modal' CHECK (after_lesson_save IN ('close_modal', 'advance_time', 'keep_open')),
     enforce_admin_2fa BOOLEAN NOT NULL DEFAULT FALSE
 );
 
