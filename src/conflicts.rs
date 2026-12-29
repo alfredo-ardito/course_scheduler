@@ -409,14 +409,13 @@ pub async fn detect_conflicts_for_range(
         "SELECT
              se.course_id,
              se.subject_id,
-             COALESCE(cs.required_hours, NULLIF(s.default_hours, 0), 0) AS planned_hours,
+             COALESCE(cs.required_hours, 0) AS planned_hours,
              COALESCE(SUM(se.hours_count), 0) AS scheduled_hours
          FROM schedule_entries se
-         JOIN subjects s ON s.id = se.subject_id
          LEFT JOIN course_subjects cs
            ON cs.course_id = se.course_id AND cs.subject_id = se.subject_id
          WHERE se.course_id = ANY($1)
-         GROUP BY se.course_id, se.subject_id, cs.required_hours, s.default_hours",
+         GROUP BY se.course_id, se.subject_id, cs.required_hours",
     )
     .bind(&course_ids)
     .fetch_all(pool)
@@ -498,7 +497,7 @@ pub async fn check_candidate_lesson_conflicts(
              e.first_name || ' ' || e.last_name AS employee_name,
              s.name AS subject_name,
              cl.name AS classroom_name,
-             COALESCE(cs.required_hours, NULLIF(s.default_hours, 0), 0) AS subject_planned_hours
+             COALESCE(cs.required_hours, 0) AS subject_planned_hours
          FROM courses c
          JOIN employees e ON e.id = $2
          JOIN subjects s ON s.id = $3

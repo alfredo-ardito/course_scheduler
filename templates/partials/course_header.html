@@ -26,7 +26,8 @@
                 data-classroom-id="{{ header.classroom_id_str }}"
                 data-active-weekdays="{{ header.active_weekdays_csv }}"
                 data-parent-course-id="{{ header.parent_course_id_str }}"
-                data-color-code="{{ header.color_code }}">
+                data-color-code="{{ header.color_code }}"
+                data-subject-ids="{{ header.subject_ids_csv }}">
           {{ tr.t("cal.edit_course") }}
         </button>
         {% if current_user.is_admin() %}
@@ -89,16 +90,31 @@
     <button type="button"
             id="auto-distribute-btn"
             class="btn btn-primary btn-sm"
+            data-assigned-subjects-count="{{ header.assigned_subjects_count }}"
+            data-subjects-required-hours="{{ header.subjects_required_hours }}"
+            data-remaining-hours="{{ header.remaining_hours }}"
+            data-scheduled-entries-count="{{ header.scheduled_entries_count }}"
             title="{{ header.auto_distribute_disabled_reason }}"
             {% if !header.can_auto_distribute %}disabled{% endif %}>
       {{ tr.t("cal.auto_distribute") }}
     </button>
 
-    <a href="/courses/{{ header.id }}/matrix"
-       data-matrix-view-link="{{ header.id }}"
-       class="btn btn-secondary btn-sm">
-      &#9638; {{ tr.t("matrix.view_btn") }}
-    </a>
+    <div class="course-view-switcher" role="group" aria-label="{{ tr.t("cal.view_switcher_label") }}">
+      <a href="/courses/{{ header.id }}"
+         data-calendar-view-link="{{ header.id }}"
+         class="course-view-seg {% if active_course_view == "calendar" %}active{% endif %}"
+         {% if active_course_view == "calendar" %}aria-current="page"{% endif %}>
+        <span aria-hidden="true">&#128197;</span>
+        <span>{{ tr.t("cal.view_calendar") }}</span>
+      </a>
+      <a href="/courses/{{ header.id }}/matrix"
+         data-matrix-view-link="{{ header.id }}"
+         class="course-view-seg {% if active_course_view == "matrix" %}active{% endif %}"
+         {% if active_course_view == "matrix" %}aria-current="page"{% endif %}>
+        <span aria-hidden="true">&#9638;</span>
+        <span>{{ tr.t("cal.view_matrix") }}</span>
+      </a>
+    </div>
 
     <a href="/courses/{{ header.id }}/students"
        class="btn btn-secondary btn-sm">
@@ -186,19 +202,19 @@
             <span aria-hidden="true">&#128196;</span>
             <span>{{ tr.t("cal.export_csv") }}</span>
           </a>
-          <a href="/courses/{{ header.id }}/export.ics"
-             class="toolbar-dropdown-item">
+          <button type="button"
+                  class="toolbar-dropdown-item"
+                  data-ical-modal-trigger="1"
+                  data-name="{{ header.name }}"
+                  data-download-url="/courses/{{ header.id }}/export.ics"
+                  data-email-url="/courses/{{ header.id }}/email-ical"
+                  data-email-mode="input">
             <span aria-hidden="true">&#128197;</span>
             <span>{{ tr.t("ical.export_btn") }}</span>
-          </a>
+          </button>
         </div>
       </div>
     </div>
-
-    <a href="/courses/{{ header.id }}/export.ics"
-       class="btn btn-secondary btn-sm no-print">
-      &#128197; {{ tr.t("ical.export_btn") }}
-    </a>
 
     <div class="toolbar-dropdown toolbar-dropdown-end">
       <button type="button"

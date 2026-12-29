@@ -691,6 +691,9 @@
       flex-direction: column;
       gap: 0.3rem;
     }
+    .field[hidden] {
+      display: none;
+    }
     .field label {
       font-size: 0.85rem;
       font-weight: 600;
@@ -824,6 +827,70 @@
       font-size: 0.88rem;
       cursor: pointer;
     }
+    .choice-item[hidden] {
+      display: none;
+    }
+    .course-subj-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 96px;
+      gap: 0.75rem;
+      align-items: start;
+      padding: 0.3rem 0.4rem;
+      border-radius: 0.35rem;
+    }
+    .course-subj-row:hover {
+      background: var(--surface-muted);
+    }
+    .course-subj-row[hidden] {
+      display: none;
+    }
+    .course-subj-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+      min-width: 0;
+      font-size: 0.86rem;
+      line-height: 1.35;
+      cursor: pointer;
+    }
+    .course-subj-label input[type="checkbox"] {
+      margin-top: 0.18rem;
+      flex-shrink: 0;
+    }
+    .course-subj-text {
+      min-width: 0;
+      overflow-wrap: break-word;
+      word-break: break-word;
+    }
+    .course-subj-hours-col {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      width: 96px;
+      min-height: 1.75rem;
+    }
+    .course-subj-hours-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.25rem;
+      width: 100%;
+    }
+    .course-subj-hours-wrap[hidden] {
+      display: none;
+    }
+    .course-subj-hours-input {
+      inline-size: 4.5rem;
+      padding: 0.2rem 0.38rem;
+      font: inherit;
+      font-size: 0.82rem;
+      text-align: right;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.32rem;
+      background: var(--surface);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
 
     /* Responsive Tables */
     .table-wrap,
@@ -850,6 +917,62 @@
     .emp-table thead th.emp-actions-col {
       background: var(--surface-alt, #f8fafc);
       z-index: 2;
+    }
+    th.sortable-th {
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .sort-th-btn {
+      all: unset;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+      text-transform: inherit;
+      letter-spacing: inherit;
+      width: 100%;
+    }
+    .sort-th-btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+      border-radius: 0.25rem;
+    }
+    th.sortable-th:hover .sort-th-btn {
+      color: var(--primary);
+    }
+    th.sortable-th .sort-th-btn::after {
+      content: "↕";
+      font-size: 0.72rem;
+      opacity: 0.42;
+      line-height: 1;
+      transition: opacity 0.14s ease, color 0.14s ease;
+    }
+    th.sortable-th:hover .sort-th-btn::after {
+      opacity: 0.8;
+    }
+    th.sortable-th[aria-sort="ascending"] .sort-th-btn,
+    th.sortable-th[aria-sort="descending"] .sort-th-btn {
+      color: var(--primary);
+    }
+    th.sortable-th[aria-sort="ascending"] .sort-th-btn::after {
+      content: "▲";
+      font-size: 0.68rem;
+      opacity: 1;
+      color: var(--primary);
+    }
+    th.sortable-th[aria-sort="descending"] .sort-th-btn::after {
+      content: "▼";
+      font-size: 0.68rem;
+      opacity: 1;
+      color: var(--primary);
+    }
+    @media print {
+      th.sortable-th .sort-th-btn::after {
+        display: none !important;
+      }
     }
     .emp-table tbody td.emp-actions-col {
       background: var(--surface, #ffffff);
@@ -2006,9 +2129,50 @@
     .course-action-toolbar {
       display: flex;
       align-items: center;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       gap: 0.5rem;
       margin-block-start: 0.65rem;
+    }
+    .course-view-switcher {
+      display: inline-flex;
+      align-items: stretch;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.45rem;
+      overflow: hidden;
+      background: var(--surface-muted);
+    }
+    .course-view-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.36rem 0.72rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      line-height: 1.2;
+      color: var(--text-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .course-view-seg + .course-view-seg {
+      border-inline-start: 1px solid var(--border-strong);
+    }
+    .course-view-seg:hover {
+      background: color-mix(in srgb, var(--primary) 8%, transparent);
+      color: var(--text);
+      text-decoration: none;
+    }
+    .course-view-seg:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+    }
+    .course-view-seg.active {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .course-view-seg.active:hover {
+      background: var(--primary-hover);
+      color: #ffffff;
     }
     .toolbar-dropdown {
       display: inline-flex;
@@ -3566,7 +3730,18 @@
 
       <div id="ical-opt-email-section" style="display:flex;flex-direction:column;gap:0.45rem;padding-top:0.75rem;border-top:1px solid var(--border);">
         <div id="ical-opt-recipient-note" style="font-size:0.84rem;color:var(--text-muted);word-break:break-word;"></div>
-        <form id="ical-opt-email-form" method="POST" action="" style="margin:0;">
+        <form id="ical-opt-email-form" method="POST" action="" style="margin:0;display:flex;flex-direction:column;gap:0.55rem;">
+          <div id="ical-opt-email-input-wrap" class="field" hidden>
+            <label for="ical-opt-recipient-input" style="font-size:0.82rem;">{{ tr.t("ical.recipient_email_label") }} <span aria-hidden="true">*</span></label>
+            <input id="ical-opt-recipient-input"
+                   name="recipient_email"
+                   type="email"
+                   autocomplete="email"
+                   autocapitalize="none"
+                   spellcheck="false"
+                   placeholder="{{ tr.t("ical.recipient_email_placeholder") }}"
+                   disabled>
+          </div>
           <button type="submit"
                   id="ical-opt-email-btn"
                   class="btn btn-primary"
@@ -3614,7 +3789,10 @@
         try { data = JSON.parse(text); } catch { data = { error: text }; }
       }
       if (!res.ok) {
-        throw new Error((data && data.error) || `Request failed (HTTP ${res.status})`);
+        const err = new Error((data && data.error) || `Request failed (HTTP ${res.status})`);
+        err.status = res.status;
+        err.data = data;
+        throw err;
       }
       return data;
     }
@@ -3925,6 +4103,157 @@
       });
     })();
 
+    // Shared Assigned Subjects checklist picker with per-course inline hours & live total comparison
+    window.initCourseSubjectsPicker = function initCourseSubjectsPicker(form) {
+      if (!form) return null;
+      const filterInput = form.querySelector('.course-subjects-filter');
+      const countEl = form.querySelector('.course-subjects-count');
+      const totalHoursInput = form.querySelector('input[name="total_hours"]');
+      const rows = [...form.querySelectorAll('.course-subj-row')];
+
+      const selectedTpl = countEl?.dataset.selectedTpl || '{count} selected · {hours}h';
+      const selectedVsTotalTpl = countEl?.dataset.selectedVsTotalTpl || '{count} selected · {hours}h / {total}h';
+      const noneText = countEl?.dataset.noneText || 'No subjects selected';
+      const hoursReqMsg = countEl?.dataset.hoursRequiredMsg || 'Enter valid hours (> 0) for every selected subject.';
+
+      function fmtHrs(n) {
+        const rounded = Math.round(n * 100) / 100;
+        return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+      }
+
+      function syncRowState(row, focusIfEmpty) {
+        const cb = row.querySelector('input[name="subject_ids"]');
+        const wrap = row.querySelector('.course-subj-hours-wrap');
+        const inp = row.querySelector('.course-subj-hours-input');
+        if (!cb || !wrap || !inp) return;
+        const checked = cb.checked;
+        wrap.hidden = !checked;
+        inp.disabled = !checked;
+        if (checked && focusIfEmpty && !inp.value) {
+          inp.focus();
+        }
+      }
+
+      function updateCount() {
+        if (!countEl) return;
+        let count = 0;
+        let sumHours = 0;
+        for (const row of rows) {
+          const cb = row.querySelector('input[name="subject_ids"]');
+          const inp = row.querySelector('.course-subj-hours-input');
+          if (cb && cb.checked) {
+            count++;
+            const val = parseFloat(String(inp?.value || '').replace(',', '.'));
+            if (Number.isFinite(val) && val > 0) sumHours += val;
+          }
+        }
+        countEl.classList.remove('badge-neutral', 'badge-success', 'badge-warning');
+        if (count === 0) {
+          countEl.classList.add('badge-neutral');
+          countEl.textContent = noneText;
+          return;
+        }
+        const totalTarget = parseFloat(String(totalHoursInput?.value || '').replace(',', '.'));
+        const hasTarget = Number.isFinite(totalTarget) && totalTarget > 0;
+        if (hasTarget) {
+          const matches = Math.abs(sumHours - totalTarget) < 0.01;
+          countEl.classList.add(matches ? 'badge-success' : 'badge-warning');
+          const prefix = matches ? '✓ ' : '';
+          countEl.textContent = prefix + selectedVsTotalTpl
+            .replace('{count}', String(count))
+            .replace('{hours}', fmtHrs(sumHours))
+            .replace('{total}', fmtHrs(totalTarget));
+        } else {
+          countEl.classList.add('badge-neutral');
+          countEl.textContent = selectedTpl
+            .replace('{count}', String(count))
+            .replace('{hours}', fmtHrs(sumHours));
+        }
+      }
+
+      function applyFilter() {
+        const q = (filterInput?.value || '').trim().toLowerCase();
+        for (const row of rows) {
+          const hay = (row.dataset.search || row.textContent || '').toLowerCase();
+          row.hidden = q.length > 0 && !hay.includes(q);
+        }
+      }
+
+      if (!form.dataset.courseSubjPickerWired) {
+        form.dataset.courseSubjPickerWired = '1';
+        filterInput?.addEventListener('input', applyFilter);
+        totalHoursInput?.addEventListener('input', updateCount);
+        for (const row of rows) {
+          const cb = row.querySelector('input[name="subject_ids"]');
+          const inp = row.querySelector('.course-subj-hours-input');
+          cb?.addEventListener('change', () => {
+            syncRowState(row, true);
+            updateCount();
+          });
+          inp?.addEventListener('input', updateCount);
+        }
+      }
+
+      const api = {
+        reset() {
+          if (filterInput) filterInput.value = '';
+          for (const row of rows) {
+            const cb = row.querySelector('input[name="subject_ids"]');
+            const inp = row.querySelector('.course-subj-hours-input');
+            if (cb) cb.checked = false;
+            if (inp) inp.value = '';
+            syncRowState(row, false);
+          }
+          applyFilter();
+          updateCount();
+        },
+        setSelected(csv) {
+          if (filterInput) filterInput.value = '';
+          const map = new Map();
+          for (const token of String(csv || '').split(',')) {
+            const trimmed = token.trim();
+            if (!trimmed) continue;
+            const parts = trimmed.split(':');
+            const sid = parts[0].trim();
+            const hrs = parts.length > 1 ? parts[1].trim() : '';
+            if (sid) map.set(sid, hrs);
+          }
+          for (const row of rows) {
+            const cb = row.querySelector('input[name="subject_ids"]');
+            const inp = row.querySelector('.course-subj-hours-input');
+            const key = cb ? String(cb.value) : '';
+            const selected = map.has(key);
+            if (cb) cb.checked = selected;
+            if (inp) inp.value = selected ? (map.get(key) || '') : '';
+            syncRowState(row, false);
+          }
+          applyFilter();
+          updateCount();
+        },
+        getAssignments() {
+          const items = [];
+          for (const row of rows) {
+            const cb = row.querySelector('input[name="subject_ids"]');
+            const inp = row.querySelector('.course-subj-hours-input');
+            if (!cb || !cb.checked) continue;
+            const sid = parseInt(cb.value, 10);
+            const rawHrs = String(inp?.value || '').trim().replace(',', '.');
+            const hrs = parseFloat(rawHrs);
+            if (!Number.isFinite(hrs) || hrs <= 0) {
+              return { ok: false, error: hoursReqMsg, inputEl: inp };
+            }
+            if (Number.isFinite(sid) && sid > 0) {
+              items.push({ subject_id: sid, target_hours: rawHrs });
+            }
+          }
+          return { ok: true, items };
+        }
+      };
+      for (const row of rows) syncRowState(row, false);
+      updateCount();
+      return api;
+    };
+
     // Shared Live Availability Dropdown Builder for "Schedule for [date]" Modal (Course Calendar & Matrix View)
     window.populateScheduleModalAvailabilitySelects = function populateScheduleModalAvailabilitySelects(opts) {
       const {
@@ -4232,6 +4561,8 @@
       const downloadLink = document.getElementById('ical-opt-download-link');
       const emailSection = document.getElementById('ical-opt-email-section');
       const recipientNote = document.getElementById('ical-opt-recipient-note');
+      const emailInputWrap = document.getElementById('ical-opt-email-input-wrap');
+      const recipientInput = document.getElementById('ical-opt-recipient-input');
       const emailForm = document.getElementById('ical-opt-email-form');
       const emailBtn = document.getElementById('ical-opt-email-btn');
       if (!dialog) return;
@@ -4255,10 +4586,19 @@
         if (!trigger) return;
         e.stopPropagation();
 
+        // Close any parent popover menu (e.g. Export dropdown) cleanly before opening modal
+        const parentPopover = trigger.closest('[popover]');
+        if (parentPopover) {
+          try {
+            if (parentPopover.matches(':popover-open')) parentPopover.hidePopover();
+          } catch (_) {}
+        }
+
         const name = (trigger.dataset.name || '').trim();
         const email = (trigger.dataset.email || '').trim();
         const downloadUrl = (trigger.dataset.downloadUrl || '').trim();
         const emailUrl = (trigger.dataset.emailUrl || '').trim();
+        const emailMode = (trigger.dataset.emailMode || 'fixed').trim();
 
         if (titleEl) {
           titleEl.textContent = name ? `${titlePrefix} — ${name}` : titlePrefix;
@@ -4270,9 +4610,35 @@
         if (emailSection && emailForm && emailBtn && recipientNote) {
           if (!emailUrl) {
             emailSection.hidden = true;
+            if (emailInputWrap) emailInputWrap.hidden = true;
+            if (recipientInput) {
+              recipientInput.disabled = true;
+              recipientInput.required = false;
+            }
+          } else if (emailMode === 'input') {
+            emailSection.hidden = false;
+            emailForm.action = emailUrl;
+            recipientNote.hidden = true;
+            recipientNote.textContent = '';
+            if (emailInputWrap) emailInputWrap.hidden = false;
+            if (recipientInput) {
+              recipientInput.disabled = false;
+              recipientInput.required = true;
+              recipientInput.value = email;
+            }
+            emailBtn.disabled = false;
+            emailBtn.style.opacity = '';
+            emailBtn.style.cursor = '';
           } else {
             emailSection.hidden = false;
             emailForm.action = emailUrl;
+            recipientNote.hidden = false;
+            if (emailInputWrap) emailInputWrap.hidden = true;
+            if (recipientInput) {
+              recipientInput.disabled = true;
+              recipientInput.required = false;
+              recipientInput.value = '';
+            }
             if (email && email.includes('@')) {
               recipientNote.textContent = `${toPrefix} ${email}`;
               recipientNote.style.fontStyle = 'normal';
@@ -4624,7 +4990,7 @@
           });
 
           const lines = [headers.map(csvQuote).join(',')];
-          for (const tr of dataRows) {
+          for (const tr of tbody.querySelectorAll('tr[data-dir-row="1"]')) {
             if (tr.hidden) continue;
             const cells = [...tr.children];
             const values = includedIdx.map(i => (cells[i] ? extractCellExportText(cells[i]) : ''));
@@ -4649,6 +5015,69 @@
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         });
+      }
+    })();
+
+    // Shared client-side column sorting for Directory tables (preserves DOM nodes & event listeners)
+    (function initSortableTables() {
+      const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+      for (const table of document.querySelectorAll('table')) {
+        const headers = [...table.querySelectorAll('thead th.sortable-th[data-sort-key]')];
+        if (headers.length === 0) continue;
+        const tbody = table.tBodies[0];
+        if (!tbody) continue;
+
+        const initialRows = [...tbody.querySelectorAll('tr[data-dir-row="1"]')];
+
+        function getSortVal(tr, key, colIdx) {
+          const attr = tr.getAttribute(`data-sort-${key}`);
+          if (attr !== null) return attr.trim();
+          const cell = tr.children[colIdx];
+          return cell ? cell.textContent.replace(/\s+/g, ' ').trim() : '';
+        }
+
+        function sortByHeader(th) {
+          const key = th.dataset.sortKey;
+          const colIdx = th.cellIndex;
+          const current = th.getAttribute('aria-sort') || 'none';
+          const nextDir = current === 'none'
+            ? 'ascending'
+            : (current === 'ascending' ? 'descending' : 'none');
+
+          for (const h of headers) {
+            h.setAttribute('aria-sort', h === th ? nextDir : 'none');
+          }
+
+          let rows;
+          if (nextDir === 'none') {
+            rows = initialRows.slice();
+          } else {
+            rows = [...tbody.querySelectorAll('tr[data-dir-row="1"]')];
+            const mult = nextDir === 'ascending' ? 1 : -1;
+            rows.sort((a, b) => {
+              const cmp = collator.compare(getSortVal(a, key, colIdx), getSortVal(b, key, colIdx));
+              if (cmp !== 0) return cmp * mult;
+              if (key !== 'name') {
+                return collator.compare(
+                  (a.getAttribute('data-sort-name') || '').trim(),
+                  (b.getAttribute('data-sort-name') || '').trim()
+                );
+              }
+              return 0;
+            });
+          }
+
+          const emptyRow = tbody.querySelector('tr[data-dir-empty-row="1"]');
+          const frag = document.createDocumentFragment();
+          for (const tr of rows) frag.appendChild(tr);
+          if (emptyRow) frag.appendChild(emptyRow);
+          tbody.appendChild(frag);
+        }
+
+        for (const th of headers) {
+          th.addEventListener('click', () => sortByHeader(th));
+        }
       }
     })();
   </script>

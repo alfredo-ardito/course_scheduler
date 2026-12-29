@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ course_name }} — {{ tr.t("matrix.title") }}{% endblock %}
+{% block title %}{{ header.name }} — {{ tr.t("matrix.title") }}{% endblock %}
 
 {% block content %}
 <script>
@@ -29,30 +29,15 @@
   })();
 </script>
 <style>
-  .matrix-header-card {
-    margin-block-end: 1rem;
-  }
-  .matrix-header-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.75rem 1rem;
-  }
-  .matrix-header-meta {
-    margin: 0.3rem 0 0;
-    font-size: 0.88rem;
-    color: var(--text-muted);
-  }
-  .matrix-controls-bar {
+  .matrix-sub-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    margin-block-start: 0.9rem;
-    padding-block-start: 0.85rem;
-    border-top: 1px solid var(--border);
+    padding: 0.9rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
   }
   .matrix-month-nav {
     display: flex;
@@ -378,7 +363,8 @@
   .matrix-row-hidden {
     display: none;
   }
-  .matrix-table.hide-subtitles .matrix-row-assigned {
+  .matrix-table.hide-subtitles .matrix-row-assigned,
+  .matrix-table.hide-subtitles .matrix-secondary-select {
     display: none;
   }
   .matrix-secondary-select {
@@ -491,41 +477,17 @@
   }
 </style>
 
-<section class="card matrix-header-card">
-  <div class="matrix-header-top">
-    <div>
-      <div style="font-size:0.84rem;margin-block-end:0.3rem;">
-        <a href="{{ calendar_url }}">&larr; {{ tr.t("matrix.back_calendar") }}</a>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
-        <h1 id="matrix-month-heading" style="margin:0;font-size:1.45rem;">
-          {{ course_name }} &mdash; {{ grid.month_title }}
-        </h1>
-        <span class="badge badge-primary">{{ tr.t("matrix.badge") }}</span>
-      </div>
-      <p class="matrix-header-meta">
-        {{ tr.t("matrix.date_range") }}: <strong>{{ start_date_it }} &rarr; {{ projected_end_it }}</strong>
-        &middot; {{ tr.t("common.classroom") }}: <strong>{{ classroom_name }}</strong>
-        &middot; {{ tr.t("cal.default_slot") }}: <strong>{{ daily_start_time }} ({{ daily_hours_compact }}h/d)</strong>
-      </p>
-    </div>
+{% include "partials/course_banners.html" %}
 
-    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.5rem;">
-      <div class="btn-group">
-        <a href="{{ calendar_url }}" class="btn btn-secondary btn-sm">&#128197; {{ tr.t("matrix.calendar_view") }}</a>
-        <a id="matrix-print-link" href="{{ print_url }}" class="btn btn-primary btn-sm">&#128424; {{ tr.t("matrix.print_btn") }}</a>
-      </div>
-      <div class="stat-pill" style="font-size:0.84rem;">
-        <span>{{ tr.t("common.total") }}: <strong>{{ total_hours_display }}h</strong></span>
-        <span aria-hidden="true">|</span>
-        <span>{{ tr.t("common.scheduled") }}: <strong id="matrix-course-scheduled" style="color:var(--primary);">{{ scheduled_hours_display }}h</strong></span>
-        <span aria-hidden="true">|</span>
-        <span>{{ tr.t("common.remaining") }}: <strong id="matrix-course-remaining" style="color:{% if remaining_is_negative %}var(--danger){% else %}var(--success){% endif %};">{{ remaining_hours_display }}h</strong></span>
-      </div>
-    </div>
-  </div>
+<div id="matrix-alert" class="alert" role="alert" aria-live="polite" style="margin-block-end:0.85rem;"></div>
 
-  <div class="matrix-controls-bar">
+<div id="matrix-swap-banner" class="matrix-swap-banner" role="status" aria-live="polite">
+  <span id="matrix-swap-banner-text"></span>
+  <button type="button" id="matrix-swap-cancel-btn" class="btn btn-secondary btn-sm">{{ tr.t("common.cancel") }}</button>
+</div>
+
+<section class="card" style="margin-block-end:1.25rem;padding:0;overflow:hidden;" aria-label="{{ header.name }} — {{ grid.month_title }}">
+  <div class="matrix-sub-toolbar">
     <div class="matrix-month-nav">
       <a id="matrix-prev-link"
          href="/courses/{{ course_id }}/matrix?year={{ prev_year }}&month={{ prev_month }}&group={{ group }}&hide_empty={{ hide_empty_param }}&show_subject={{ show_subject_param }}&show_teacher={{ show_teacher_param }}"
@@ -578,20 +540,10 @@
 
       <label id="quickfill-toggle-label" class="matrix-quickfill-toggle" title="{{ tr.t("matrix.quickfill_hint") }}">
         <input type="checkbox" id="matrix-quickfill-toggle">
-        <span>{{ tr.t("matrix.quickfill_label") }} ({{ daily_hours_compact }}h)</span>
+        <span id="matrix-quickfill-text">{{ tr.t("matrix.quickfill_label") }} ({{ daily_hours_compact }}h)</span>
       </label>
     </div>
   </div>
-</section>
-
-<div id="matrix-alert" class="alert" role="alert" aria-live="polite" style="margin-block-end:0.85rem;"></div>
-
-<div id="matrix-swap-banner" class="matrix-swap-banner" role="status" aria-live="polite">
-  <span id="matrix-swap-banner-text"></span>
-  <button type="button" id="matrix-swap-cancel-btn" class="btn btn-secondary btn-sm">{{ tr.t("common.cancel") }}</button>
-</div>
-
-<section class="card" style="padding:0;overflow:hidden;">
   <div class="matrix-legend">
     <span><span class="matrix-legend-swatch" style="background:#eff6ff;border-color:#93c5fd;"></span>{{ tr.t("matrix.legend_filled") }}</span>
     <span><span class="matrix-legend-swatch" style="background:#fee2e2;border-color:#fca5a5;"></span>{{ tr.t("matrix.legend_blocked") }}</span>
@@ -599,7 +551,7 @@
   </div>
 
   <div id="matrix-grid-stage" class="matrix-grid-stage">
-  <div tabindex="0" role="region" aria-labelledby="matrix-month-heading" class="matrix-scroll-wrap">
+  <div tabindex="0" role="region" aria-label="{{ header.name }} — {{ grid.month_title }}" class="matrix-scroll-wrap">
     <table id="course-matrix-table"
            class="matrix-table {% if !active_show_sub %}hide-subtitles{% endif %}"
            data-course-id="{{ course_id }}"
@@ -671,6 +623,7 @@
                 {% endif %}
                 {% if row.secondary_options.len() > 1 %}
                 <select class="matrix-secondary-select"
+                        autocomplete="off"
                         data-secondary-for="{{ row.row_id }}"
                         aria-label="{% if group == "subject" %}{{ tr.t("matrix.col_teacher") }}{% else %}{{ tr.t("matrix.col_subject") }}{% endif %}">
                   {% for opt in row.secondary_options %}
@@ -686,6 +639,8 @@
           {% for cell in row.cells %}
           <td class="matrix-cell-td {% if cell.is_blocked %}is-blocked{% endif %} {% if cell.has_value %}has-value{% endif %}"
               data-date="{{ cell.date_iso }}"
+              data-empty-tooltip="{{ cell.empty_tooltip }}"
+              data-cell-entries="{{ cell.entries_json }}"
               data-entry-count="{{ cell.entry_count }}"
               data-entry-id="{{ cell.entry_id }}"
               data-entry-subject-id="{{ cell.entry_subject_id }}"
@@ -772,6 +727,8 @@
   {% endif %}
 </section>
 
+{% include "partials/course_bottom_accordions.html" %}
+
 <template id="matrix-day-meta-json">[{% for col in grid.days %}{"day":{{ col.day }},"date_iso":"{{ col.date_iso }}","date_it":"{{ col.date_it }}","is_blocked":{{ col.is_blocked }},"is_holiday":{{ col.is_holiday }},"holiday_name":"{{ col.holiday_name|e }}"}{% if !loop.last %},{% endif %}{% endfor %}]</template>
 <template id="matrix-subjects-meta-json">[{% for s in course_subject_options %}{"id":{{ s.id }},"label":"{{ s.label|e }}"}{% if !loop.last %},{% endif %}{% endfor %}]</template>
 <template id="matrix-employees-meta-json">[{% for e in all_employee_options %}{"id":{{ e.id }},"label":"{{ e.label|e }}"}{% if !loop.last %},{% endif %}{% endfor %}]</template>
@@ -779,37 +736,7 @@
 {% include "partials/schedule_day_modal.html" %}
 {% include "partials/slot_collision_modal.html" %}
 {% include "partials/day_context_menu.html" %}
-
-<dialog id="matrix-replace-dialog" closedby="any" aria-labelledby="matrix-replace-title">
-  <div class="dialog-header">
-    <h1 id="matrix-replace-title">{{ tr.t("rep_emp.title") }}</h1>
-    <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
-    </form>
-  </div>
-  <div class="dialog-body">
-    <div id="matrix-replace-alert" class="alert" role="alert" aria-live="polite"></div>
-    <p id="matrix-replace-context" style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);"></p>
-    <form id="matrix-replace-form" class="form-grid">
-      <input type="hidden" id="mr-from-emp-id">
-      <input type="hidden" id="mr-subject-id">
-      <input type="hidden" id="mr-date">
-      <div class="field">
-        <label for="mr-to-emp-id">{{ tr.t("rep_emp.to_emp") }} <span aria-hidden="true">*</span></label>
-        <select id="mr-to-emp-id" required>
-          <option value="">{{ tr.t("rep_emp.select_new") }}</option>
-          {% for emp in all_employee_options %}
-          <option value="{{ emp.id }}">{{ emp.label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-    </form>
-  </div>
-  <div class="dialog-footer">
-    <button type="button" id="cancel-matrix-replace" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
-    <button type="submit" form="matrix-replace-form" id="confirm-matrix-replace-btn" class="btn btn-primary">{{ tr.t("rep_emp.apply_btn") }}</button>
-  </div>
-</dialog>
+{% include "partials/course_shared_modals.html" %}
 
 <div id="matrix-modal-meta" hidden
      data-default-start="{{ day_modal_start_time }}"
@@ -860,6 +787,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% include "partials/course_shared_scripts.html" %}
 <script>
   (function initCourseMatrix() {
     const table = document.getElementById('course-matrix-table');
@@ -870,7 +798,7 @@
     const currentYear = String(table.dataset.year || '');
     const currentMonth = String(table.dataset.month || '');
     const group = table.dataset.group;
-    const dailyHours = table.dataset.dailyHours || '5';
+    let dailyHours = table.dataset.dailyHours || '5';
     const tbody = document.getElementById('matrix-tbody');
     const quickFillCb = document.getElementById('matrix-quickfill-toggle');
     const quickFillLbl = document.getElementById('quickfill-toggle-label');
@@ -924,45 +852,6 @@
       quickFillLbl?.classList.toggle('is-on', on);
     })();
 
-    const printPrefsKey = `matrix_print_prefs_${courseId}`;
-
-    function buildSavedPrintUrl() {
-      try {
-        const raw = localStorage.getItem(printPrefsKey);
-        if (!raw) return null;
-        const p = JSON.parse(raw);
-        if (!p || typeof p !== 'object') return null;
-        const params = new URLSearchParams();
-        if (p.from_year && /^\d{4}$/.test(String(p.from_year)) && p.from_month && /^(?:[1-9]|1[0-2])$/.test(String(p.from_month))) {
-          params.set('from', `${p.from_year}-${String(p.from_month).padStart(2, '0')}`);
-        }
-        if (p.to_month === 'last_course_month') {
-          params.set('to', 'last_course_month');
-        } else if (p.to_year && /^\d{4}$/.test(String(p.to_year)) && p.to_month && /^(?:[1-9]|1[0-2])$/.test(String(p.to_month))) {
-          params.set('to', `${p.to_year}-${String(p.to_month).padStart(2, '0')}`);
-        }
-        if (p.group === 'teacher' || p.group === 'subject') params.set('group', p.group);
-        if (p.page_break === 'true' || p.page_break === 'false') params.set('page_break', p.page_break);
-        if (p.hide_empty === '1' || p.hide_empty === '0') params.set('hide_empty', p.hide_empty);
-        if (p.show_subject === '1' || p.show_subject === '0') params.set('show_subject', p.show_subject);
-        if (p.show_teacher === '1' || p.show_teacher === '0') params.set('show_teacher', p.show_teacher);
-        if (p.orientation === 'landscape' || p.orientation === 'portrait') params.set('orientation', p.orientation);
-        const qs = params.toString();
-        return qs ? `/courses/${courseId}/matrix/print?${qs}` : null;
-      } catch (_) {
-        return null;
-      }
-    }
-
-    function hydratePrintMatrixLink() {
-      const printLink = document.getElementById('matrix-print-link');
-      if (!printLink) return;
-      const savedUrl = buildSavedPrintUrl();
-      if (savedUrl) {
-        printLink.setAttribute('href', savedUrl);
-      }
-    }
-
     function setQueryParamOnLink(el, key, val) {
       if (!el || !el.getAttribute('href')) return;
       const url = new URL(el.getAttribute('href'), window.location.origin);
@@ -978,15 +867,25 @@
       showSubLbl?.classList.toggle('is-on', show);
       table.classList.toggle('hide-subtitles', !show);
 
+      // When hiding subjects in Teacher mode, reset any filtered row dropdown back to "All subjects (N)"
+      // so a hidden dropdown never silently hides part of a teacher's hours.
+      if (!show && group === 'teacher') {
+        for (const sel of tbody.querySelectorAll('select.matrix-secondary-select[data-secondary-for]')) {
+          const hasAllOpt = [...sel.options].some((o) => o.value === '0');
+          if (hasAllOpt && sel.value !== '0') {
+            sel.value = '0';
+            const tr = sel.closest('tr[data-row-id]');
+            if (tr) applyTeacherRowSubjectFilter(tr);
+          }
+        }
+      }
+
       const formHidden = document.getElementById(formHiddenId);
       if (formHidden) formHidden.value = flag;
       setQueryParamOnLink(document.getElementById('matrix-prev-link'), paramKey, flag);
       setQueryParamOnLink(document.getElementById('matrix-next-link'), paramKey, flag);
       setQueryParamOnLink(document.getElementById('matrix-group-teacher-link'), paramKey, flag);
       setQueryParamOnLink(document.getElementById('matrix-group-subject-link'), paramKey, flag);
-      if (!buildSavedPrintUrl()) {
-        setQueryParamOnLink(document.getElementById('matrix-print-link'), paramKey, flag);
-      }
 
       if (syncUrl && window.history?.replaceState) {
         const cur = new URL(window.location.href);
@@ -1052,9 +951,6 @@
       setQueryParamOnLink(document.getElementById('matrix-next-link'), 'hide_empty', flag);
       setQueryParamOnLink(document.getElementById('matrix-group-teacher-link'), 'hide_empty', flag);
       setQueryParamOnLink(document.getElementById('matrix-group-subject-link'), 'hide_empty', flag);
-      if (!buildSavedPrintUrl()) {
-        setQueryParamOnLink(document.getElementById('matrix-print-link'), 'hide_empty', flag);
-      }
 
       if (syncUrl && window.history?.replaceState) {
         const cur = new URL(window.location.href);
@@ -1068,12 +964,6 @@
     applyHideEmptyFilter(false);
     window.addEventListener('resize', syncMatrixEmptyOverlay);
     requestAnimationFrame(syncMatrixEmptyOverlay);
-
-    const printLinkEl = document.getElementById('matrix-print-link');
-    hydratePrintMatrixLink();
-    printLinkEl?.addEventListener('pointerdown', hydratePrintMatrixLink);
-    printLinkEl?.addEventListener('click', hydratePrintMatrixLink);
-    window.addEventListener('focus', hydratePrintMatrixLink);
 
     // Auto-submit month/year dropdowns (saving chosen month/year right away)
     document.getElementById('matrix-month-select')?.addEventListener('change', (e) => {
@@ -1201,18 +1091,15 @@
         const grandEl = document.getElementById('matrix-grand-total');
         if (grandEl) grandEl.textContent = res.grand_total;
 
-        const schedEl = document.getElementById('matrix-course-scheduled');
-        if (schedEl) schedEl.textContent = `${res.course_scheduled_hours}h`;
-
-        const remEl = document.getElementById('matrix-course-remaining');
-        if (remEl) {
-          remEl.textContent = `${res.course_remaining_hours}h`;
-          remEl.style.color = res.remaining_is_negative ? 'var(--danger)' : 'var(--success)';
-        }
-
         if (res.row_subtitle) {
           const subEl = table.querySelector(`[data-row-subtitle="${rowId}"]`);
           if (subEl) subEl.textContent = res.row_subtitle;
+        }
+
+        if (group === 'teacher') {
+          await refreshMatrixGridInPlace(true);
+        } else if (window.htmx) {
+          htmx.trigger(document.body, 'matrixCellChanged');
         }
       } catch (err) {
         input.value = prevVal;
@@ -1456,9 +1343,25 @@
     // Shared "Schedule for [date]" Popup Modal inside Matrix View
     // =========================================================================
     const MATRIX_META = document.getElementById('matrix-modal-meta')?.dataset || {};
-    const defaultStart = MATRIX_META.defaultStart || '08:30';
-    const defaultEnd = MATRIX_META.defaultEnd || '13:30';
-    const defaultClassroomId = MATRIX_META.defaultClassroomId ? Number(MATRIX_META.defaultClassroomId) : null;
+    let defaultStart = MATRIX_META.defaultStart || '08:30';
+    let defaultEnd = MATRIX_META.defaultEnd || '13:30';
+    let defaultClassroomId = MATRIX_META.defaultClassroomId ? Number(MATRIX_META.defaultClassroomId) : null;
+
+    document.body.addEventListener('courseDefaultsUpdated', (e) => {
+      const d = e.detail || {};
+      if (d.defaultStart) defaultStart = d.defaultStart;
+      if (d.defaultEnd) defaultEnd = d.defaultEnd;
+      if (d.defaultClassroomId !== undefined) defaultClassroomId = d.defaultClassroomId;
+      if (d.defaultDailyHours) {
+        const parsedH = parseFloat(String(d.defaultDailyHours));
+        dailyHours = Number.isFinite(parsedH) ? fmtMatrixHours(parsedH) : String(d.defaultDailyHours);
+        table.dataset.dailyHours = dailyHours;
+        const qfText = document.getElementById('matrix-quickfill-text');
+        if (qfText) {
+          qfText.textContent = qfText.textContent.replace(/\([^)]*\)/, `(${dailyHours}h)`);
+        }
+      }
+    });
 
     const dayModal = document.getElementById('day-modal');
     const dayTitle = document.getElementById('day-modal-title');
@@ -1495,10 +1398,6 @@
     const swapBanner = document.getElementById('matrix-swap-banner');
     const swapBannerText = document.getElementById('matrix-swap-banner-text');
     const swapCancelBtn = document.getElementById('matrix-swap-cancel-btn');
-
-    const replaceDialog = document.getElementById('matrix-replace-dialog');
-    const replaceForm = document.getElementById('matrix-replace-form');
-    const replaceContext = document.getElementById('matrix-replace-context');
 
     let conflictCheckSeq = 0;
     let existingDayEntries = [];
@@ -1539,14 +1438,16 @@
       return isDup;
     }
 
-    const daysMetaList = (() => {
+    let dayMetaByIso = new Map();
+    function reloadDayMetaMap() {
       try {
-        return JSON.parse(document.getElementById('matrix-day-meta-json')?.innerHTML || '[]');
+        const list = JSON.parse(document.getElementById('matrix-day-meta-json')?.innerHTML || '[]');
+        dayMetaByIso = new Map(list.map((d) => [d.date_iso, d]));
       } catch (_) {
-        return [];
+        dayMetaByIso = new Map();
       }
-    })();
-    const dayMetaByIso = new Map(daysMetaList.map((d) => [d.date_iso, d]));
+    }
+    reloadDayMetaMap();
 
     function parseHmToMins(hm) {
       const parts = String(hm || '').split(':');
@@ -1593,8 +1494,88 @@
       updateSwapBanner();
     });
 
-    async function refreshMatrixGridInPlace() {
+    function fmtMatrixHours(val) {
+      const rounded = Math.round(val * 100) / 100;
+      return rounded === 0 ? '0' : String(rounded);
+    }
+
+    function applyTeacherRowSubjectFilter(tr) {
+      if (group !== 'teacher' || !tr) return;
+      const rowId = tr.dataset.rowId;
+      const sel = tr.querySelector(`select.matrix-secondary-select[data-secondary-for="${rowId}"]`);
+      if (!sel) return;
+      const filterSid = Number(sel.value || '0') || 0;
+
+      let rowSum = 0;
+      for (const td of tr.querySelectorAll('td.matrix-cell-td')) {
+        const inp = td.querySelector('.matrix-cell-input');
+        let entries = [];
+        const raw = td.dataset.cellEntries || '';
+        if (raw) {
+          try { entries = JSON.parse(raw); } catch (_) { entries = []; }
+        }
+        const filtered = filterSid > 0
+          ? entries.filter((en) => Number(en.sid) === filterSid)
+          : entries;
+
+        let cellSum = 0;
+        for (const en of filtered) cellSum += Number(en.h || 0);
+        rowSum += cellSum;
+
+        const hasVal = cellSum > 0;
+        const hrsStr = hasVal ? fmtMatrixHours(cellSum) : '';
+        if (inp) {
+          inp.value = hrsStr;
+          inp.dataset.prev = hrsStr;
+        }
+        td.classList.toggle('has-value', hasVal);
+        td.dataset.entryCount = String(filtered.length);
+
+        if (filtered.length > 0) {
+          const first = filtered[0];
+          td.dataset.entryId = String(first.id || 0);
+          td.dataset.entrySubjectId = String(first.sid || 0);
+          td.dataset.entryEmployeeId = String(first.eid || 0);
+          td.dataset.entrySubjectName = first.sname || '';
+          td.dataset.entryEmployeeName = first.ename || '';
+          td.dataset.entrySummary = filtered.length === 1
+            ? `${first.time} · ${first.sname} · ${first.ename}`
+            : `${filtered.map((it) => `${it.time} ${it.sname}`).join(', ')} (${hrsStr}h)`;
+          td.title = filtered
+            .map((it) => `${it.date_it} · ${it.sname}: ${it.hs}h (${it.time} · ${it.room})`)
+            .join('\n');
+        } else {
+          td.dataset.entryId = '0';
+          td.dataset.entrySubjectId = '0';
+          td.dataset.entryEmployeeId = '0';
+          td.dataset.entrySubjectName = '';
+          td.dataset.entryEmployeeName = '';
+          td.dataset.entrySummary = '';
+          td.title = td.dataset.emptyTooltip || '';
+        }
+      }
+
+      const rowTotEl = tr.querySelector(`[data-row-total="${rowId}"]`);
+      if (rowTotEl) rowTotEl.textContent = fmtMatrixHours(rowSum);
+    }
+
+    tbody.addEventListener('change', (e) => {
+      const sel = e.target.closest('select.matrix-secondary-select');
+      if (!sel || group !== 'teacher') return;
+      const tr = sel.closest('tr[data-row-id]');
+      if (tr) applyTeacherRowSubjectFilter(tr);
+    });
+
+    async function refreshMatrixGridInPlace(notifyHeader = true, resetSubjectFilters = false) {
       try {
+        const savedSelects = new Map();
+        if (!resetSubjectFilters) {
+          for (const sel of tbody.querySelectorAll('select.matrix-secondary-select[data-secondary-for]')) {
+            const hadAllOpt = [...sel.options].some((o) => o.value === '0');
+            savedSelects.set(sel.dataset.secondaryFor, { value: sel.value, hadAllOpt });
+          }
+        }
+
         const resp = await fetch(window.location.href, {
           headers: { 'X-Requested-With': 'matrix-refresh' }
         });
@@ -1602,36 +1583,62 @@
         const html = await resp.text();
         const doc = new DOMParser().parseFromString(html, 'text/html');
 
+        const freshThead = doc.querySelector('#course-matrix-table thead');
+        if (freshThead && table.tHead) {
+          table.tHead.innerHTML = freshThead.innerHTML;
+        }
+
         const freshTbody = doc.getElementById('matrix-tbody');
         if (freshTbody && tbody) {
           tbody.innerHTML = freshTbody.innerHTML;
+          if (group === 'teacher') {
+            for (const sel of tbody.querySelectorAll('select.matrix-secondary-select[data-secondary-for]')) {
+              const hasAllOpt = [...sel.options].some((o) => o.value === '0');
+              const saved = savedSelects.get(sel.dataset.secondaryFor);
+              if (resetSubjectFilters) {
+                if (hasAllOpt) sel.value = '0';
+              } else if (saved && (!hasAllOpt || saved.hadAllOpt) && [...sel.options].some((o) => o.value === saved.value)) {
+                sel.value = saved.value;
+              } else if (hasAllOpt) {
+                sel.value = '0';
+              }
+              const tr = sel.closest('tr[data-row-id]');
+              if (tr) applyTeacherRowSubjectFilter(tr);
+            }
+          }
         }
 
         for (const freshTot of doc.querySelectorAll('tfoot [data-day-total]')) {
           const iso = freshTot.dataset.dayTotal;
           const curTot = table.querySelector(`tfoot [data-day-total="${iso}"]`);
-          if (curTot) curTot.textContent = freshTot.textContent;
+          if (curTot) {
+            curTot.textContent = freshTot.textContent;
+            curTot.className = freshTot.className;
+          }
         }
 
         const freshGrand = doc.getElementById('matrix-grand-total');
         const curGrand = document.getElementById('matrix-grand-total');
         if (freshGrand && curGrand) curGrand.textContent = freshGrand.textContent;
 
-        const freshSched = doc.getElementById('matrix-course-scheduled');
-        const curSched = document.getElementById('matrix-course-scheduled');
-        if (freshSched && curSched) curSched.textContent = freshSched.textContent;
-
-        const freshRem = doc.getElementById('matrix-course-remaining');
-        const curRem = document.getElementById('matrix-course-remaining');
-        if (freshRem && curRem) {
-          curRem.textContent = freshRem.textContent;
-          curRem.style.color = freshRem.style.color;
+        for (const tplId of ['matrix-day-meta-json', 'matrix-subjects-meta-json', 'matrix-employees-meta-json']) {
+          const freshTpl = doc.getElementById(tplId);
+          const curTpl = document.getElementById(tplId);
+          if (freshTpl && curTpl) curTpl.innerHTML = freshTpl.innerHTML;
         }
+        reloadDayMetaMap();
 
         applyHideEmptyFilter(false);
         applyShowSubToggle(false);
+
+        if (notifyHeader && window.htmx) {
+          htmx.trigger(document.body, 'matrixCellChanged');
+        }
       } catch (_) {}
     }
+
+    document.body.addEventListener('scheduleChanged', () => refreshMatrixGridInPlace(false, true));
+    document.body.addEventListener('courseSubjectsChanged', () => refreshMatrixGridInPlace(false, true));
 
     function renderModalConflictBanner(warnings, hasDanger) {
       if (!schedConflictBanner) return;
@@ -1974,23 +1981,21 @@
           actions.appendChild(swapBtn);
           actions.appendChild(shiftBtn);
 
-          if (entry.employee_id && entry.employee_id > 0 && replaceDialog) {
+          if (entry.employee_id && entry.employee_id > 0 && window.CourseShell) {
             const repBtn = document.createElement('button');
             repBtn.type = 'button';
             repBtn.className = 'btn btn-secondary btn-sm';
             repBtn.textContent = `👥 ${MATRIX_META.reShortBtn || 'Replace'}`;
             repBtn.title = MATRIX_META.reTitle || 'Replace Teacher / Tutor';
             repBtn.addEventListener('click', () => {
-              showAlert('matrix-replace-alert', '');
-              document.getElementById('mr-from-emp-id').value = String(entry.employee_id);
-              document.getElementById('mr-subject-id').value = String(entry.subject_id);
-              document.getElementById('mr-date').value = isoDate;
-              document.getElementById('mr-to-emp-id').value = '';
-              if (replaceContext) {
-                replaceContext.textContent = `${entry.subject_name} · ${formatDateIt(isoDate)} · ${entry.employee_name}`;
-              }
               dayModal.close();
-              replaceDialog.showModal();
+              window.CourseShell.openReplaceEmployeeModal({
+                employeeId: entry.employee_id,
+                subjectId: entry.subject_id,
+                subjectName: entry.subject_name,
+                date: isoDate,
+                singleDay: true
+              });
             });
             actions.appendChild(repBtn);
           }
@@ -1999,23 +2004,28 @@
           delBtn.type = 'button';
           delBtn.className = 'btn btn-danger btn-sm';
           delBtn.textContent = MATRIX_META.deleteBtn || 'Delete';
-          delBtn.addEventListener('click', async () => {
+          delBtn.addEventListener('click', () => {
             showAlert('day-modal-alert', '');
-            try {
-              await apiRequest(`/api/schedule/${entry.id}`, 'DELETE');
-              if (activeSwapSource && activeSwapSource.id === entry.id) {
-                activeSwapSource = null;
-                updateSwapBanner();
+            const startStr = String(entry.start_time || '').slice(0, 5);
+            const endStr = String(entry.end_time || '').slice(0, 5);
+            window.CourseShell?.openDeleteLessonModal({
+              entryId: entry.id,
+              subject: entry.subject_name || '',
+              date: isoDate,
+              time: startStr && endStr ? `${startStr}–${endStr}` : '',
+              onDeleted: async () => {
+                if (activeSwapSource && activeSwapSource.id === entry.id) {
+                  activeSwapSource = null;
+                  updateSwapBanner();
+                }
+                await Promise.all([
+                  refreshModalSubjectsDropdown(),
+                  loadExistingDayLessons(isoDate),
+                  loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value),
+                  refreshMatrixGridInPlace()
+                ]);
               }
-              await Promise.all([
-                refreshModalSubjectsDropdown(),
-                loadExistingDayLessons(isoDate),
-                loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value),
-                refreshMatrixGridInPlace()
-              ]);
-            } catch (err) {
-              showAlert('day-modal-alert', err.message, 'error');
-            }
+            });
           });
 
           actions.appendChild(delBtn);
@@ -2218,32 +2228,7 @@
     collOverwriteBtn?.addEventListener('click', () => resolveSlotCollision('overwrite'));
     collShiftBtn?.addEventListener('click', () => resolveSlotCollision('shift'));
 
-    // Replace Teacher modal handler
-    document.getElementById('cancel-matrix-replace')?.addEventListener('click', () => replaceDialog?.close());
-    replaceForm?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      showAlert('matrix-replace-alert', '');
-      const fromId = parseInt(document.getElementById('mr-from-emp-id').value, 10);
-      const toId = parseInt(document.getElementById('mr-to-emp-id').value, 10);
-      const subjId = parseInt(document.getElementById('mr-subject-id').value, 10);
-      const lessonDate = document.getElementById('mr-date').value;
-      if (!fromId || !toId) return;
-      try {
-        const res = await apiRequest(`/api/courses/${courseId}/schedule/replace-employee`, 'POST', {
-          from_employee_id: fromId,
-          to_employee_id: toId,
-          subject_id: subjId || null,
-          from_date: lessonDate,
-          to_date: lessonDate,
-          dry_run: false
-        });
-        replaceDialog.close();
-        showAlert('matrix-alert', res.message || `${MATRIX_META.updatedOk || 'Lesson updated successfully.'} (${formatDateIt(lessonDate)})`, 'success');
-        await refreshMatrixGridInPlace();
-      } catch (err) {
-        showAlert('matrix-replace-alert', err.message, 'error');
-      }
-    });
+    window.refreshCourseDayModalSubjects = refreshModalSubjectsDropdown;
 
     // Day Modal form controls & submit (respects after_lesson_save)
     document.getElementById('cancel-day-modal')?.addEventListener('click', () => dayModal?.close());
@@ -2452,7 +2437,11 @@
         if (secId) preEmployeeId = String(secId);
       } else {
         if (rowId > 0) preEmployeeId = String(rowId);
-        if (secId) preSubjectId = String(secId);
+        if (secId) {
+          preSubjectId = String(secId);
+        } else if (Number(td.dataset.entrySubjectId || '0') > 0) {
+          preSubjectId = String(td.dataset.entrySubjectId);
+        }
       }
 
       openMatrixDayModal(td.dataset.date, {
@@ -2555,7 +2544,7 @@
 
         if (dayMenuManageBtn) dayMenuManageBtn.hidden = false;
         if (dayMenuReplaceEmpBtn) {
-          const canReplace = Boolean(entryEmployeeId > 0 && replaceDialog);
+          const canReplace = Boolean(entryEmployeeId > 0 && window.CourseShell);
           dayMenuReplaceEmpBtn.hidden = !canReplace;
           dayMenuReplaceEmpBtn.title = canReplace && entrySubjectName
             ? `${entrySubjectName}${entryEmployeeName ? ` · ${entryEmployeeName}` : ''}`
@@ -2583,16 +2572,14 @@
             preSubjectId: ctx.preSubjectId,
             preEmployeeId: ctx.preEmployeeId
           });
-        } else if (action === 'replace-employee' && ctx.entryEmployeeId > 0 && replaceDialog) {
-          showAlert('matrix-replace-alert', '');
-          document.getElementById('mr-from-emp-id').value = String(ctx.entryEmployeeId);
-          document.getElementById('mr-subject-id').value = String(ctx.entrySubjectId || '');
-          document.getElementById('mr-date').value = ctx.date;
-          document.getElementById('mr-to-emp-id').value = '';
-          if (replaceContext) {
-            replaceContext.textContent = `${ctx.entrySubjectName || ''}${ctx.entrySubjectName ? ' · ' : ''}${formatDateIt(ctx.date)}${ctx.entryEmployeeName ? ` · ${ctx.entryEmployeeName}` : ''}`;
-          }
-          replaceDialog.showModal();
+        } else if (action === 'replace-employee' && ctx.entryEmployeeId > 0 && window.CourseShell) {
+          window.CourseShell.openReplaceEmployeeModal({
+            employeeId: ctx.entryEmployeeId,
+            subjectId: ctx.entrySubjectId || null,
+            subjectName: ctx.entrySubjectName || '',
+            date: ctx.date,
+            singleDay: true
+          });
         } else if (action === 'delete-lesson') {
           if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {
             await openMatrixDayModal(ctx.date, {
@@ -2601,20 +2588,21 @@
             });
             return;
           }
-          const detailLine = ctx.entrySummary ? `\n${ctx.entrySummary} (${formatDateIt(ctx.date)})` : `\n${formatDateIt(ctx.date)}`;
-          const confirmMsg = `${MATRIX_META.deleteLessonConfirm || 'Delete this lesson?'}${detailLine}`;
-          if (!window.confirm(confirmMsg)) return;
-          try {
-            await apiRequest(`/api/schedule/${ctx.entryId}`, 'DELETE');
-            if (activeSwapSource && activeSwapSource.id === ctx.entryId) {
-              activeSwapSource = null;
-              updateSwapBanner();
+          const timeMatch = String(ctx.entrySummary || '').match(/^\d{2}:\d{2}[–-]\d{2}:\d{2}/);
+          window.CourseShell?.openDeleteLessonModal({
+            entryId: ctx.entryId,
+            subject: ctx.entrySubjectName || '',
+            date: ctx.date,
+            time: timeMatch ? timeMatch[0] : '',
+            onDeleted: async () => {
+              if (activeSwapSource && activeSwapSource.id === ctx.entryId) {
+                activeSwapSource = null;
+                updateSwapBanner();
+              }
+              await refreshMatrixGridInPlace();
+              showAlert('matrix-alert', `${MATRIX_META.lessonDeleted || 'Lesson deleted.'} (${formatDateIt(ctx.date)})`, 'success');
             }
-            await refreshMatrixGridInPlace();
-            showAlert('matrix-alert', `${MATRIX_META.lessonDeleted || 'Lesson deleted.'} (${formatDateIt(ctx.date)})`, 'success');
-          } catch (err) {
-            showAlert('matrix-alert', err.message, 'error');
-          }
+          });
         }
       });
     }

@@ -124,6 +124,7 @@ pub struct CourseCardView {
     pub missing_teachers_count: usize,
     pub is_over_scheduled: bool,
     pub over_hours_display: String,
+    pub subject_ids_csv: String,
 }
 
 pub struct CourseProjectGroup {
@@ -162,6 +163,8 @@ pub struct CourseHeaderView {
     pub total_lesson_days: i32,
     pub holidays_skipped: i32,
     pub subjects_required_hours: Decimal,
+    pub assigned_subjects_count: usize,
+    pub subject_ids_csv: String,
     pub subjects_hours_match: bool,
     pub can_auto_distribute: bool,
     pub auto_distribute_disabled_reason: String,
@@ -274,6 +277,7 @@ struct DashboardTemplate {
     standalone_courses: Vec<CourseCardView>,
     parent_course_options: Vec<CourseOption>,
     classrooms: Vec<Classroom>,
+    all_subjects: Vec<Subject>,
 }
 
 pub struct BulkEmployeeOption {
@@ -287,6 +291,7 @@ pub struct BulkEmployeeOption {
 #[template(path = "course_calendar.html")]
 struct CourseCalendarTemplate {
     active_nav: &'static str,
+    active_course_view: &'static str,
     current_user: AuthUser,
     tr: I18n,
     course_id: i32,
@@ -296,6 +301,7 @@ struct CourseCalendarTemplate {
     bulk_employees: Vec<BulkEmployeeOption>,
     linked_subjects: Vec<CourseSubjectProgress>,
     available_subjects: Vec<Subject>,
+    all_subjects: Vec<Subject>,
     classrooms: Vec<Classroom>,
     parent_course_options: Vec<CourseOption>,
     enrolled_students: Vec<Student>,
@@ -307,11 +313,17 @@ struct CourseCalendarTemplate {
     day_modal_end_time: String,
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct CourseHeaderQuery {
+    view: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "partials/course_header.html")]
 struct CourseHeaderPartialTemplate {
     tr: I18n,
     current_user: AuthUser,
+    active_course_view: &'static str,
     header: CourseHeaderView,
 }
 
@@ -480,9 +492,9 @@ pub struct MasterCalendarMonthView {
 }
 
 #[derive(Debug, FromRow)]
-struct CourseOption {
-    id: i32,
-    name: String,
+pub struct CourseOption {
+    pub id: i32,
+    pub name: String,
 }
 
 #[derive(Template)]
@@ -928,6 +940,19 @@ async fn build_course_header(
     let (classroom_hours_str, classroom_hours_display) =
         format_classroom_hours(course.classroom_hours);
 
+    let assigned_subject_rows: Vec<(i64, Decimal)> = sqlx::query_as(
+        "SELECT subject_id, required_hours FROM course_subjects WHERE course_id = $1 ORDER BY subject_id ASC",
+    )
+    .bind(i64::from(course.id))
+    .fetch_all(pool)
+    .await?;
+    let assigned_subjects_count = assigned_subject_rows.len();
+    let subject_ids_csv = assigned_subject_rows
+        .iter()
+        .map(|(sid, hrs)| format!("{sid}:{}", hrs.normalize()))
+        .collect::<Vec<_>>()
+        .join(",");
+
     let subjects_required_hours: Decimal = sqlx::query_scalar(
         "SELECT COALESCE(SUM(required_hours), 0) FROM course_subjects WHERE course_id = $1",
     )
@@ -1018,9 +1043,13 @@ async fn build_course_header(
     let subjects_hours_match = subjects_required_hours == course.total_hours;
     let has_remaining = total_subjects_remaining > Decimal::ZERO;
     let has_classroom = course.classroom_id.is_some();
-    let can_auto_distribute = subjects_hours_match && has_remaining && has_classroom;
+    let can_auto_distribute = if assigned_subjects_count == 0 {
+        true
+    } else {
+        subjects_required_hours <= course.total_hours && has_remaining && has_classroom
+    };
     let auto_distribute_disabled_reason = tr.auto_distribute_reason(
-        subjects_hours_match,
+        assigned_subjects_count,
         has_remaining,
         has_classroom,
         subjects_required_hours,
@@ -1115,6 +1144,8 @@ async fn build_course_header(
         total_lesson_days: projection.total_lesson_days,
         holidays_skipped: projection.holidays_skipped,
         subjects_required_hours,
+        assigned_subjects_count,
+        subject_ids_csv,
         subjects_hours_match,
         can_auto_distribute,
         auto_distribute_disabled_reason,
@@ -1496,6 +1527,30 @@ async fn dashboard_page(
     .fetch_all(&state.pool)
     .await?;
 
+    let all_subjects = sqlx::query_as::<_, Subject>(
+        "SELECT id, name, description, default_hours, category
+         FROM subjects
+         ORDER BY name ASC, id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let course_subj_rows: Vec<(i64, i64, Decimal)> = sqlx::query_as(
+        "SELECT course_id, subject_id, required_hours
+         FROM course_subjects
+         ORDER BY course_id ASC, subject_id ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut course_subjects_map: HashMap<i32, Vec<String>> = HashMap::new();
+    for (cid, sid, hrs) in course_subj_rows {
+        course_subjects_map
+            .entry(cid as i32)
+            .or_default()
+            .push(format!("{sid}:{}", hrs.normalize()));
+    }
+
     let classroom_names: HashMap<i32, String> = classrooms
         .iter()
         .map(|c| (c.id, c.name.clone()))
@@ -1621,6 +1676,10 @@ async fn dashboard_page(
             missing_teachers_count: missing_by_course.get(&c.id).copied().unwrap_or(0),
             is_over_scheduled,
             over_hours_display,
+            subject_ids_csv: course_subjects_map
+                .remove(&c.id)
+                .map(|v| v.join(","))
+                .unwrap_or_default(),
         };
 
         if let Some(pid) = c.parent_course_id {
@@ -1673,24 +1732,36 @@ async fn dashboard_page(
         standalone_courses,
         parent_course_options,
         classrooms,
+        all_subjects,
     }))
 }
 
-async fn course_calendar_page(
-    State(state): State<AppState>,
-    Extension(current_user): Extension<AuthUser>,
-    Extension(tr): Extension<I18n>,
-    Path(course_id): Path<i32>,
-    Query(query): Query<CalendarQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let course = fetch_course_row(&state.pool, course_id).await?;
-    let header = build_course_header(&state.pool, &course, tr).await?;
+pub struct CourseShellContext {
+    pub header: CourseHeaderView,
+    pub modal_subjects: Vec<ModalSubjectOption>,
+    pub bulk_employees: Vec<BulkEmployeeOption>,
+    pub linked_subjects: Vec<CourseSubjectProgress>,
+    pub available_subjects: Vec<Subject>,
+    pub all_subjects: Vec<Subject>,
+    pub classrooms: Vec<Classroom>,
+    pub parent_course_options: Vec<CourseOption>,
+    pub enrolled_students: Vec<Student>,
+    pub available_students: Vec<Student>,
+    pub linked_host_companies: Vec<CourseHostCompanyView>,
+    pub available_host_companies: Vec<HostCompany>,
+    pub after_lesson_save: String,
+}
 
-    let (year, month) = query.resolve(course.start_date);
-    let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
+pub async fn load_course_shell_context(
+    pool: &PgPool,
+    course_id: i32,
+    tr: I18n,
+) -> Result<(CourseWithProgress, CourseShellContext), AppError> {
+    let course = fetch_course_row(pool, course_id).await?;
+    let header = build_course_header(pool, &course, tr).await?;
 
     let (linked_subjects, available_subjects, all_subjects) =
-        fetch_course_subjects_split(&state.pool, course_id).await?;
+        fetch_course_subjects_split(pool, course_id).await?;
 
     let modal_subjects: Vec<ModalSubjectOption> = if !linked_subjects.is_empty() {
         linked_subjects
@@ -1717,13 +1788,13 @@ async fn course_calendar_page(
          FROM classrooms
          ORDER BY name, id",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let parent_course_options = sqlx::query_as::<_, CourseOption>(
         "SELECT id, name FROM courses WHERE parent_course_id IS NULL ORDER BY id ASC",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let employees_raw = sqlx::query_as::<_, Employee>(
@@ -1733,13 +1804,13 @@ async fn course_calendar_page(
          FROM employees
          ORDER BY last_name ASC, first_name ASC, id ASC",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let emp_subj_links: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT employee_id, subject_id FROM employee_subjects ORDER BY subject_id ASC",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let mut emp_subj_map: HashMap<i64, Vec<String>> = HashMap::new();
@@ -1764,38 +1835,71 @@ async fn course_calendar_page(
         .collect();
 
     let (enrolled_students, available_students) =
-        fetch_enrollments_split(&state.pool, course_id).await?;
+        fetch_enrollments_split(pool, course_id).await?;
     let (linked_host_companies, available_host_companies) =
-        fetch_host_companies_split(&state.pool, course_id).await?;
+        fetch_host_companies_split(pool, course_id).await?;
 
     let after_lesson_save: String = sqlx::query_scalar(
         "SELECT COALESCE((SELECT after_lesson_save FROM school_settings ORDER BY id ASC LIMIT 1), 'close_modal')",
     )
-    .fetch_one(&state.pool)
+    .fetch_one(pool)
     .await
     .unwrap_or_else(|_| "close_modal".to_string());
 
-    let day_modal_start_time = header.daily_start_time.clone();
-    let day_modal_end_time = header.default_end_time.clone();
+    Ok((
+        course,
+        CourseShellContext {
+            header,
+            modal_subjects,
+            bulk_employees,
+            linked_subjects,
+            available_subjects,
+            all_subjects,
+            classrooms,
+            parent_course_options,
+            enrolled_students,
+            available_students,
+            linked_host_companies,
+            available_host_companies,
+            after_lesson_save,
+        },
+    ))
+}
+
+async fn course_calendar_page(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Query(query): Query<CalendarQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let (course, shell) = load_course_shell_context(&state.pool, course_id, tr).await?;
+    let (year, month) = query.resolve(course.start_date);
+    let cal = build_calendar_month(&state.pool, &course, year, month, tr).await?;
+
+    let day_modal_start_time = shell.header.daily_start_time.clone();
+    let day_modal_end_time = shell.header.default_end_time.clone();
 
     Ok(HtmlTemplate(CourseCalendarTemplate {
         active_nav: "courses",
+        active_course_view: "calendar",
         current_user,
         tr,
         course_id,
-        header,
+        header: shell.header,
         cal,
-        modal_subjects,
-        bulk_employees,
-        linked_subjects,
-        available_subjects,
-        classrooms,
-        parent_course_options,
-        enrolled_students,
-        available_students,
-        linked_host_companies,
-        available_host_companies,
-        after_lesson_save,
+        modal_subjects: shell.modal_subjects,
+        bulk_employees: shell.bulk_employees,
+        linked_subjects: shell.linked_subjects,
+        available_subjects: shell.available_subjects,
+        all_subjects: shell.all_subjects,
+        classrooms: shell.classrooms,
+        parent_course_options: shell.parent_course_options,
+        enrolled_students: shell.enrolled_students,
+        available_students: shell.available_students,
+        linked_host_companies: shell.linked_host_companies,
+        available_host_companies: shell.available_host_companies,
+        after_lesson_save: shell.after_lesson_save,
         day_modal_start_time,
         day_modal_end_time,
     }))
@@ -1806,12 +1910,24 @@ async fn course_header_partial(
     Extension(current_user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
+    Query(query): Query<CourseHeaderQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let course = fetch_course_row(&state.pool, course_id).await?;
     let header = build_course_header(&state.pool, &course, tr).await?;
+    let active_course_view = match query
+        .view
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("matrix") => "matrix",
+        _ => "calendar",
+    };
     Ok(HtmlTemplate(CourseHeaderPartialTemplate {
         tr,
         current_user,
+        active_course_view,
         header,
     }))
 }
@@ -3794,7 +3910,7 @@ fn normalize_course_print_group(raw: Option<&str>) -> &'static str {
     }
 }
 
-fn slugify_filename_part(input: &str) -> String {
+pub fn slugify_filename_part(input: &str) -> String {
     let mut out = String::new();
     let mut prev_us = false;
     for ch in input.chars() {
@@ -4244,7 +4360,7 @@ struct CourseStaffEmailDbRow {
     email: Option<String>,
 }
 
-fn parse_extra_emails(raw: Option<&str>) -> Result<Vec<String>, String> {
+pub fn parse_extra_emails(raw: Option<&str>) -> Result<Vec<String>, String> {
     let Some(text) = raw else {
         return Ok(Vec::new());
     };
@@ -4262,24 +4378,12 @@ fn parse_extra_emails(raw: Option<&str>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-async fn course_print_page(
-    State(state): State<AppState>,
-    Extension(tr): Extension<I18n>,
-    Path(course_id): Path<i32>,
-    Query(query): Query<CoursePrintQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let ds = load_course_print_dataset(&state.pool, course_id, &query, tr).await?;
-    let default_email_subject = format!("{} — {}", tr.t("print.doc_label"), ds.header.name);
-    let default_email_body = format!(
-        "{}\n\n{}: {}\n{}: {}",
-        tr.t("print.email_default_body"),
-        tr.t("master.course"),
-        ds.header.name,
-        tr.t("print.date_range_label"),
-        ds.date_range_label
-    );
-
-    let raw_students = course_students::fetch_unified_course_students(&state.pool, course_id)
+pub async fn load_course_email_recipients(
+    pool: &PgPool,
+    course_id: i32,
+    precheck_staff_id: i32,
+) -> (Vec<EmailRecipientOption>, usize, Vec<EmailRecipientOption>, usize) {
+    let raw_students = course_students::fetch_unified_course_students(pool, course_id)
         .await
         .unwrap_or_default();
     let mut seen_student_emails: HashSet<String> = HashSet::new();
@@ -4323,7 +4427,7 @@ async fn course_print_page(
     )
     .bind(course_id)
     .bind(i64::from(course_id))
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await
     .unwrap_or_default();
 
@@ -4335,7 +4439,7 @@ async fn course_print_page(
         if has_email {
             staff_with_email_count += 1;
         }
-        let prechecked = has_email && ds.selected_staff_id > 0 && st.id == ds.selected_staff_id;
+        let prechecked = has_email && precheck_staff_id > 0 && st.id == precheck_staff_id;
         email_staff.push(EmailRecipientOption {
             key: st.id.to_string(),
             full_name: st.full_name,
@@ -4344,6 +4448,34 @@ async fn course_print_page(
             prechecked,
         });
     }
+
+    (
+        email_students,
+        students_with_email_count,
+        email_staff,
+        staff_with_email_count,
+    )
+}
+
+async fn course_print_page(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Query(query): Query<CoursePrintQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    let ds = load_course_print_dataset(&state.pool, course_id, &query, tr).await?;
+    let default_email_subject = format!("{} — {}", tr.t("print.doc_label"), ds.header.name);
+    let default_email_body = format!(
+        "{}\n\n{}: {}\n{}: {}",
+        tr.t("print.email_default_body"),
+        tr.t("master.course"),
+        ds.header.name,
+        tr.t("print.date_range_label"),
+        ds.date_range_label
+    );
+
+    let (email_students, students_with_email_count, email_staff, staff_with_email_count) =
+        load_course_email_recipients(&state.pool, course_id, ds.selected_staff_id).await;
 
     Ok(HtmlTemplate(CoursePrintTemplate {
         tr,
@@ -6180,6 +6312,8 @@ mod master_calendar_tests {
                 total_lesson_days: 180,
                 holidays_skipped: 5,
                 subjects_required_hours: Decimal::from(900),
+                assigned_subjects_count: 1,
+                subject_ids_csv: String::new(),
                 subjects_hours_match: true,
                 can_auto_distribute: true,
                 auto_distribute_disabled_reason: String::new(),
@@ -6333,6 +6467,8 @@ mod master_calendar_tests {
                 total_lesson_days: 180,
                 holidays_skipped: 5,
                 subjects_required_hours: Decimal::from(900),
+                assigned_subjects_count: 1,
+                subject_ids_csv: String::new(),
                 subjects_hours_match: true,
                 can_auto_distribute: true,
                 auto_distribute_disabled_reason: String::new(),
@@ -6451,6 +6587,8 @@ mod master_calendar_tests {
                 total_lesson_days: 180,
                 holidays_skipped: 5,
                 subjects_required_hours: Decimal::from(900),
+                assigned_subjects_count: 1,
+                subject_ids_csv: String::new(),
                 subjects_hours_match: true,
                 can_auto_distribute: true,
                 auto_distribute_disabled_reason: String::new(),

@@ -312,6 +312,38 @@ async fn get_projected_end_date(
     Ok(Json(projection))
 }
 
+pub async fn ensure_course_subjects_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS course_subjects (
+             course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+             subject_id BIGINT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+             required_hours NUMERIC(6, 2) NOT NULL CHECK (required_hours > 0),
+             PRIMARY KEY (course_id, subject_id)
+         )",
+    )
+    .execute(pool)
+    .await?;
+
+    // Backfill course_subjects from existing schedule_entries so legacy courses retain their subjects
+    sqlx::query(
+        "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+         SELECT se.course_id::BIGINT,
+                se.subject_id::BIGINT,
+                GREATEST(COALESCE(SUM(se.hours_count), 0), COALESCE(s.default_hours, 1), 1)
+         FROM schedule_entries se
+         JOIN subjects s ON s.id = se.subject_id
+         LEFT JOIN course_subjects cs
+           ON cs.course_id = se.course_id AND cs.subject_id = se.subject_id
+         WHERE cs.course_id IS NULL
+         GROUP BY se.course_id, se.subject_id, s.default_hours
+         ON CONFLICT (course_id, subject_id) DO NOTHING",
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
 async fn create_course(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
@@ -377,6 +409,68 @@ async fn create_course(
     .fetch_one(&mut *tx)
     .await?;
 
+    let mut assigned_subjects_log: Vec<serde_json::Value> = Vec::new();
+    let mut seen_subject_ids: HashSet<i64> = HashSet::new();
+    if !payload.subjects.is_empty() {
+        for item in &payload.subjects {
+            if item.subject_id <= 0 {
+                continue;
+            }
+            if item.target_hours <= Decimal::ZERO {
+                return Err(AppError::BadRequest(
+                    "Each assigned subject must have hours greater than 0.".to_string(),
+                ));
+            }
+            if seen_subject_ids.insert(item.subject_id) {
+                let res = sqlx::query(
+                    "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+                     SELECT $1, s.id, $3
+                     FROM subjects s
+                     WHERE s.id = $2
+                     ON CONFLICT (course_id, subject_id)
+                     DO UPDATE SET required_hours = EXCLUDED.required_hours",
+                )
+                .bind(i64::from(course.id))
+                .bind(item.subject_id)
+                .bind(item.target_hours)
+                .execute(&mut *tx)
+                .await?;
+                if res.rows_affected() > 0 {
+                    assigned_subjects_log.push(json!({
+                        "subject_id": item.subject_id,
+                        "target_hours": item.target_hours,
+                    }));
+                }
+            }
+        }
+    } else {
+        for sid in payload.subject_ids {
+            if sid > 0 && seen_subject_ids.insert(sid) {
+                let res = sqlx::query(
+                    "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+                     SELECT $1, s.id, GREATEST(COALESCE(s.default_hours, 1), 1)
+                     FROM subjects s
+                     WHERE s.id = $2
+                     ON CONFLICT (course_id, subject_id) DO NOTHING",
+                )
+                .bind(i64::from(course.id))
+                .bind(sid)
+                .execute(&mut *tx)
+                .await?;
+                if res.rows_affected() > 0 {
+                    assigned_subjects_log.push(json!({ "subject_id": sid }));
+                }
+            }
+        }
+    }
+
+    let mut audit_after = serde_json::to_value(&course).ok();
+    if !assigned_subjects_log.is_empty() {
+        if let Some(serde_json::Value::Object(ref mut map)) = audit_after {
+            map.insert("subjects".to_string(), json!(assigned_subjects_log));
+        }
+    }
+
     audit::log_event(
         &mut *tx,
         Some(&user),
@@ -390,7 +484,7 @@ async fn create_course(
             format_date_it(course.start_date)
         ),
         None,
-        serde_json::to_value(&course).ok(),
+        audit_after,
         false,
     )
     .await?;
@@ -526,6 +620,118 @@ async fn update_course(
     .fetch_one(&mut *tx)
     .await?;
 
+    let mut updated_subjects_log: Option<Vec<serde_json::Value>> = None;
+    if let Some(ref raw_items) = payload.subjects {
+        let mut desired: Vec<(i64, Decimal)> = Vec::new();
+        let mut seen: HashSet<i64> = HashSet::new();
+        for item in raw_items {
+            if item.subject_id <= 0 {
+                continue;
+            }
+            if item.target_hours <= Decimal::ZERO {
+                return Err(AppError::BadRequest(
+                    "Each assigned subject must have hours greater than 0.".to_string(),
+                ));
+            }
+            if seen.insert(item.subject_id) {
+                desired.push((item.subject_id, item.target_hours));
+            }
+        }
+
+        let desired_ids: Vec<i64> = desired.iter().map(|(sid, _)| *sid).collect();
+        if desired_ids.is_empty() {
+            sqlx::query("DELETE FROM course_subjects WHERE course_id = $1")
+                .bind(i64::from(id))
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "DELETE FROM course_subjects
+                 WHERE course_id = $1
+                   AND NOT (subject_id = ANY($2))",
+            )
+            .bind(i64::from(id))
+            .bind(&desired_ids)
+            .execute(&mut *tx)
+            .await?;
+
+            for &(sid, hours) in &desired {
+                sqlx::query(
+                    "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+                     SELECT $1, s.id, $3
+                     FROM subjects s
+                     WHERE s.id = $2
+                     ON CONFLICT (course_id, subject_id)
+                     DO UPDATE SET required_hours = EXCLUDED.required_hours",
+                )
+                .bind(i64::from(id))
+                .bind(sid)
+                .bind(hours)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+
+        updated_subjects_log = Some(
+            desired
+                .into_iter()
+                .map(|(sid, hours)| json!({ "subject_id": sid, "target_hours": hours }))
+                .collect(),
+        );
+    } else if let Some(ref raw_ids) = payload.subject_ids {
+        let mut desired_ids: Vec<i64> = Vec::new();
+        let mut seen: HashSet<i64> = HashSet::new();
+        for &sid in raw_ids {
+            if sid > 0 && seen.insert(sid) {
+                desired_ids.push(sid);
+            }
+        }
+
+        if desired_ids.is_empty() {
+            sqlx::query("DELETE FROM course_subjects WHERE course_id = $1")
+                .bind(i64::from(id))
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "DELETE FROM course_subjects
+                 WHERE course_id = $1
+                   AND NOT (subject_id = ANY($2))",
+            )
+            .bind(i64::from(id))
+            .bind(&desired_ids)
+            .execute(&mut *tx)
+            .await?;
+
+            for &sid in &desired_ids {
+                sqlx::query(
+                    "INSERT INTO course_subjects (course_id, subject_id, required_hours)
+                     SELECT $1, s.id, GREATEST(COALESCE(s.default_hours, 1), 1)
+                     FROM subjects s
+                     WHERE s.id = $2
+                     ON CONFLICT (course_id, subject_id) DO NOTHING",
+                )
+                .bind(i64::from(id))
+                .bind(sid)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        updated_subjects_log = Some(
+            desired_ids
+                .into_iter()
+                .map(|sid| json!({ "subject_id": sid }))
+                .collect(),
+        );
+    }
+
+    let mut audit_after = serde_json::to_value(&course).ok();
+    if let Some(ref items) = updated_subjects_log {
+        if let Some(serde_json::Value::Object(ref mut map)) = audit_after {
+            map.insert("subjects".to_string(), json!(items));
+        }
+    }
+
     audit::log_event(
         &mut *tx,
         Some(&user),
@@ -534,7 +740,7 @@ async fn update_course(
         Some(&course.id.to_string()),
         &format!("Updated course '{}'", course.name),
         serde_json::to_value(&old_course).ok(),
-        serde_json::to_value(&course).ok(),
+        audit_after,
         false,
     )
     .await?;
@@ -1062,6 +1268,7 @@ fn stage_tutor_priority(course_name: &str, assigned_units: Option<&str>) -> u8 {
 async fn auto_distribute_course(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(course_id): Path<i32>,
 ) -> Result<Json<AutoDistributeResponse>, AppError> {
     let mut tx = state.pool.begin().await?;
@@ -1093,14 +1300,6 @@ async fn auto_distribute_course(
         ));
     }
 
-    let classroom_id = course.classroom_id.ok_or_else(|| {
-        AppError::BadRequest(
-            "Course must have a default classroom assigned before auto-distributing.".to_string(),
-        )
-    })?;
-
-    let default_slot_end = add_hours_to_time(course.daily_start_time, course.daily_hours)?;
-
     let subject_rows = sqlx::query_as::<_, AutoDistSubjectRow>(
         "SELECT
              cs.subject_id,
@@ -1120,13 +1319,35 @@ async fn auto_distribute_course(
     .fetch_all(&mut *tx)
     .await?;
 
-    let sum_required: Decimal = subject_rows.iter().map(|s| s.required_hours).sum();
-    if sum_required != course.total_hours {
-        return Err(AppError::BadRequest(format!(
-            "Total subject hours ({sum_required}) must match course total hours ({}).",
-            course.total_hours
-        )));
+    if subject_rows.is_empty() {
+        return Err(AppError::BadRequest(
+            tr.t("auto_dist.no_subjects").to_string(),
+        ));
     }
+
+    let classroom_id = course
+        .classroom_id
+        .ok_or_else(|| AppError::BadRequest(tr.t("auto_dist.no_classroom").to_string()))?;
+
+    let default_slot_end = add_hours_to_time(course.daily_start_time, course.daily_hours)?;
+
+    let sum_required: Decimal = subject_rows.iter().map(|s| s.required_hours).sum();
+    if sum_required > course.total_hours {
+        let msg = tr
+            .t("auto_dist.exceeds_total_tpl")
+            .replace("{assigned}", &sum_required.to_string())
+            .replace("{total}", &course.total_hours.to_string());
+        return Err(AppError::BadRequest(msg));
+    }
+    let partial_hours_note = if sum_required < course.total_hours {
+        Some(
+            tr.t("auto_dist.partial_hours_note_tpl")
+                .replace("{assigned}", &sum_required.to_string())
+                .replace("{total}", &course.total_hours.to_string()),
+        )
+    } else {
+        None
+    };
 
     let emp_subj_rows = sqlx::query_as::<_, EmpSubjRow>(
         "SELECT subject_id, employee_id
@@ -1448,6 +1669,9 @@ async fn auto_distribute_course(
     }
 
     let mut warnings: Vec<String> = Vec::new();
+    if let Some(note) = partial_hours_note {
+        warnings.push(note);
+    }
     if stage_fallback_notified {
         warnings.push(
             "No employee was explicitly linked to Stage in employee_subjects; assigned an available Tutor automatically.".to_string(),

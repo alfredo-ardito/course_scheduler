@@ -1,4 +1,6 @@
 <div id="calendar-grid-inner"
+     data-year="{{ cal.year }}"
+     data-month="{{ cal.month }}"
      hx-get="/courses/{{ course_id }}/partials/calendar?year={{ cal.year }}&month={{ cal.month }}"
      hx-trigger="scheduleChanged from:body"
      hx-target="#calendar-container"

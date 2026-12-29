@@ -10,6 +10,7 @@ use crate::{
     audit,
     auth::AuthUser,
     errors::AppError,
+    i18n::I18n,
     models::{CreateSubject, Subject, UpdateSubject},
     AppState,
 };
@@ -196,9 +197,55 @@ async fn update_subject(
 async fn delete_subject(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
+
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM subjects WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Subject {id} not found.")));
+    }
+
+    let (courses_count, lessons_count, teachers_count): (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+             (SELECT COUNT(*) FROM course_subjects WHERE subject_id = $1) AS courses_count,
+             (SELECT COUNT(*) FROM schedule_entries WHERE subject_id = $2) AS lessons_count,
+             (SELECT COUNT(*) FROM employee_subjects WHERE subject_id = $1) AS teachers_count",
+    )
+    .bind(i64::from(id))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if courses_count > 0 || lessons_count > 0 || teachers_count > 0 {
+        let mut parts: Vec<String> = Vec::new();
+        if courses_count > 0 {
+            parts.push(
+                tr.t("subj.in_use_courses_tpl")
+                    .replace("{n}", &courses_count.to_string()),
+            );
+        }
+        if lessons_count > 0 {
+            parts.push(
+                tr.t("subj.in_use_lessons_tpl")
+                    .replace("{n}", &lessons_count.to_string()),
+            );
+        }
+        if teachers_count > 0 {
+            parts.push(
+                tr.t("subj.in_use_teachers_tpl")
+                    .replace("{n}", &teachers_count.to_string()),
+            );
+        }
+        let msg = tr
+            .t("subj.cannot_delete_tpl")
+            .replace("{items}", &parts.join(", "));
+        return Err(AppError::Conflict(msg));
+    }
 
     let deleted = sqlx::query_as::<_, Subject>(
         "DELETE FROM subjects

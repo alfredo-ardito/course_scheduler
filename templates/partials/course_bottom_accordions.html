@@ -1,0 +1,56 @@
+<section style="margin-block-end:0.9rem;" aria-label="{{ tr.t("cal.section_subjects") }}">
+  <button type="button"
+          id="course-subjects-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="course-subjects-panel">
+    <span>{{ tr.t("cal.section_subjects") }} ({{ linked_subjects.len() }})</span>
+    <span id="course-subjects-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
+  </button>
+  <div id="course-subjects-panel" hidden>
+    <div id="course-subjects-container"
+         hx-get="/courses/{{ course_id }}/partials/subjects"
+         hx-trigger="courseSubjectsChanged from:body, scheduleChanged from:body, matrixCellChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_subjects.html" %}
+    </div>
+  </div>
+</section>
+
+<section style="margin-block-end:0.9rem;" aria-label="{{ tr.t("cal.section_students") }}">
+  <button type="button"
+          id="enrollments-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="enrollments-panel">
+    <span>{{ tr.t("cal.section_students") }} ({{ enrolled_students.len() }})</span>
+    <span id="enrollments-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
+  </button>
+  <div id="enrollments-panel" hidden>
+    <div id="enrollments-container"
+         hx-get="/courses/{{ course_id }}/partials/enrollments"
+         hx-trigger="enrollmentsChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_enrollments.html" %}
+    </div>
+  </div>
+</section>
+
+<section aria-label="{{ tr.t("cal.section_companies") }}">
+  <button type="button"
+          id="host-companies-toggle"
+          class="disclosure-btn"
+          aria-expanded="false"
+          aria-controls="host-companies-panel">
+    <span>{{ tr.t("cal.section_companies") }} ({{ linked_host_companies.len() }})</span>
+    <span id="host-companies-toggle-icon" aria-hidden="true">&#9662; {{ tr.t("common.show") }}</span>
+  </button>
+  <div id="host-companies-panel" hidden>
+    <div id="host-companies-container"
+         hx-get="/courses/{{ course_id }}/partials/host-companies"
+         hx-trigger="hostCompaniesChanged from:body"
+         hx-swap="innerHTML">
+      {% include "partials/course_host_companies.html" %}
+    </div>
+  </div>
+</section>

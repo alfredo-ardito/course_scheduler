@@ -1,0 +1,573 @@
+{% include "partials/edit_course_modal.html" %}
+{% if current_user.is_admin() %}
+{% include "partials/clone_course_modal.html" %}
+{% endif %}
+
+<dialog id="clear-calendar-dialog" closedby="any" aria-labelledby="clear-cal-title">
+  <div class="dialog-header">
+    <h1 id="clear-cal-title">{{ tr.t("cal.clear_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="clear-cal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="clear-cal-message" style="margin:0;font-size:0.95rem;"></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-clear-calendar" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-clear-calendar" class="btn btn-danger">{{ tr.t("cal.clear_confirm") }}</button>
+  </div>
+</dialog>
+
+<dialog id="auto-distribute-dialog" closedby="any" aria-labelledby="auto-dist-title">
+  <div class="dialog-header">
+    <h1 id="auto-dist-title">{{ tr.t("auto_dist.confirm_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="auto-dist-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="auto-dist-message" style="margin:0;font-size:0.95rem;">{{ tr.t("auto_dist.confirm_msg") }}</p>
+    <p id="auto-dist-meta" style="margin:0.65rem 0 0;font-size:0.86rem;color:var(--text-muted);" hidden></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-auto-distribute" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-auto-distribute" class="btn btn-primary">{{ tr.t("auto_dist.confirm_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="delete-lesson-dialog" closedby="any" aria-labelledby="delete-lesson-title">
+  <div class="dialog-header">
+    <h1 id="delete-lesson-title">{{ tr.t("lesson.delete_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="delete-lesson-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="delete-lesson-message" style="margin:0;font-size:0.95rem;"></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-delete-lesson" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-delete-lesson" class="btn btn-danger">{{ tr.t("lesson.delete_confirm") }}</button>
+  </div>
+</dialog>
+
+<dialog id="bulk-schedule-dialog" closedby="any" aria-labelledby="bulk-modal-title">
+  <div class="dialog-header">
+    <h1 id="bulk-modal-title">{{ tr.t("bulk.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+
+  <div class="dialog-body">
+    <div id="bulk-modal-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);">
+      {{ tr.t("bulk.desc") }}
+    </p>
+
+    <form id="bulk-schedule-form" class="form-grid">
+      <div class="form-row">
+        <div class="field">
+          <label for="bulk-start-date">{{ tr.t("course.start_date") }} <span aria-hidden="true">*</span></label>
+          <input id="bulk-start-date" name="start_date" type="date" value="{{ header.start_date }}" required>
+        </div>
+        <div class="field">
+          <label for="bulk-end-date">{{ tr.t("bulk.end_date") }} <span aria-hidden="true">*</span></label>
+          <input id="bulk-end-date" name="end_date" type="date" value="{{ header.projected_end_date }}" required>
+        </div>
+      </div>
+
+      <fieldset style="border:0;padding:0;margin:0;">
+        <legend style="font-size:0.85rem;font-weight:600;margin-bottom:0.35rem;">{{ tr.t("bulk.weekdays") }} <span aria-hidden="true">*</span></legend>
+        <div class="weekday-grid">
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="1"> {{ tr.t("wd.mon") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="2"> {{ tr.t("wd.tue") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="3"> {{ tr.t("wd.wed") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="4"> {{ tr.t("wd.thu") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="5"> {{ tr.t("wd.fri") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="6"> {{ tr.t("wd.sat") }}</label>
+          <label class="weekday-chip"><input type="checkbox" name="weekdays" value="7"> {{ tr.t("wd.sun") }}</label>
+        </div>
+      </fieldset>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="bulk-start-time">{{ tr.t("cal.start_time") }} <span aria-hidden="true">*</span></label>
+          <input id="bulk-start-time" name="start_time" type="time" value="{{ header.daily_start_time }}" required>
+        </div>
+        <div class="field">
+          <label for="bulk-duration">{{ tr.t("bulk.duration") }} <span aria-hidden="true">*</span></label>
+          <input id="bulk-duration" name="duration_hours" type="number" step="0.5" min="0.5" max="16" value="{{ header.daily_hours }}" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="bulk-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
+        <select id="bulk-subject" name="subject_id" required>
+          <option value="">{{ tr.t("cal.select_subject") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}" data-category="{{ s.category }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="bulk-employee">{{ tr.t("bulk.employee") }} <span id="bulk-employee-req" aria-hidden="true">*</span></label>
+        <select id="bulk-employee" name="employee_id" required>
+          <option value="">{{ tr.t("bulk.select_employee") }}</option>
+        </select>
+        <span id="bulk-employee-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
+      </div>
+
+      <div class="field">
+        <label for="bulk-classroom">{{ tr.t("common.classroom") }} <span aria-hidden="true">*</span></label>
+        <select id="bulk-classroom" name="classroom_id" required>
+          <option value="">{{ tr.t("bulk.select_classroom") }}</option>
+          {% for room in classrooms %}
+          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ tr.t("common.cap") }} {{ cap }}){% when None %}{% endmatch %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="bulk-notes">{{ tr.t("common.notes") }}</label>
+        <input id="bulk-notes" name="notes" type="text" placeholder="{{ tr.t("bulk.notes_placeholder") }}">
+      </div>
+
+      <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.88rem;cursor:pointer;">
+        <input id="bulk-skip-conflicts" name="skip_conflicts" type="checkbox" checked style="margin-top:0.2rem;">
+        <span>{{ tr.t("bulk.skip_conflicts") }}</span>
+      </label>
+    </form>
+
+    <template id="bulk-employees-source">
+      {% for emp in bulk_employees %}
+      <option value="{{ emp.id }}" data-role="{{ emp.role_function }}" data-subjects="{{ emp.subject_ids_csv }}">{{ emp.full_name }}</option>
+      {% endfor %}
+    </template>
+  </div>
+
+  <div class="dialog-footer">
+    <button type="button" id="cancel-bulk-schedule" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" form="bulk-schedule-form" id="submit-bulk-schedule" class="btn btn-primary">{{ tr.t("cal.fill_range") }}</button>
+  </div>
+</dialog>
+
+<dialog id="shift-block-dialog" closedby="any" aria-labelledby="shift-block-title">
+  <div class="dialog-header">
+    <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;">
+      <h1 id="shift-block-title">{{ tr.t("shift_block.title") }}</h1>
+      <a href="/help#shift-block" target="_blank" rel="noopener" class="modal-help-btn" title="{{ tr.t("nav.help") }}" aria-label="{{ tr.t("nav.help") }}">?</a>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("shift_block.desc") }}</p>
+    <div id="shift-block-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="shift-block-form" class="form-grid" novalidate>
+      <div class="form-row">
+        <div class="field">
+          <label for="sb-from-date">{{ tr.t("shift_block.from_date") }} <span aria-hidden="true">*</span></label>
+          <input id="sb-from-date" name="from_date" type="date" value="{{ header.default_shift_from_date }}" required>
+        </div>
+        <div class="field">
+          <label for="sb-days">{{ tr.t("shift_block.days_label") }} <span aria-hidden="true">*</span></label>
+          <input id="sb-days" name="shift_days" type="number" min="-365" max="365" step="1" value="10" required>
+        </div>
+      </div>
+      <div style="font-size:0.78rem;color:var(--text-muted);margin-top:-0.45rem;">{{ tr.t("shift_block.days_hint") }}</div>
+
+      <div class="field">
+        <label for="sb-scope">{{ tr.t("shift_block.scope") }}</label>
+        <select id="sb-scope" name="scope">
+          <option value="ALL">{{ tr.t("shift_block.scope_all") }}</option>
+          <option value="STAGE">{{ tr.t("shift_block.scope_stage") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+
+    <div id="sb-preview-box" class="card" style="margin-top:0.95rem;padding:0.85rem 1rem;background:var(--surface-muted);display:none;">
+      <div style="display:grid;gap:0.35rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("shift_block.affected") }}:</strong> <span id="sb-prev-count"></span></div>
+        <div><strong>{{ tr.t("shift_block.old_range") }}:</strong> <span id="sb-prev-old"></span></div>
+        <div><strong>{{ tr.t("shift_block.new_range") }}:</strong> <span id="sb-prev-new" style="color:var(--primary);font-weight:700;"></span></div>
+        <div><strong>{{ tr.t("shift_block.gap_created") }}:</strong> <span id="sb-prev-gap" style="color:var(--success);font-weight:600;"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-shift-block" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-shift-block-btn" class="btn btn-secondary">{{ tr.t("shift_block.preview_btn") }}</button>
+    <button type="button" id="apply-shift-block-btn" class="btn btn-primary">{{ tr.t("shift_block.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="shift-course-start-dialog" closedby="any" aria-labelledby="shift-course-start-title">
+  <div class="dialog-header">
+    <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;">
+      <h1 id="shift-course-start-title">{{ tr.t("shift_start.title") }}</h1>
+      <a href="/help#shift-course-start" target="_blank" rel="noopener" class="modal-help-btn" title="{{ tr.t("nav.help") }}" aria-label="{{ tr.t("nav.help") }}">?</a>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("shift_start.desc") }}</p>
+    <div id="shift-course-start-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="shift-course-start-form" class="form-grid" novalidate>
+      <div class="form-row">
+        <div class="field">
+          <label for="scs-current-start">{{ tr.t("shift_start.current_start") }}</label>
+          <input id="scs-current-start" type="text" value="{{ tr.format_date_str(header.start_date) }}" readonly style="background:var(--surface-muted);color:var(--text-muted);font-variant-numeric:tabular-nums;">
+        </div>
+        <div class="field">
+          <label for="scs-new-start-display">{{ tr.t("shift_start.new_start") }} <span aria-hidden="true">*</span></label>
+          <div class="date-it-field">
+            <input id="scs-new-start-display"
+                   type="text"
+                   inputmode="numeric"
+                   placeholder="{{ tr.t("shift_start.date_placeholder") }}"
+                   autocomplete="off"
+                   spellcheck="false"
+                   value="{{ tr.format_date_str(header.start_date) }}"
+                   required
+                   autofocus>
+            <input id="scs-new-start"
+                   name="new_start_date"
+                   type="date"
+                   value="{{ header.start_date }}"
+                   class="date-it-native-proxy"
+                   tabindex="-1"
+                   aria-hidden="true">
+            <button type="button"
+                    id="scs-new-start-picker-btn"
+                    class="date-it-picker-btn"
+                    aria-label="{{ tr.t("shift_start.pick_date") }}"
+                    title="{{ tr.t("shift_start.pick_date") }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <div id="scs-date-note" class="alert alert-warning" role="status" style="margin-top:0.8rem;margin-bottom:0;display:none;"></div>
+
+    <div id="scs-preview-box" class="card" style="margin-top:0.95rem;padding:0.85rem 1rem;background:var(--surface-muted);display:none;">
+      <div style="display:grid;gap:0.4rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("shift_start.first_lesson") }}:</strong> <span id="scs-prev-first"></span></div>
+        <div><strong>{{ tr.t("shift_start.last_lesson") }}:</strong> <span id="scs-prev-last" style="color:var(--primary);font-weight:700;"></span></div>
+        <div><strong>{{ tr.t("shift_start.lessons_offset") }}:</strong> <span id="scs-prev-offset"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-shift-course-start" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-shift-course-start-btn" class="btn btn-secondary">{{ tr.t("shift_block.preview_btn") }}</button>
+    <button type="button" id="apply-shift-course-start-btn" class="btn btn-primary" disabled>{{ tr.t("shift_start.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="delete-range-dialog" closedby="any" aria-labelledby="delete-range-title">
+  <div class="dialog-header">
+    <h1 id="delete-range-title">{{ tr.t("del_range.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("del_range.desc") }}</p>
+    <div id="delete-range-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="delete-range-form" class="form-grid" novalidate>
+      <div class="field">
+        <label for="dr-scope">{{ tr.t("del_range.scope") }}</label>
+        <select id="dr-scope" name="scope">
+          <option value="ALL">{{ tr.t("del_range.all_subjects") }}</option>
+          <option value="STAGE">{{ tr.t("del_range.only_stage") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="dr-from-date">{{ tr.t("del_range.from_date") }}</label>
+          <input id="dr-from-date" name="from_date" type="date">
+        </div>
+        <div class="field">
+          <label for="dr-to-date">{{ tr.t("del_range.to_date") }}</label>
+          <input id="dr-to-date" name="to_date" type="date">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="dr-employee">{{ tr.t("del_range.employee") }}</label>
+        <select id="dr-employee" name="employee_id">
+          <option value="">{{ tr.t("del_range.all_employees") }}</option>
+          {% for emp in bulk_employees %}
+          <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+
+    <div id="dr-preview-box" class="alert alert-warning" style="margin-top:0.95rem;margin-bottom:0;display:none;">
+      <div style="font-weight:700;margin-bottom:0.4rem;">{{ tr.t("del_range.preview_heading") }}</div>
+      <div style="display:grid;gap:0.25rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("del_range.matched_label") }}:</strong> <span id="dr-prev-count"></span></div>
+        <div><strong>{{ tr.t("del_range.hours_label") }}:</strong> <span id="dr-prev-hours"></span></div>
+        <div><strong>{{ tr.t("del_range.range_label") }}:</strong> <span id="dr-prev-range"></span></div>
+      </div>
+      <ul id="dr-prev-subjects" style="margin:0.45rem 0 0 1.2rem;padding:0;font-size:0.83rem;"></ul>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-delete-range" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-delete-range-btn" class="btn btn-secondary">{{ tr.t("del_range.preview_btn") }}</button>
+    <button type="button" id="confirm-delete-range-btn" class="btn btn-danger" disabled>{{ tr.t("del_range.delete_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="update-times-dialog" closedby="any" aria-labelledby="update-times-title">
+  <div class="dialog-header">
+    <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;">
+      <h1 id="update-times-title">{{ tr.t("upd_time.title") }}</h1>
+      <a href="/help#change-times" target="_blank" rel="noopener" class="modal-help-btn" title="{{ tr.t("nav.help") }}" aria-label="{{ tr.t("nav.help") }}">?</a>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("upd_time.desc") }}</p>
+    <div id="update-times-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="update-times-form" class="form-grid" novalidate>
+      <div class="form-row">
+        <div class="field">
+          <label for="ut-from-date">{{ tr.t("upd_time.from_date") }} <span aria-hidden="true">*</span></label>
+          <input id="ut-from-date" name="from_date" type="date" value="{{ header.start_date }}" required>
+        </div>
+        <div class="field">
+          <label for="ut-to-date">{{ tr.t("upd_time.to_date") }}</label>
+          <input id="ut-to-date" name="to_date" type="date">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="ut-start-time">{{ tr.t("upd_time.new_start") }} <span aria-hidden="true">*</span></label>
+          <input id="ut-start-time" name="new_start_time" type="time" value="{{ header.daily_start_time }}" required>
+        </div>
+        <div class="field">
+          <label for="ut-end-time">{{ tr.t("upd_time.new_end") }} <span aria-hidden="true">*</span></label>
+          <input id="ut-end-time" name="new_end_time" type="time" value="{{ header.default_end_time }}" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ut-scope">{{ tr.t("del_range.scope") }}</label>
+        <select id="ut-scope" name="scope">
+          <option value="ALL">{{ tr.t("del_range.all_subjects") }}</option>
+          <option value="STAGE">{{ tr.t("del_range.only_stage") }}</option>
+          {% for s in modal_subjects %}
+          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="ut-employee">{{ tr.t("del_range.employee") }}</label>
+        <select id="ut-employee" name="employee_id">
+          <option value="">{{ tr.t("del_range.all_employees") }}</option>
+          {% for emp in bulk_employees %}
+          <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+
+    <div id="ut-preview-box" class="card" style="margin-top:0.95rem;padding:0.85rem 1rem;background:var(--surface-muted);display:none;">
+      <div style="display:grid;gap:0.35rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("del_range.matched_label") }}:</strong> <span id="ut-prev-count"></span></div>
+        <div><strong>{{ tr.t("del_range.range_label") }}:</strong> <span id="ut-prev-range"></span></div>
+        <div><strong>{{ tr.t("upd_time.hours_change") }}:</strong> <span id="ut-prev-hours" style="color:var(--primary);font-weight:700;"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-update-times" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-update-times-btn" class="btn btn-secondary">{{ tr.t("del_range.preview_btn") }}</button>
+    <button type="button" id="apply-update-times-btn" class="btn btn-primary">{{ tr.t("upd_time.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="replace-employee-dialog" closedby="any" aria-labelledby="replace-employee-title">
+  <div class="dialog-header">
+    <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;">
+      <h1 id="replace-employee-title">{{ tr.t("rep_emp.title") }}</h1>
+      <a href="/help#replace-staff" target="_blank" rel="noopener" class="modal-help-btn" title="{{ tr.t("nav.help") }}" aria-label="{{ tr.t("nav.help") }}">?</a>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.9rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("rep_emp.desc") }}</p>
+    <div id="replace-employee-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <form id="replace-employee-form" class="form-grid" novalidate>
+      <div class="field">
+        <label for="re-from-emp">{{ tr.t("rep_emp.from_emp") }} <span aria-hidden="true">*</span></label>
+        <select id="re-from-emp" name="from_employee_id" required>
+          <option value="">{{ tr.t("rep_emp.select_from") }}</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="re-to-emp">{{ tr.t("rep_emp.to_emp") }} <span aria-hidden="true">*</span></label>
+        <select id="re-to-emp" name="to_employee_id" required>
+          <option value="">{{ tr.t("rep_emp.select_to") }}</option>
+          {% for emp in bulk_employees %}
+          <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="re-from-date">{{ tr.t("del_range.from_date") }}</label>
+          <input id="re-from-date" name="from_date" type="date">
+        </div>
+        <div class="field">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+            <label for="re-to-date" style="margin:0;">{{ tr.t("del_range.to_date") }}</label>
+            <button type="button" id="re-this-day-only-btn" class="btn btn-secondary btn-sm" style="padding:0.12rem 0.45rem;font-size:0.74rem;line-height:1.25;" hidden>{{ tr.t("rep_emp.this_day_only") }}</button>
+          </div>
+          <input id="re-to-date" name="to_date" type="date">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="re-subject">{{ tr.t("rep_emp.subject") }}</label>
+          <select id="re-subject" name="subject_id">
+            <option value="">{{ tr.t("del_range.all_subjects") }}</option>
+            {% for s in modal_subjects %}
+            <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="re-role">{{ tr.t("rep_emp.role_filter") }}</label>
+          <select id="re-role" name="role">
+            <option value="all">{{ tr.t("rep_emp.role_all") }}</option>
+            <option value="teacher">{{ tr.t("rep_emp.role_teacher") }}</option>
+            <option value="tutor">{{ tr.t("rep_emp.role_tutor") }}</option>
+          </select>
+        </div>
+      </div>
+    </form>
+
+    <p id="re-prefill-hint" style="margin:0.65rem 0 0;font-size:0.82rem;color:var(--text-muted);" hidden>
+      {{ tr.t("rep_emp.pick_to_preview") }}
+    </p>
+
+    <div id="re-preview-box" class="card" style="margin-top:0.95rem;padding:0.85rem 1rem;background:var(--surface-muted);display:none;">
+      <div style="display:grid;gap:0.35rem;font-size:0.86rem;">
+        <div><strong>{{ tr.t("del_range.matched_label") }}:</strong> <span id="re-prev-count"></span></div>
+        <div><strong>{{ tr.t("rep_emp.total_hours") }}:</strong> <span id="re-prev-hours" style="color:var(--primary);font-weight:700;"></span></div>
+        <div><strong>{{ tr.t("del_range.range_label") }}:</strong> <span id="re-prev-range"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-replace-employee" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="preview-replace-employee-btn" class="btn btn-secondary">{{ tr.t("del_range.preview_btn") }}</button>
+    <button type="button" id="apply-replace-employee-btn" class="btn btn-primary" disabled>{{ tr.t("rep_emp.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<div id="course-tools-i18n" hidden
+     data-course-id="{{ course_id }}"
+     data-daily-start-time="{{ header.daily_start_time }}"
+     data-default-end-time="{{ header.default_end_time }}"
+     data-daily-hours="{{ header.daily_hours }}"
+     data-start-date="{{ header.start_date }}"
+     data-active-weekdays="{{ header.active_weekdays_csv }}"
+     data-classroom-id="{{ header.classroom_id_str }}"
+     data-close-label="{{ tr.t("common.close") }}"
+     data-show-label="{{ tr.t("common.show") }}"
+     data-hide-label="{{ tr.t("common.hide") }}"
+     data-sb-scope-all="{{ tr.t("shift_block.scope_all") }}"
+     data-sb-scope-stage="{{ tr.t("shift_block.scope_stage") }}"
+     data-sb-preview-btn="{{ tr.t("shift_block.preview_btn") }}"
+     data-sb-previewing="{{ tr.t("shift_block.previewing") }}"
+     data-sb-apply-btn="{{ tr.t("shift_block.apply_btn") }}"
+     data-sb-applying="{{ tr.t("shift_block.applying") }}"
+     data-sb-gap-created="{{ tr.t("shift_block.gap_created") }}"
+     data-sb-no-gap="{{ tr.t("shift_block.no_gap") }}"
+     data-sb-success-prefix="{{ tr.t("shift_block.success_prefix") }}"
+     data-sb-success-mid="{{ tr.t("shift_block.success_mid") }}"
+     data-sb-invalid-days="{{ tr.t("shift_block.invalid_days") }}"
+     data-sb-invalid-date="{{ tr.t("shift_block.invalid_date") }}"
+     data-dr-all-subjects="{{ tr.t("del_range.all_subjects") }}"
+     data-dr-only-stage="{{ tr.t("del_range.only_stage") }}"
+     data-dr-preview-btn="{{ tr.t("del_range.preview_btn") }}"
+     data-dr-previewing="{{ tr.t("del_range.previewing") }}"
+     data-dr-delete-btn="{{ tr.t("del_range.delete_btn") }}"
+     data-dr-deleting="{{ tr.t("del_range.deleting") }}"
+     data-dr-no-matches="{{ tr.t("del_range.no_matches") }}"
+     data-dr-filter-required="{{ tr.t("del_range.filter_required") }}"
+     data-dr-dates-order="{{ tr.t("del_range.dates_order") }}"
+     data-dr-success-prefix="{{ tr.t("del_range.success_prefix") }}"
+     data-dr-success-mid="{{ tr.t("del_range.success_mid") }}"
+     data-ut-apply-btn="{{ tr.t("upd_time.apply_btn") }}"
+     data-ut-applying="{{ tr.t("upd_time.applying") }}"
+     data-ut-success-prefix="{{ tr.t("upd_time.success_prefix") }}"
+     data-ut-success-mid="{{ tr.t("upd_time.success_mid") }}"
+     data-ut-invalid-times="{{ tr.t("upd_time.invalid_times") }}"
+     data-re-select-from="{{ tr.t("rep_emp.select_from") }}"
+     data-re-apply-btn="{{ tr.t("rep_emp.apply_btn") }}"
+     data-re-applying="{{ tr.t("rep_emp.applying") }}"
+     data-re-success-prefix="{{ tr.t("rep_emp.success_prefix") }}"
+     data-re-success-mid="{{ tr.t("rep_emp.success_mid") }}"
+     data-re-same-emp="{{ tr.t("rep_emp.same_emp") }}"
+     data-re-select-both="{{ tr.t("rep_emp.select_both") }}"
+     data-scs-apply-btn="{{ tr.t("shift_start.apply_btn") }}"
+     data-scs-applying="{{ tr.t("shift_start.applying") }}"
+     data-scs-active-days="{{ tr.t("shift_start.active_days") }}"
+     data-scs-holidays-skipped="{{ tr.t("shift_start.holidays_skipped") }}"
+     data-scs-select-date="{{ tr.t("shift_start.select_date") }}"
+     data-scs-invalid-date="{{ tr.t("shift_start.invalid_date") }}"
+     data-scs-no-change="{{ tr.t("shift_start.no_change") }}"
+     data-scs-no-lessons="{{ tr.t("shift_start.no_lessons_note") }}"
+     data-scs-success-prefix="{{ tr.t("shift_start.success_prefix") }}"
+     data-scs-success-mid="{{ tr.t("shift_start.success_mid") }}"
+     data-ad-summary-tpl="{{ tr.t("auto_dist.confirm_summary_tpl") }}"
+     data-ad-existing-tpl="{{ tr.t("auto_dist.confirm_existing_note_tpl") }}"
+     data-ad-confirm-btn="{{ tr.t("auto_dist.confirm_btn") }}"
+     data-ad-running-btn="{{ tr.t("auto_dist.running_btn") }}"
+     data-dl-msg-generic="{{ tr.t("lesson.delete_msg_generic") }}"
+     data-dl-msg-prefix="{{ tr.t("lesson.delete_msg_prefix") }}"
+     data-dl-msg-on="{{ tr.t("lesson.delete_msg_on") }}"
+     data-dl-msg-suffix="{{ tr.t("lesson.delete_msg_suffix") }}"></div>

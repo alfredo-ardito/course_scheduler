@@ -425,6 +425,12 @@ pub struct CourseDetail {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CourseSubjectAssignment {
+    pub subject_id: i64,
+    pub target_hours: Decimal,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CreateCourse {
     pub name: String,
     pub description: Option<String>,
@@ -440,6 +446,10 @@ pub struct CreateCourse {
     pub active_weekdays: Option<Vec<i32>>,
     pub parent_course_id: Option<i64>,
     pub color_code: Option<String>,
+    #[serde(default)]
+    pub subject_ids: Vec<i64>,
+    #[serde(default)]
+    pub subjects: Vec<CourseSubjectAssignment>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -463,6 +473,10 @@ pub struct UpdateCourse {
     pub parent_course_id: Option<Option<i64>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub color_code: Option<Option<String>>,
+    #[serde(default)]
+    pub subject_ids: Option<Vec<i64>>,
+    #[serde(default)]
+    pub subjects: Option<Vec<CourseSubjectAssignment>>,
 }
 
 #[derive(Debug, Deserialize)]

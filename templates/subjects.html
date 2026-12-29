@@ -55,26 +55,24 @@
     <caption id="subjects-table-caption">{{ tr.t("subj.list_caption") }} ({{ subjects.len() }})</caption>
     <thead>
       <tr>
-        <th>{{ tr.t("common.name") }}</th>
+        <th class="sortable-th" data-sort-key="name" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("common.name") }}</button></th>
         <th>{{ tr.t("common.category") }}</th>
-        <th>{{ tr.t("common.hours") }}</th>
         <th>{{ tr.t("common.description") }}</th>
         <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
       </tr>
     </thead>
     <tbody>
       {% if subjects.is_empty() %}
-      <tr><td colspan="5" class="empty-state">{{ tr.t("subj.empty") }}</td></tr>
+      <tr><td colspan="4" class="empty-state">{{ tr.t("subj.empty") }}</td></tr>
       {% else %}
       {% for s in subjects %}
-      <tr data-dir-row="1">
+      <tr data-dir-row="1" data-sort-name="{{ s.name }}">
         <th>{{ s.name }}</th>
         <td>
           <span class="badge {% if s.category == "CLASSROOM" %}badge-primary{% else if s.category == "STAGE" %}badge-success{% else if s.category == "ORIENTAMENTO" %}badge-warning{% else %}badge-neutral{% endif %}">
             {{ s.category }}
           </span>
         </td>
-        <td style="white-space:nowrap;">{{ s.default_hours }}h</td>
         <td>{% match s.description %}{% when Some with (v) %}{% if !v.trim().is_empty() %}{{ v }}{% else %}—{% endif %}{% when None %}—{% endmatch %}</td>
         <td class="emp-actions-col">
           <div class="emp-actions-row">
@@ -83,13 +81,13 @@
                     data-id="{{ s.id }}"
                     data-name="{{ s.name }}"
                     data-category="{{ s.category }}"
-                    data-hours="{{ s.default_hours }}"
                     data-desc="{% match s.description %}{% when Some with (v) %}{{ v }}{% when None %}{% endmatch %}">
               {{ tr.t("common.edit") }}
             </button>
             <button type="button"
                     class="btn btn-danger btn-sm delete-item-btn"
-                    data-url="/api/subjects/{{ s.id }}">
+                    data-url="/api/subjects/{{ s.id }}"
+                    data-name="{{ s.name }}">
               {{ tr.t("common.delete") }}
             </button>
           </div>
@@ -115,20 +113,14 @@
         <label for="s-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
         <input id="s-name" name="name" type="text" required autofocus>
       </div>
-      <div class="form-row">
-        <div class="field">
-          <label for="s-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
-          <select id="s-category" name="category" required>
-            <option value="CLASSROOM">CLASSROOM (Aula)</option>
-            <option value="STAGE">STAGE (Tirocinio)</option>
-            <option value="ORIENTAMENTO">ORIENTAMENTO</option>
-            <option value="STARTUP">STARTUP</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="s-hours">{{ tr.t("subj.default_hours") }}</label>
-          <input id="s-hours" name="default_hours" type="number" step="0.5" min="0" value="70">
-        </div>
+      <div class="field">
+        <label for="s-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
+        <select id="s-category" name="category" required>
+          <option value="CLASSROOM">CLASSROOM (Aula)</option>
+          <option value="STAGE">STAGE (Tirocinio)</option>
+          <option value="ORIENTAMENTO">ORIENTAMENTO</option>
+          <option value="STARTUP">STARTUP</option>
+        </select>
       </div>
       <div class="field">
         <label for="s-desc">{{ tr.t("common.description") }}</label>
@@ -157,20 +149,14 @@
         <label for="es-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
         <input id="es-name" name="name" type="text" required autofocus>
       </div>
-      <div class="form-row">
-        <div class="field">
-          <label for="es-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
-          <select id="es-category" name="category" required>
-            <option value="CLASSROOM">CLASSROOM (Aula)</option>
-            <option value="STAGE">STAGE (Tirocinio)</option>
-            <option value="ORIENTAMENTO">ORIENTAMENTO</option>
-            <option value="STARTUP">STARTUP</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="es-hours">{{ tr.t("subj.default_hours") }}</label>
-          <input id="es-hours" name="default_hours" type="number" step="0.5" min="0" required>
-        </div>
+      <div class="field">
+        <label for="es-category">{{ tr.t("common.category") }} <span aria-hidden="true">*</span></label>
+        <select id="es-category" name="category" required>
+          <option value="CLASSROOM">CLASSROOM (Aula)</option>
+          <option value="STAGE">STAGE (Tirocinio)</option>
+          <option value="ORIENTAMENTO">ORIENTAMENTO</option>
+          <option value="STARTUP">STARTUP</option>
+        </select>
       </div>
       <div class="field">
         <label for="es-desc">{{ tr.t("common.description") }}</label>
@@ -181,6 +167,40 @@
   <div class="dialog-footer">
     <button type="button" id="cancel-edit-subj" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
     <button type="submit" form="edit-subj-form" class="btn btn-primary">{{ tr.t("common.save_changes") }}</button>
+  </div>
+</dialog>
+
+<dialog id="delete-subject-dialog" closedby="any" aria-labelledby="delete-subj-title">
+  <div class="dialog-header">
+    <h1 id="delete-subj-title">{{ tr.t("subj.delete_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="delete-subj-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="delete-subj-message" style="margin:0;font-size:0.95rem;">
+      {{ tr.t("subj.delete_msg_prefix") }}<strong id="delete-subj-name"></strong>{{ tr.t("subj.delete_msg_suffix") }}
+    </p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-delete-subj" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-delete-subj" class="btn btn-danger">{{ tr.t("subj.delete_confirm") }}</button>
+  </div>
+</dialog>
+
+<dialog id="cannot-delete-subject-dialog" closedby="any" aria-labelledby="cannot-delete-subj-title">
+  <div class="dialog-header">
+    <h1 id="cannot-delete-subj-title">{{ tr.t("subj.cannot_delete_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p id="cannot-delete-subj-message" style="margin:0;font-size:0.95rem;"></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="close-cannot-delete-subj" class="btn btn-secondary" autofocus>{{ tr.t("common.close") }}</button>
   </div>
 </dialog>
 {% endblock %}
@@ -203,8 +223,7 @@
     const payload = {
       name: (f.get('name') || '').trim(),
       category: f.get('category') || 'CLASSROOM',
-      description: (f.get('description') || '').trim() || null,
-      default_hours: f.get('default_hours') || '0'
+      description: (f.get('description') || '').trim() || null
     };
     try {
       await apiRequest('/api/subjects', 'POST', payload);
@@ -215,16 +234,51 @@
     }
   });
 
+  const deleteSubjDialog = document.getElementById('delete-subject-dialog');
+  const deleteSubjName = document.getElementById('delete-subj-name');
+  const confirmDeleteSubjBtn = document.getElementById('confirm-delete-subj');
+  const cannotDeleteSubjDialog = document.getElementById('cannot-delete-subject-dialog');
+  const cannotDeleteSubjMsg = document.getElementById('cannot-delete-subj-message');
+  let pendingDeleteUrl = '';
+
+  document.getElementById('cancel-delete-subj')?.addEventListener('click', () => deleteSubjDialog?.close());
+  deleteSubjDialog?.addEventListener('click', (e) => {
+    if (e.target === deleteSubjDialog) deleteSubjDialog.close();
+  });
+  document.getElementById('close-cannot-delete-subj')?.addEventListener('click', () => cannotDeleteSubjDialog?.close());
+  cannotDeleteSubjDialog?.addEventListener('click', (e) => {
+    if (e.target === cannotDeleteSubjDialog) cannotDeleteSubjDialog.close();
+  });
+
   document.querySelectorAll('.delete-item-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       showAlert('page-alert', '');
-      try {
-        await apiRequest(btn.dataset.url, 'DELETE');
-        location.reload();
-      } catch (err) {
-        showAlert('page-alert', err.message, 'error');
-      }
+      showAlert('delete-subj-alert', '');
+      pendingDeleteUrl = btn.dataset.url || '';
+      if (deleteSubjName) deleteSubjName.textContent = btn.dataset.name || '';
+      if (confirmDeleteSubjBtn) confirmDeleteSubjBtn.disabled = false;
+      deleteSubjDialog?.showModal();
     });
+  });
+
+  confirmDeleteSubjBtn?.addEventListener('click', async () => {
+    if (!pendingDeleteUrl) return;
+    showAlert('delete-subj-alert', '');
+    confirmDeleteSubjBtn.disabled = true;
+    try {
+      await apiRequest(pendingDeleteUrl, 'DELETE');
+      deleteSubjDialog?.close();
+      location.reload();
+    } catch (err) {
+      confirmDeleteSubjBtn.disabled = false;
+      if (err.status === 409 && cannotDeleteSubjDialog && cannotDeleteSubjMsg) {
+        deleteSubjDialog?.close();
+        cannotDeleteSubjMsg.textContent = err.message;
+        cannotDeleteSubjDialog.showModal();
+      } else {
+        showAlert('delete-subj-alert', err.message, 'error');
+      }
+    }
   });
 
   const editSubjDialog = document.getElementById('edit-subject-dialog');
@@ -238,7 +292,6 @@
       document.getElementById('es-id').value = d.id || '';
       document.getElementById('es-name').value = d.name || '';
       document.getElementById('es-category').value = d.category || 'CLASSROOM';
-      document.getElementById('es-hours').value = d.hours || '0';
       document.getElementById('es-desc').value = d.desc || '';
       editSubjDialog?.showModal();
     });
@@ -252,7 +305,6 @@
     const payload = {
       name: (f.get('name') || '').trim(),
       category: f.get('category') || 'CLASSROOM',
-      default_hours: f.get('default_hours') || '0',
       description: (f.get('description') || '').trim() || null
     };
     try {

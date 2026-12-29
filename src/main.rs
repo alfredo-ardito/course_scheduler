@@ -86,6 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     routes::school::ensure_host_company_contact_columns(&pool).await?;
     routes::school::ensure_school_settings_columns(&pool).await?;
     routes::holidays::ensure_rule_schema(&pool).await?;
+    routes::courses::ensure_course_subjects_schema(&pool).await?;
     email::ensure_schema(&pool).await?;
     auth::spawn_expired_token_cleanup_task(pool.clone(), rate_limiter.clone());
 

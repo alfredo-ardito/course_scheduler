@@ -78,10 +78,10 @@
     <thead>
       <tr>
         <th data-export-skip="1" data-search-skip="1">{{ tr.t("emp.color") }}</th>
-        <th>{{ tr.t("common.name") }}</th>
+        <th class="sortable-th" data-sort-key="name" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("common.name") }}</button></th>
         <th>{{ tr.t("emp.col_contact") }}</th>
-        <th>{{ tr.t("emp.employment_type") }}</th>
-        <th>{{ tr.t("emp.col_type_role") }}</th>
+        <th class="sortable-th" data-sort-key="type" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("emp.employment_type") }}</button></th>
+        <th class="sortable-th" data-sort-key="role" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("emp.col_type_role") }}</button></th>
         <th>{{ tr.t("emp.col_subjects") }}</th>
         <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
       </tr>
@@ -91,7 +91,10 @@
       <tr><td colspan="7" class="empty-state">{{ tr.t("emp.empty") }}</td></tr>
       {% else %}
       {% for row in employees %}
-      <tr data-dir-row="1">
+      <tr data-dir-row="1"
+          data-sort-name="{{ row.employee.first_name }} {{ row.employee.last_name }}"
+          data-sort-type="{{ row.employee.employment_type }}"
+          data-sort-role="{{ row.employee.role_function }}">
         <td data-search-skip="1">
           <span class="color-swatch" style="background:{{ row.employee.color_code }};" title="{{ row.employee.color_code }}"></span>
         </td>
@@ -203,7 +206,12 @@
                     data-subjects="{{ row.subject_ids_csv }}">
               {{ tr.t("common.edit") }}
             </button>
-            <button type="button" class="btn btn-danger btn-sm delete-item-btn" data-url="/api/employees/{{ row.employee.id }}">{{ tr.t("common.delete") }}</button>
+            <button type="button"
+                    class="btn btn-danger btn-sm delete-item-btn"
+                    data-url="/api/employees/{{ row.employee.id }}"
+                    data-name="{{ row.employee.first_name }} {{ row.employee.last_name }}">
+              {{ tr.t("common.delete") }}
+            </button>
           </div>
         </td>
       </tr>
@@ -406,6 +414,40 @@
   </div>
 </dialog>
 
+<dialog id="delete-employee-dialog" closedby="any" aria-labelledby="delete-emp-title">
+  <div class="dialog-header">
+    <h1 id="delete-emp-title">{{ tr.t("emp.delete_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="delete-emp-alert" class="alert" role="alert" aria-live="polite"></div>
+    <p id="delete-emp-message" style="margin:0;font-size:0.95rem;">
+      {{ tr.t("emp.delete_msg_prefix") }}<strong id="delete-emp-name"></strong>{{ tr.t("emp.delete_msg_suffix") }}
+    </p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-delete-emp" class="btn btn-secondary" autofocus>{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-delete-emp" class="btn btn-danger">{{ tr.t("emp.delete_confirm") }}</button>
+  </div>
+</dialog>
+
+<dialog id="cannot-delete-employee-dialog" closedby="any" aria-labelledby="cannot-delete-emp-title">
+  <div class="dialog-header">
+    <h1 id="cannot-delete-emp-title">{{ tr.t("emp.cannot_delete_title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p id="cannot-delete-emp-message" style="margin:0;font-size:0.95rem;"></p>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="close-cannot-delete-emp" class="btn btn-secondary" autofocus>{{ tr.t("common.close") }}</button>
+  </div>
+</dialog>
+
 {% if current_user.is_admin() %}
 {% include "partials/csv_import_modal.html" %}
 {% endif %}
@@ -455,16 +497,51 @@
     }
   });
 
+  const deleteEmpDialog = document.getElementById('delete-employee-dialog');
+  const deleteEmpName = document.getElementById('delete-emp-name');
+  const confirmDeleteEmpBtn = document.getElementById('confirm-delete-emp');
+  const cannotDeleteEmpDialog = document.getElementById('cannot-delete-employee-dialog');
+  const cannotDeleteEmpMsg = document.getElementById('cannot-delete-emp-message');
+  let pendingEmpDeleteUrl = '';
+
+  document.getElementById('cancel-delete-emp')?.addEventListener('click', () => deleteEmpDialog?.close());
+  deleteEmpDialog?.addEventListener('click', (e) => {
+    if (e.target === deleteEmpDialog) deleteEmpDialog.close();
+  });
+  document.getElementById('close-cannot-delete-emp')?.addEventListener('click', () => cannotDeleteEmpDialog?.close());
+  cannotDeleteEmpDialog?.addEventListener('click', (e) => {
+    if (e.target === cannotDeleteEmpDialog) cannotDeleteEmpDialog.close();
+  });
+
   document.querySelectorAll('.delete-item-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       showAlert('page-alert', '');
-      try {
-        await apiRequest(btn.dataset.url, 'DELETE');
-        location.reload();
-      } catch (err) {
-        showAlert('page-alert', err.message, 'error');
-      }
+      showAlert('delete-emp-alert', '');
+      pendingEmpDeleteUrl = btn.dataset.url || '';
+      if (deleteEmpName) deleteEmpName.textContent = btn.dataset.name || '';
+      if (confirmDeleteEmpBtn) confirmDeleteEmpBtn.disabled = false;
+      deleteEmpDialog?.showModal();
     });
+  });
+
+  confirmDeleteEmpBtn?.addEventListener('click', async () => {
+    if (!pendingEmpDeleteUrl) return;
+    showAlert('delete-emp-alert', '');
+    confirmDeleteEmpBtn.disabled = true;
+    try {
+      await apiRequest(pendingEmpDeleteUrl, 'DELETE');
+      deleteEmpDialog?.close();
+      location.reload();
+    } catch (err) {
+      confirmDeleteEmpBtn.disabled = false;
+      if (err.status === 409 && cannotDeleteEmpDialog && cannotDeleteEmpMsg) {
+        deleteEmpDialog?.close();
+        cannotDeleteEmpMsg.textContent = err.message;
+        cannotDeleteEmpDialog.showModal();
+      } else {
+        showAlert('delete-emp-alert', err.message, 'error');
+      }
+    }
   });
 
   const editEmpDialog = document.getElementById('edit-employee-dialog');

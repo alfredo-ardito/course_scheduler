@@ -75,7 +75,7 @@
     <caption id="students-table-caption">{{ tr.t("stud.list_caption") }} ({{ students.len() }})</caption>
     <thead>
       <tr>
-        <th>{{ tr.t("common.name") }}</th>
+        <th class="sortable-th" data-sort-key="name" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("common.name") }}</button></th>
         <th>{{ tr.t("common.email") }}</th>
         <th>{{ tr.t("common.phone") }}</th>
         <th class="emp-actions-col">{{ tr.t("common.actions") }}</th>
@@ -86,7 +86,7 @@
       <tr><td colspan="4" class="empty-state">{{ tr.t("stud.empty") }}</td></tr>
       {% else %}
       {% for row in students %}
-      <tr data-dir-row="1">
+      <tr data-dir-row="1" data-sort-name="{{ row.student.first_name }} {{ row.student.last_name }}">
         <th>{{ row.student.first_name }} {{ row.student.last_name }}</th>
         <td>
           {% match row.student.email %}

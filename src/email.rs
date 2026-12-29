@@ -89,7 +89,7 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS email_logs (
             id BIGSERIAL PRIMARY KEY,
             recipient TEXT NOT NULL,
-            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical')),
+            recipient_type TEXT NOT NULL CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical', 'course_ical')),
             course_id BIGINT NULL REFERENCES courses(id) ON DELETE SET NULL,
             staff_id BIGINT NULL REFERENCES employees(id) ON DELETE SET NULL,
             subject TEXT NOT NULL,
@@ -107,7 +107,7 @@ pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         .await?;
     sqlx::query(
         "ALTER TABLE email_logs ADD CONSTRAINT email_logs_recipient_type_check
-         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical'))",
+         CHECK (recipient_type IN ('test', 'staff', 'student', 'password_reset', 'host_company', 'smtp_test', 'staff_ical', 'student_ical', 'course_ical'))",
     )
     .execute(pool)
     .await?;
@@ -258,6 +258,49 @@ pub async fn send_email_with_attachments(
     Ok(())
 }
 
+pub async fn send_html_email_with_attachments(
+    cfg: &SmtpConfig,
+    to_email: &str,
+    subject: &str,
+    body_text: &str,
+    body_html: &str,
+    attachments: Vec<EmailAttachment>,
+) -> Result<(), String> {
+    let from_mailbox: Mailbox = cfg
+        .from
+        .parse()
+        .map_err(|err| format!("Invalid SMTP_FROM address '{}': {err}", cfg.from))?;
+
+    let to_mailbox: Mailbox = to_email
+        .trim()
+        .parse()
+        .map_err(|err| format!("Invalid recipient email '{}': {err}", to_email.trim()))?;
+
+    let alt = MultiPart::alternative_plain_html(body_text.to_string(), body_html.to_string());
+    let mut multipart = MultiPart::mixed().multipart(alt);
+    for att in attachments {
+        let ct = ContentType::parse(&att.content_type)
+            .map_err(|err| format!("Invalid attachment content type '{}': {err}", att.content_type))?;
+        let part = Attachment::new(att.filename).body(att.body, ct);
+        multipart = multipart.singlepart(part);
+    }
+
+    let email = Message::builder()
+        .from(from_mailbox)
+        .to(to_mailbox)
+        .subject(subject)
+        .multipart(multipart)
+        .map_err(|err| format!("Failed to build email message: {err}"))?;
+
+    let mailer = build_smtp_mailer(cfg)?;
+    mailer
+        .send(email)
+        .await
+        .map_err(|err| format!("SMTP delivery failed: {err}"))?;
+
+    Ok(())
+}
+
 pub async fn send_pdf_email(
     cfg: &SmtpConfig,
     to_email: &str,
@@ -379,6 +422,7 @@ async fn email_logs_page(
         Some("smtp_test") => "smtp_test".to_string(),
         Some("staff_ical") => "staff_ical".to_string(),
         Some("student_ical") => "student_ical".to_string(),
+        Some("course_ical") => "course_ical".to_string(),
         Some("staff") => "staff".to_string(),
         Some("student") => "student".to_string(),
         Some("host_company") => "host_company".to_string(),

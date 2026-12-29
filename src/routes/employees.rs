@@ -337,9 +337,31 @@ async fn update_employee(
 async fn delete_employee(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
+
+    let exists: Option<i32> = sqlx::query_scalar("SELECT id FROM employees WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!("Employee {id} not found.")));
+    }
+
+    let lessons_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM schedule_entries WHERE employee_id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+    if lessons_count > 0 {
+        let msg = tr
+            .t("emp.cannot_delete_tpl")
+            .replace("{n}", &lessons_count.to_string());
+        return Err(AppError::Conflict(msg));
+    }
 
     let deleted = sqlx::query_as::<_, Employee>(
         "DELETE FROM employees

@@ -55,7 +55,7 @@
     <caption id="companies-table-caption">{{ tr.t("school.companies_heading") }} ({{ host_companies.len() }})</caption>
     <thead>
       <tr>
-        <th>{{ tr.t("school.company_name") }}</th>
+        <th class="sortable-th" data-sort-key="name" aria-sort="none"><button type="button" class="sort-th-btn">{{ tr.t("school.company_name") }}</button></th>
         <th>{{ tr.t("common.email") }}</th>
         <th>{{ tr.t("common.phone") }}</th>
         <th>{{ tr.t("common.notes") }}</th>
@@ -67,7 +67,7 @@
       <tr><td colspan="5" class="empty-state">{{ tr.t("hc.empty") }}</td></tr>
       {% else %}
       {% for row in host_companies %}
-      <tr data-dir-row="1">
+      <tr data-dir-row="1" data-sort-name="{{ row.company.name }}">
         <th>{{ row.company.name }}</th>
         <td>
           {% match row.company.email %}

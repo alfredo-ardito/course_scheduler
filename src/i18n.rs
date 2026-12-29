@@ -599,25 +599,27 @@ impl I18n {
 
     pub fn auto_distribute_reason(
         &self,
-        subjects_hours_match: bool,
+        assigned_subjects_count: usize,
         has_remaining: bool,
         has_classroom: bool,
         subjects_required: Decimal,
         total_hours: Decimal,
     ) -> String {
-        if !subjects_hours_match {
+        if assigned_subjects_count == 0 {
+            self.t("auto_dist.no_subjects").to_string()
+        } else if subjects_required > total_hours {
             match self.lang {
                 Lang::It => format!(
-                    "Il totale ore delle materie ({subjects_required}h) deve corrispondere alle ore totali del corso ({total_hours}h)."
+                    "Il totale ore delle materie assegnate ({subjects_required}h) supera le ore totali del corso ({total_hours}h)."
                 ),
                 Lang::En => format!(
-                    "Total subject hours ({subjects_required}h) must match course total hours ({total_hours}h)."
+                    "Total assigned subject hours ({subjects_required}h) exceed course total hours ({total_hours}h)."
                 ),
             }
         } else if !has_remaining {
             match self.lang {
-                Lang::It => "Tutte le ore del corso sono già pianificate.".to_string(),
-                Lang::En => "All course hours are already scheduled.".to_string(),
+                Lang::It => "Tutte le ore delle materie assegnate sono già pianificate.".to_string(),
+                Lang::En => "All assigned subject hours are already scheduled.".to_string(),
             }
         } else if !has_classroom {
             match self.lang {
@@ -626,8 +628,8 @@ impl I18n {
             }
         } else {
             match self.lang {
-                Lang::It => "Distribuisci automaticamente le ore residue delle materie nel calendario.".to_string(),
-                Lang::En => "Automatically distribute remaining subject hours across the calendar.".to_string(),
+                Lang::It => "Distribuisci automaticamente le ore residue delle materie assegnate nel calendario.".to_string(),
+                Lang::En => "Automatically distribute remaining hours of assigned subjects across the calendar.".to_string(),
             }
         }
     }
@@ -813,7 +815,22 @@ impl I18n {
             "cal.toolbar_tools" => if it { "Strumenti calendario" } else { "Schedule Tools" },
             "cal.toolbar_export" => if it { "Esporta" } else { "Export" },
             "cal.toolbar_clear" => if it { "Elimina" } else { "Clear / Delete" },
+            "cal.view_switcher_label" => if it { "Vista corso" } else { "Course view" },
+            "cal.view_calendar" => if it { "Calendario" } else { "Calendar" },
+            "cal.view_matrix" => if it { "Matrice" } else { "Matrix" },
             "cal.clear_calendar" => if it { "Svuota Calendario" } else { "Clear Calendar" },
+            "auto_dist.confirm_title" => if it { "Distribuire automaticamente le materie?" } else { "Auto-Distribute Course Subjects?" },
+            "auto_dist.confirm_msg" => if it { "Verranno pianificate automaticamente le materie assegnate a questo corso nei giorni e negli orari attivi. Potrai comunque rivedere o modificare le singole lezioni in seguito." } else { "This will automatically schedule the assigned subjects for this course across its active weekdays and hours. You can review or adjust individual lessons afterward." },
+            "auto_dist.confirm_summary_tpl" => if it { "{subjects} materie assegnate · {hours}h rimanenti da pianificare." } else { "{subjects} assigned subject(s) · {hours}h remaining to schedule." },
+            "auto_dist.confirm_existing_note_tpl" => if it { "Le {count} lezioni già pianificate verranno mantenute; saranno pianificate solo le ore rimanenti." } else { "Existing {count} scheduled lesson(s) will be preserved; only remaining unplaced hours will be scheduled." },
+            "auto_dist.confirm_btn" => if it { "Distribuisci" } else { "Auto-Distribute" },
+            "auto_dist.running_btn" => if it { "Distribuzione..." } else { "Distributing..." },
+            "lesson.delete_title" => if it { "Eliminare la lezione?" } else { "Delete Lesson?" },
+            "lesson.delete_confirm" => if it { "Elimina Lezione" } else { "Delete Lesson" },
+            "lesson.delete_msg_generic" => if it { "Verrà eliminata definitivamente questa lezione dal calendario di questo corso." } else { "This will permanently delete this lesson from this course's calendar." },
+            "lesson.delete_msg_prefix" => if it { "Verrà eliminata definitivamente la lezione " } else { "This will permanently delete the lesson " },
+            "lesson.delete_msg_on" => if it { " programmata per il " } else { " scheduled on " },
+            "lesson.delete_msg_suffix" => if it { " dal calendario di questo corso." } else { " from this course's calendar." },
             "cal.missing_instructors_title" => if it { "Docenti qualificati mancanti — ore residue non pianificate:" } else { "Missing qualified instructor(s) — remaining unplaced:" },
             "cal.assign_in_employees" => if it { "Assegna in Personale" } else { "Assign in Employees" },
             "cal.legend_holiday" => if it { "Festività / Chiuso" } else { "Holiday / Closed" },
@@ -892,6 +909,10 @@ impl I18n {
             "ical.send_email_btn" => if it { "Invia tramite Email" } else { "Send via Email" },
             "ical.to_prefix" => if it { "a:" } else { "to:" },
             "ical.no_email_on_file" => if it { "Nessuna email registrata" } else { "No email address on file" },
+            "ical.recipient_email_label" => if it { "Email destinatario" } else { "Recipient email" },
+            "ical.recipient_email_placeholder" => if it { "nome@esempio.it" } else { "name@example.com" },
+            "ical.email_invalid" => if it { "Inserisci un indirizzo email valido." } else { "Please enter a valid email address." },
+            "ical.course_email_body" => if it { "In allegato trovi il file calendario in formato iCal (.ics) del corso {course}, importabile su Google Calendar, Apple Calendar, Outlook o Thunderbird.\n\nCordiali saluti,\nLa Segreteria" } else { "Please find attached the lesson schedule in iCal (.ics) format for the course {course}, ready to import into Google Calendar, Apple Calendar, Outlook, or Thunderbird.\n\nBest regards,\nAdministration Office" },
             "ical.email_btn" => if it { "Invia iCal" } else { "Email iCal" },
             "ical.email_title" => if it { "Invia calendario iCal (.ics) via email" } else { "Email iCal (.ics) calendar file" },
             "ical.email_attach_cb" => if it { "Allega file calendario .ics" } else { "Include .ics calendar file" },
@@ -1185,6 +1206,7 @@ impl I18n {
             "elog.type_smtp_test" => if it { "Test SMTP" } else { "SMTP Test" },
             "elog.type_staff_ical" => if it { "iCal Personale" } else { "Staff iCal" },
             "elog.type_student_ical" => if it { "iCal Allievo" } else { "Student iCal" },
+            "elog.type_course_ical" => if it { "iCal Corso" } else { "Course iCal" },
             "elog.type_password_reset" => if it { "Reset Password" } else { "Password Reset" },
             "smtp_test.title" => if it { "Verifica SMTP — Invia Email di Prova" } else { "SMTP Health Check — Send Test Email" },
             "smtp_test.desc" => if it { "Invia un breve messaggio di prova per verificare la configurazione SMTP; l'esito viene registrato nel log qui sotto." } else { "Send a short test message to verify your SMTP configuration; the outcome is recorded in the log below." },
@@ -1260,6 +1282,21 @@ impl I18n {
             "subj.default_hours" => if it { "Ore Standard" } else { "Default Hours" },
             "subj.add_btn" => if it { "Aggiungi Materia" } else { "Add Subject" },
             "subj.list_caption" => if it { "Catalogo Materie" } else { "All Subjects" },
+            "subj.delete_title" => if it { "Eliminare la materia?" } else { "Delete Subject?" },
+            "subj.delete_msg_prefix" => if it { "Verrà eliminata definitivamente " } else { "This will permanently delete " },
+            "subj.delete_msg_suffix" => if it { " dal catalogo delle materie. Le materie attualmente utilizzate in corsi, lezioni o abilitazioni docenti non possono essere eliminate." } else { " from the subjects catalog. Subjects currently used in courses, scheduled lessons, or teacher qualifications cannot be deleted." },
+            "subj.delete_confirm" => if it { "Elimina Materia" } else { "Delete Subject" },
+            "subj.cannot_delete_title" => if it { "Impossibile eliminare la materia" } else { "Cannot Delete Subject" },
+            "subj.cannot_delete_tpl" => if it { "Questa materia non può essere eliminata perché è attualmente utilizzata in: {items}. Rimuovi prima questi riferimenti." } else { "This subject cannot be deleted because it is currently used in: {items}. Remove those references first." },
+            "subj.in_use_courses_tpl" => if it { "{n} corso/i" } else { "{n} course(s)" },
+            "subj.in_use_lessons_tpl" => if it { "{n} lezione/i programmata/e" } else { "{n} scheduled lesson(s)" },
+            "subj.in_use_teachers_tpl" => if it { "{n} docente/i" } else { "{n} teacher(s)" },
+            "emp.delete_title" => if it { "Eliminare il dipendente?" } else { "Delete Employee?" },
+            "emp.delete_msg_prefix" => if it { "Verrà eliminato definitivamente " } else { "This will permanently delete " },
+            "emp.delete_msg_suffix" => if it { " dall'anagrafica del personale. I dipendenti assegnati a lezioni programmate non possono essere eliminati." } else { " from the staff directory. Employees assigned to scheduled lessons cannot be deleted." },
+            "emp.delete_confirm" => if it { "Elimina Dipendente" } else { "Delete Employee" },
+            "emp.cannot_delete_title" => if it { "Impossibile eliminare il dipendente" } else { "Cannot Delete Employee" },
+            "emp.cannot_delete_tpl" => if it { "Questo dipendente non può essere eliminato perché è assegnato a {n} lezione/i programmata/e. Riassegna o rimuovi prima tali lezioni." } else { "This employee cannot be deleted because they are assigned to {n} scheduled lesson(s). Reassign or remove those lessons first." },
 
             // Classrooms (/classrooms)
             "room.title" => if it { "Aule e Laboratori" } else { "Classrooms & Labs" },
@@ -1865,6 +1902,7 @@ impl I18n {
             "matrix.group_subjects_plural" => if it { "Materie" } else { "Subjects" },
             "matrix.col_teacher" => if it { "Personale" } else { "Staff" },
             "matrix.col_subject" => if it { "Materia" } else { "Subject" },
+            "matrix.all_subjects_tpl" => if it { "Tutte le materie ({count})" } else { "All subjects ({count})" },
             "matrix.tot_hours" => if it { "TOT ORE" } else { "TOT HRS" },
             "matrix.rem_short" => if it { "res." } else { "rem." },
             "matrix.quickfill_label" => if it { "Clic rapido" } else { "Quick-Fill" },
@@ -1900,6 +1938,9 @@ impl I18n {
             "matrix.print_printed" => if it { "Stampato" } else { "Printed" },
             "matrix.last_course_month" => if it { "Ultimo mese del corso" } else { "Last Course Month" },
             "matrix.print_paper" => if it { "Formato Carta" } else { "Paper Size" },
+            "matrix.send_email_title" => if it { "Invia Matrice Oraria via Email" } else { "Send Schedule Matrix via Email" },
+            "matrix.email_default_body" => if it { "In allegato trovi il file CSV e il riepilogo della matrice oraria del corso." } else { "Please find attached the CSV spreadsheet and summary of the course schedule matrix." },
+            "matrix.months_word" => if it { "mese/i" } else { "month(s)" },
 
             // Live Availability Select Dropdowns (Schedule Day Modal)
             "avail.select_employee" => if it { "— Seleziona dipendente —" } else { "— Select employee —" },
@@ -1917,6 +1958,18 @@ impl I18n {
             "avail.hint_emp_all_avail" => if it { "Tutti i dipendenti disponibili in questa fascia oraria." } else { "All employees available in this time window." },
             "avail.hint_room_busy" => if it { "{count} aula/e già occupata/e tra {start}–{end} (indicate con ⚠)." } else { "{count} classroom(s) already booked during {start}–{end} (marked ⚠)." },
             "avail.hint_room_all_avail" => if it { "Tutte le aule disponibili in questa fascia oraria." } else { "All classrooms available in this time window." },
+
+            // Course Assigned Subjects & Auto-Distribute Scoping
+            "course.assigned_subjects" => if it { "Materie Assegnate" } else { "Assigned Subjects" },
+            "course.filter_subjects_placeholder" => if it { "Filtra materie..." } else { "Filter subjects..." },
+            "course.subjects_selected_tpl" => if it { "{count} selezionate · {hours}h" } else { "{count} selected · {hours}h" },
+            "course.subjects_selected_vs_total_tpl" => if it { "{count} selezionate · {hours}h / {total}h" } else { "{count} selected · {hours}h / {total}h" },
+            "course.subjects_none_selected" => if it { "Nessuna materia selezionata" } else { "No subjects selected" },
+            "course.subjects_hours_required" => if it { "Inserisci ore valide (> 0) per ogni materia selezionata." } else { "Enter valid hours (> 0) for every selected subject." },
+            "auto_dist.no_subjects" => if it { "Nessuna materia assegnata a questo corso. Modifica il corso per assegnare prima le materie." } else { "No subjects assigned to this course yet. Edit the course to assign subjects first." },
+            "auto_dist.no_classroom" => if it { "Assegna prima un'aula predefinita al corso prima di eseguire la distribuzione automatica." } else { "Course must have a default classroom assigned before auto-distributing." },
+            "auto_dist.exceeds_total_tpl" => if it { "Il totale ore delle materie assegnate ({assigned}h) supera le ore totali del corso ({total}h)." } else { "Total assigned subject hours ({assigned}h) exceed course total hours ({total}h)." },
+            "auto_dist.partial_hours_note_tpl" => if it { "Nota: le ore delle materie assegnate ({assigned}h) sono inferiori alle ore totali del corso ({total}h). Sono state distribuite solo le materie assegnate." } else { "Note: assigned subject hours ({assigned}h) are less than course total hours ({total}h). Only the assigned subjects were distributed." },
 
             _ => "",
         }

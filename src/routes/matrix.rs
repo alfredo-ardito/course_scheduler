@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use askama::Template;
 use axum::{
     extract::{Path, Query, State},
+    http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Extension, Json, Router,
@@ -16,10 +17,22 @@ use sqlx::{FromRow, PgPool};
 use crate::{
     audit,
     auth::AuthUser,
+    email,
     errors::AppError,
     i18n::{format_date_it, I18n},
-    models::{Course, Holiday, ScheduleEntry, SchoolSettings},
-    routes::courses::calculate_projected_end_date,
+    models::{
+        Classroom, Course, CourseHostCompanyView, CourseSubjectProgress, Holiday, HostCompany,
+        ScheduleEntry, SchoolSettings, Student, Subject,
+    },
+    routes::{
+        course_students,
+        courses::calculate_projected_end_date,
+        pages::{
+            load_course_email_recipients, load_course_shell_context, parse_extra_emails,
+            slugify_filename_part, BulkEmployeeOption, CourseHeaderView, CourseOption,
+            EmailRecipientOption, ModalSubjectOption,
+        },
+    },
     AppState,
 };
 
@@ -29,6 +42,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/courses/{id}/matrix", get(course_matrix_page))
         .route("/courses/{id}/matrix/print", get(course_matrix_print_page))
+        .route("/courses/{id}/matrix/print/csv", get(course_matrix_print_csv))
+        .route("/courses/{id}/matrix/print/email", post(course_matrix_print_email))
         .route("/api/courses/{id}/matrix/cell", post(upsert_matrix_cell))
 }
 
@@ -232,6 +247,8 @@ pub struct MatrixCellView {
     pub is_blocked: bool,
     pub has_value: bool,
     pub tooltip: String,
+    pub empty_tooltip: String,
+    pub entries_json: String,
     pub entry_count: usize,
     pub entry_id: i32,
     pub entry_subject_id: i32,
@@ -271,7 +288,6 @@ struct CourseSummaryInfo {
     projected_end_date: NaiveDate,
     projected_end_it: String,
     scheduled_hours: Decimal,
-    remaining_hours: Decimal,
     daily_hours_compact: String,
 }
 
@@ -317,7 +333,6 @@ async fn fetch_course_summary(
     )
     .await?;
     let projected_end_date = projection.projected_end_date;
-    let remaining_hours = course.total_hours - scheduled_hours;
     let start_date_it = format_date_it(course.start_date);
     let projected_end_it = format_date_it(projected_end_date);
     let daily_hours_compact = format_hours_or_zero(course.daily_hours);
@@ -329,7 +344,6 @@ async fn fetch_course_summary(
         projected_end_date,
         projected_end_it,
         scheduled_hours,
-        remaining_hours,
         daily_hours_compact,
     })
 }
@@ -610,34 +624,15 @@ async fn build_matrix_month_grid(
             assigned_subj_names.sort();
             let secondary_summary = assigned_subj_names.join(", ");
 
-            let secondary_options: Vec<MatrixOptionItem> = if !linked_sids.is_empty() {
-                linked_sids
-                    .iter()
-                    .filter_map(|sid| {
-                        Some(MatrixOptionItem {
-                            id: *sid,
-                            label: (*subj_name_map.get(sid)?).to_string(),
-                        })
-                    })
-                    .collect()
-            } else {
-                course_subjects
-                    .iter()
-                    .filter_map(|cs| {
-                        Some(MatrixOptionItem {
-                            id: i32::try_from(cs.subject_id).ok()?,
-                            label: cs.subject_name.clone(),
-                        })
-                    })
-                    .collect()
-            };
-
-            let default_secondary_id = emp_preferred_subject
-                .get(&e.id)
-                .copied()
-                .filter(|sid| secondary_options.iter().any(|o| o.id == *sid))
-                .or_else(|| secondary_options.first().map(|o| o.id))
-                .unwrap_or(0);
+            let (secondary_options, default_secondary_id) = build_teacher_subject_options(
+                e.id,
+                &entries,
+                &linked_sids,
+                &subj_name_map,
+                course_subjects,
+                emp_preferred_subject,
+                tr,
+            );
 
             let (cells, row_total) = build_row_cells(&days, &cell_map, e.id, tr);
             rows.push(MatrixRowView {
@@ -664,6 +659,15 @@ async fn build_matrix_month_grid(
                     .collect();
                 snames.sort();
                 snames.dedup();
+                let (secondary_options, default_secondary_id) = build_teacher_subject_options(
+                    entry.employee_id,
+                    &entries,
+                    &[],
+                    &subj_name_map,
+                    course_subjects,
+                    emp_preferred_subject,
+                    tr,
+                );
                 let (cells, row_total) = build_row_cells(&days, &cell_map, entry.employee_id, tr);
                 rows.push(MatrixRowView {
                     row_id: entry.employee_id,
@@ -671,8 +675,8 @@ async fn build_matrix_month_grid(
                     subtitle: String::new(),
                     secondary_summary: snames.join(", "),
                     color_code: entry.employee_color.clone(),
-                    default_secondary_id: entry.subject_id,
-                    secondary_options: Vec::new(),
+                    default_secondary_id,
+                    secondary_options,
                     cells,
                     has_hours: row_total > Decimal::ZERO,
                     row_total_display: format_hours_or_zero(row_total),
@@ -707,6 +711,102 @@ async fn build_matrix_month_grid(
     Ok((grid, extra_employees))
 }
 
+fn build_teacher_subject_options(
+    emp_id: i32,
+    entries: &[MatrixEntryRow],
+    linked_sids: &[i32],
+    subj_name_map: &HashMap<i32, &str>,
+    course_subjects: &[CourseSubjectRow],
+    emp_preferred_subject: &HashMap<i32, i32>,
+    tr: I18n,
+) -> (Vec<MatrixOptionItem>, i32) {
+    let mut month_subj_hours: HashMap<i32, (String, Decimal)> = HashMap::new();
+    for en in entries.iter().filter(|en| en.employee_id == emp_id) {
+        let entry = month_subj_hours
+            .entry(en.subject_id)
+            .or_insert_with(|| (en.subject_name.clone(), Decimal::ZERO));
+        entry.1 += en.hours_count;
+    }
+
+    let mut sched_subjs: Vec<(i32, String, Decimal)> = month_subj_hours
+        .into_iter()
+        .map(|(sid, (name, hrs))| (sid, name, hrs))
+        .collect();
+    sched_subjs.sort_by(|a, b| {
+        a.1.to_lowercase()
+            .cmp(&b.1.to_lowercase())
+            .then_with(|| a.0.cmp(&b.0))
+    });
+
+    let base_candidates: Vec<(i32, String)> = if !linked_sids.is_empty() {
+        linked_sids
+            .iter()
+            .filter_map(|sid| Some((*sid, (*subj_name_map.get(sid)?).to_string())))
+            .collect()
+    } else {
+        course_subjects
+            .iter()
+            .filter_map(|cs| Some((i32::try_from(cs.subject_id).ok()?, cs.subject_name.clone())))
+            .collect()
+    };
+
+    if sched_subjs.len() >= 2 {
+        let mut options: Vec<MatrixOptionItem> = Vec::new();
+        let all_label = tr
+            .t("matrix.all_subjects_tpl")
+            .replace("{count}", &sched_subjs.len().to_string());
+        options.push(MatrixOptionItem {
+            id: 0,
+            label: all_label,
+        });
+
+        let mut added_ids: HashSet<i32> = HashSet::new();
+        for (sid, name, hrs) in &sched_subjs {
+            added_ids.insert(*sid);
+            options.push(MatrixOptionItem {
+                id: *sid,
+                label: format!("{name} ({}h)", format_hours_or_zero(*hrs)),
+            });
+        }
+        for (sid, name) in base_candidates {
+            if added_ids.insert(sid) {
+                options.push(MatrixOptionItem { id: sid, label: name });
+            }
+        }
+        return (options, 0);
+    }
+
+    let mut options: Vec<MatrixOptionItem> = Vec::new();
+    let mut added_ids: HashSet<i32> = HashSet::new();
+    for (sid, name, _) in &sched_subjs {
+        if added_ids.insert(*sid) {
+            options.push(MatrixOptionItem {
+                id: *sid,
+                label: name.clone(),
+            });
+        }
+    }
+    for (sid, name) in base_candidates {
+        if added_ids.insert(sid) {
+            options.push(MatrixOptionItem { id: sid, label: name });
+        }
+    }
+
+    let default_id = sched_subjs
+        .first()
+        .map(|(sid, _, _)| *sid)
+        .or_else(|| {
+            emp_preferred_subject
+                .get(&emp_id)
+                .copied()
+                .filter(|sid| options.iter().any(|o| o.id == *sid))
+        })
+        .or_else(|| options.first().map(|o| o.id))
+        .unwrap_or(0);
+
+    (options, default_id)
+}
+
 fn build_row_cells(
     days: &[MatrixDayCol],
     cell_map: &HashMap<(i32, u32), Vec<&MatrixEntryRow>>,
@@ -727,29 +827,55 @@ fn build_row_cells(
             .unwrap_or(Decimal::ZERO);
         row_total += sum;
 
-        let tooltip = if let Some(items) = list {
-            items
-                .iter()
-                .map(|it| {
-                    format!(
-                        "{} · {}–{} ({}h) · {} · {} · {}",
-                        col.date_it,
-                        it.start_time.format("%H:%M"),
-                        it.end_time.format("%H:%M"),
-                        format_hours_or_zero(it.hours_count),
-                        it.subject_name,
-                        it.employee_name,
-                        it.classroom_name
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else if col.is_holiday {
+        let empty_tooltip = if col.is_holiday {
             format!("{} — {} ({})", col.date_it, tr.t("cal.holiday"), col.holiday_name)
         } else if col.is_blocked {
             format!("{} — {}", col.date_it, tr.t("matrix.inactive_day"))
         } else {
             format!("{} ({})", col.date_it, col.weekday_short)
+        };
+
+        let tooltip = if let Some(items) = list {
+            items
+                .iter()
+                .map(|it| {
+                    format!(
+                        "{} · {}: {}h ({}–{} · {})",
+                        col.date_it,
+                        it.subject_name,
+                        format_hours_or_zero(it.hours_count),
+                        it.start_time.format("%H:%M"),
+                        it.end_time.format("%H:%M"),
+                        it.classroom_name
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            empty_tooltip.clone()
+        };
+
+        let entries_json = if let Some(items) = list {
+            let serialized: Vec<serde_json::Value> = items
+                .iter()
+                .map(|it| {
+                    json!({
+                        "id": it.id,
+                        "sid": it.subject_id,
+                        "sname": it.subject_name,
+                        "eid": it.employee_id,
+                        "ename": it.employee_name,
+                        "h": it.hours_count.to_f64().unwrap_or(0.0),
+                        "hs": format_hours_or_zero(it.hours_count),
+                        "time": format!("{}–{}", it.start_time.format("%H:%M"), it.end_time.format("%H:%M")),
+                        "room": it.classroom_name,
+                        "date_it": col.date_it,
+                    })
+                })
+                .collect();
+            serde_json::to_string(&serialized).unwrap_or_default()
+        } else {
+            String::new()
         };
 
         let hours_display = format_hours_compact(sum);
@@ -815,6 +941,8 @@ fn build_row_cells(
             hours_display,
             is_blocked: col.is_blocked,
             tooltip,
+            empty_tooltip,
+            entries_json,
             entry_count,
             entry_id,
             entry_subject_id,
@@ -969,19 +1097,12 @@ struct MatrixPageQuery {
 #[template(path = "course_matrix.html")]
 struct CourseMatrixTemplate {
     active_nav: &'static str,
+    active_course_view: &'static str,
     current_user: AuthUser,
     tr: I18n,
     course_id: i32,
-    course_name: String,
-    start_date_it: String,
-    projected_end_it: String,
-    classroom_name: String,
-    daily_start_time: String,
+    header: CourseHeaderView,
     daily_hours_compact: String,
-    total_hours_display: String,
-    scheduled_hours_display: String,
-    remaining_hours_display: String,
-    remaining_is_negative: bool,
     group: &'static str,
     hide_empty: bool,
     hide_empty_param: &'static str,
@@ -996,14 +1117,22 @@ struct CourseMatrixTemplate {
     year_options: Vec<MatrixYearOption>,
     extra_employees: Vec<MatrixOptionItem>,
     course_subject_options: Vec<MatrixOptionItem>,
-    modal_subjects: Vec<crate::routes::pages::ModalSubjectOption>,
+    modal_subjects: Vec<ModalSubjectOption>,
+    bulk_employees: Vec<BulkEmployeeOption>,
+    linked_subjects: Vec<CourseSubjectProgress>,
+    available_subjects: Vec<Subject>,
+    all_subjects: Vec<Subject>,
+    classrooms: Vec<Classroom>,
+    parent_course_options: Vec<CourseOption>,
+    enrolled_students: Vec<Student>,
+    available_students: Vec<Student>,
+    linked_host_companies: Vec<CourseHostCompanyView>,
+    available_host_companies: Vec<HostCompany>,
     all_employee_options: Vec<MatrixOptionItem>,
     default_classroom_id: Option<i32>,
     after_lesson_save: String,
     day_modal_start_time: String,
     day_modal_end_time: String,
-    print_url: String,
-    calendar_url: String,
 }
 
 async fn course_matrix_page(
@@ -1014,6 +1143,7 @@ async fn course_matrix_page(
     Query(query): Query<MatrixPageQuery>,
 ) -> Result<Response, AppError> {
     let summary = fetch_course_summary(&state.pool, course_id).await?;
+    let (_course_row, shell) = load_course_shell_context(&state.pool, course_id, tr).await?;
     let year = query
         .year
         .filter(|y| (1970..=2200).contains(y))
@@ -1065,51 +1195,16 @@ async fn course_matrix_page(
     )
     .await?;
 
-    let (course_subject_options, modal_subjects): (
-        Vec<MatrixOptionItem>,
-        Vec<crate::routes::pages::ModalSubjectOption>,
-    ) = if !course_subjects.is_empty() {
-        let opts = course_subjects
-            .iter()
-            .filter_map(|cs| {
-                Some(MatrixOptionItem {
-                    id: i32::try_from(cs.subject_id).ok()?,
-                    label: cs.subject_name.clone(),
-                })
+    let course_subject_options: Vec<MatrixOptionItem> = shell
+        .modal_subjects
+        .iter()
+        .filter_map(|ms| {
+            Some(MatrixOptionItem {
+                id: i32::try_from(ms.id).ok()?,
+                label: ms.name.clone(),
             })
-            .collect();
-        let modals = course_subjects
-            .iter()
-            .map(|cs| crate::routes::pages::ModalSubjectOption {
-                id: cs.subject_id,
-                name: cs.subject_name.clone(),
-                category: cs.category.clone(),
-            })
-            .collect();
-        (opts, modals)
-    } else {
-        let all_subjs: Vec<(i32, String, String)> = sqlx::query_as(
-            "SELECT id, name, category FROM subjects ORDER BY name ASC, id ASC",
-        )
-        .fetch_all(&state.pool)
-        .await?;
-        let opts = all_subjs
-            .iter()
-            .map(|(id, name, _)| MatrixOptionItem {
-                id: *id,
-                label: name.clone(),
-            })
-            .collect();
-        let modals = all_subjs
-            .into_iter()
-            .map(|(id, name, category)| crate::routes::pages::ModalSubjectOption {
-                id: i64::from(id),
-                name,
-                category,
-            })
-            .collect();
-        (opts, modals)
-    };
+        })
+        .collect();
 
     let all_employee_options: Vec<MatrixOptionItem> = all_employees
         .iter()
@@ -1119,18 +1214,9 @@ async fn course_matrix_page(
         })
         .collect();
 
-    let after_lesson_save: String = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT after_lesson_save FROM school_settings ORDER BY id ASC LIMIT 1), 'close_modal')",
-    )
-    .fetch_one(&state.pool)
-    .await
-    .unwrap_or_else(|_| "close_modal".to_string());
-
-    let daily_start_time = summary.course.daily_start_time.format("%H:%M").to_string();
-    let day_modal_end_time = add_hours_to_time(summary.course.daily_start_time, summary.course.daily_hours)
-        .map(|t| t.format("%H:%M").to_string())
-        .unwrap_or_else(|_| "13:30".to_string());
-    let default_classroom_id = summary.course.classroom_id;
+    let day_modal_start_time = shell.header.daily_start_time.clone();
+    let day_modal_end_time = shell.header.default_end_time.clone();
+    let default_classroom_id = shell.header.classroom_id;
 
     let (prev_year, prev_month) = shift_month(year, month, -1);
     let (next_year, next_month) = shift_month(year, month, 1);
@@ -1140,29 +1226,15 @@ async fn course_matrix_page(
             selected: y == year,
         })
         .collect();
-    let ym = format!("{year:04}-{month:02}");
-    let print_url = format!(
-        "/courses/{course_id}/matrix/print?from={ym}&to={ym}&group={group}&page_break=true&hide_empty={hide_empty_param}&show_subject={show_subject_param}&show_teacher={show_teacher_param}"
-    );
-    let calendar_url = format!("/courses/{course_id}?year={year}&month={month}");
 
     let tpl = CourseMatrixTemplate {
         active_nav: "courses",
+        active_course_view: "matrix",
         current_user,
         tr,
         course_id,
-        course_name: summary.course.name,
-        start_date_it: summary.start_date_it,
-        projected_end_it: summary.projected_end_it,
-        classroom_name: summary.classroom_name,
-        day_modal_start_time: daily_start_time.clone(),
-        daily_start_time,
-        day_modal_end_time,
+        header: shell.header,
         daily_hours_compact: summary.daily_hours_compact,
-        total_hours_display: format_hours_or_zero(summary.course.total_hours),
-        scheduled_hours_display: format_hours_or_zero(summary.scheduled_hours),
-        remaining_hours_display: format_hours_or_zero(summary.remaining_hours),
-        remaining_is_negative: summary.remaining_hours < Decimal::ZERO,
         group,
         hide_empty,
         hide_empty_param,
@@ -1177,12 +1249,22 @@ async fn course_matrix_page(
         year_options,
         extra_employees,
         course_subject_options,
-        modal_subjects,
+        modal_subjects: shell.modal_subjects,
+        bulk_employees: shell.bulk_employees,
+        linked_subjects: shell.linked_subjects,
+        available_subjects: shell.available_subjects,
+        all_subjects: shell.all_subjects,
+        classrooms: shell.classrooms,
+        parent_course_options: shell.parent_course_options,
+        enrolled_students: shell.enrolled_students,
+        available_students: shell.available_students,
+        linked_host_companies: shell.linked_host_companies,
+        available_host_companies: shell.available_host_companies,
         all_employee_options,
         default_classroom_id,
-        after_lesson_save,
-        print_url,
-        calendar_url,
+        after_lesson_save: shell.after_lesson_save,
+        day_modal_start_time,
+        day_modal_end_time,
     };
 
     match tpl.render() {
@@ -1241,16 +1323,49 @@ struct CourseMatrixPrintTemplate {
     months: Vec<MatrixMonthGrid>,
     generated_at_it: String,
     back_matrix_url: String,
+    csv_download_url: String,
+    date_range_label: String,
+    active_filters_label: String,
+    range_total_hours_display: String,
+    smtp_configured: bool,
+    email_students: Vec<EmailRecipientOption>,
+    students_with_email_count: usize,
+    email_staff: Vec<EmailRecipientOption>,
+    staff_with_email_count: usize,
+    default_email_subject: String,
+    default_email_body: String,
 }
 
-async fn course_matrix_print_page(
-    State(state): State<AppState>,
-    Extension(_current_user): Extension<AuthUser>,
-    Extension(tr): Extension<I18n>,
-    Path(course_id): Path<i32>,
-    Query(query): Query<MatrixPrintQuery>,
-) -> Result<Response, AppError> {
-    let summary = fetch_course_summary(&state.pool, course_id).await?;
+struct MatrixPrintDataset {
+    summary: CourseSummaryInfo,
+    group: &'static str,
+    hide_empty: bool,
+    hide_empty_param: &'static str,
+    show_subject_param: &'static str,
+    show_teacher_param: &'static str,
+    active_show_sub: bool,
+    use_last_course_month: bool,
+    orientation: &'static str,
+    page_break: bool,
+    from_y: i32,
+    from_m: u32,
+    to_y: i32,
+    to_m: u32,
+    months: Vec<MatrixMonthGrid>,
+    date_range_label: String,
+    active_filters_label: String,
+    range_total_hours_display: String,
+    csv_filename: String,
+    csv_download_url: String,
+}
+
+async fn load_matrix_print_dataset(
+    pool: &PgPool,
+    course_id: i32,
+    query: &MatrixPrintQuery,
+    tr: I18n,
+) -> Result<MatrixPrintDataset, AppError> {
+    let summary = fetch_course_summary(pool, course_id).await?;
     let group = normalize_group(query.group.as_deref());
     let hide_empty = parse_hide_empty(query.hide_empty.as_deref());
     let hide_empty_param = if hide_empty { "1" } else { "0" };
@@ -1303,7 +1418,7 @@ async fn course_matrix_print_page(
             "SELECT MAX(lesson_date) FROM schedule_entries WHERE course_id = $1",
         )
         .bind(course_id)
-        .fetch_one(&state.pool)
+        .fetch_one(pool)
         .await?;
         let end_date = max_sched_date.unwrap_or(summary.projected_end_date);
         (end_date.year(), end_date.month())
@@ -1332,14 +1447,15 @@ async fn course_matrix_print_page(
         course_scheduled_emp_subj_pairs,
         emp_preferred_subject,
         subj_preferred_emp,
-    ) = load_course_matrix_context(&state.pool, course_id).await?;
+    ) = load_course_matrix_context(pool, course_id).await?;
 
     let mut months: Vec<MatrixMonthGrid> = Vec::new();
+    let mut range_total = Decimal::ZERO;
     let mut cur_y = from_y;
     let mut cur_m = from_m;
     while (cur_y, cur_m) <= (to_y, to_m) && months.len() < MAX_PRINT_MONTHS {
         let (grid, _) = build_matrix_month_grid(
-            &state.pool,
+            pool,
             &summary.course,
             &holidays,
             &all_employees,
@@ -1356,11 +1472,315 @@ async fn course_matrix_print_page(
             tr,
         )
         .await?;
+        if let Ok(parsed) = grid.grand_total_display.parse::<Decimal>() {
+            range_total += parsed;
+        }
         months.push(grid);
         let (ny, nm) = shift_month(cur_y, cur_m, 1);
         cur_y = ny;
         cur_m = nm;
     }
+
+    let date_range_label = if (from_y, from_m) == (to_y, to_m) {
+        format!("{} {}", tr.month_name(from_m), from_y)
+    } else {
+        format!(
+            "{} {} → {} {}",
+            tr.month_name(from_m),
+            from_y,
+            tr.month_name(to_m),
+            to_y
+        )
+    };
+
+    let mut filter_parts: Vec<String> = Vec::new();
+    let axis_val = if group == "subject" {
+        tr.t("matrix.group_subjects_plural")
+    } else {
+        tr.t("matrix.group_teachers_plural")
+    };
+    filter_parts.push(format!("{}: {}", tr.t("matrix.print_axis"), axis_val));
+    if hide_empty {
+        filter_parts.push(
+            if group == "subject" {
+                tr.t("matrix.hide_empty_subjects")
+            } else {
+                tr.t("matrix.hide_empty_teachers")
+            }
+            .to_string(),
+        );
+    }
+    if active_show_sub {
+        filter_parts.push(
+            if group == "subject" {
+                tr.t("matrix.show_sub_teacher")
+            } else {
+                tr.t("matrix.show_sub_subject")
+            }
+            .to_string(),
+        );
+    }
+    let active_filters_label = filter_parts.join(" · ");
+
+    let course_slug = slugify_filename_part(&summary.course.name);
+    let csv_filename = format!(
+        "matrix-{course_slug}-{from_y:04}-{from_m:02}-to-{to_y:04}-{to_m:02}.csv"
+    );
+    let to_param = if use_last_course_month {
+        "last_course_month".to_string()
+    } else {
+        format!("{to_y:04}-{to_m:02}")
+    };
+    let csv_download_url = format!(
+        "/courses/{course_id}/matrix/print/csv?from={from_y:04}-{from_m:02}&to={to_param}&group={group}&hide_empty={hide_empty_param}&show_subject={show_subject_param}&show_teacher={show_teacher_param}"
+    );
+
+    Ok(MatrixPrintDataset {
+        summary,
+        group,
+        hide_empty,
+        hide_empty_param,
+        show_subject_param,
+        show_teacher_param,
+        active_show_sub,
+        use_last_course_month,
+        orientation,
+        page_break,
+        from_y,
+        from_m,
+        to_y,
+        to_m,
+        months,
+        date_range_label,
+        active_filters_label,
+        range_total_hours_display: format_hours_or_zero(range_total),
+        csv_filename,
+        csv_download_url,
+    })
+}
+
+fn csv_escape_field(val: &str) -> String {
+    if val.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", val.replace('"', "\"\""))
+    } else {
+        val.to_string()
+    }
+}
+
+fn build_matrix_csv(
+    course_name: &str,
+    group: &str,
+    active_show_sub: bool,
+    months: &[MatrixMonthGrid],
+    tr: I18n,
+) -> String {
+    let mut out = String::from("\u{FEFF}");
+    let primary_col = if group == "subject" {
+        tr.t("matrix.col_subject")
+    } else {
+        tr.t("matrix.col_teacher")
+    };
+    let secondary_col = if group == "subject" {
+        tr.t("matrix.col_teacher")
+    } else {
+        tr.t("matrix.col_subject")
+    };
+
+    for (idx, grid) in months.iter().enumerate() {
+        if idx > 0 {
+            out.push_str("\r\n");
+        }
+        // Month header line
+        out.push_str(&csv_escape_field(course_name));
+        out.push(',');
+        out.push_str(&csv_escape_field(&grid.month_title));
+        out.push_str("\r\n");
+
+        // Column headers
+        let mut hdr: Vec<String> = Vec::with_capacity(grid.days.len() + 3);
+        hdr.push(csv_escape_field(primary_col));
+        if active_show_sub {
+            hdr.push(csv_escape_field(secondary_col));
+        }
+        for col in &grid.days {
+            hdr.push(csv_escape_field(&format!("{} {}", col.day, col.weekday_short)));
+        }
+        hdr.push(csv_escape_field(tr.t("matrix.tot_hours")));
+        out.push_str(&hdr.join(","));
+        out.push_str("\r\n");
+
+        // Data rows
+        for row in &grid.rows {
+            let mut cols: Vec<String> = Vec::with_capacity(grid.days.len() + 3);
+            cols.push(csv_escape_field(&row.label));
+            if active_show_sub {
+                cols.push(csv_escape_field(&row.secondary_summary));
+            }
+            for cell in &row.cells {
+                cols.push(csv_escape_field(&cell.hours_display));
+            }
+            cols.push(csv_escape_field(&row.row_total_display));
+            out.push_str(&cols.join(","));
+            out.push_str("\r\n");
+        }
+
+        // Totals row
+        let mut tot: Vec<String> = Vec::with_capacity(grid.days.len() + 3);
+        tot.push(csv_escape_field(tr.t("matrix.tot_hours")));
+        if active_show_sub {
+            tot.push(String::new());
+        }
+        for dt in &grid.day_totals {
+            tot.push(csv_escape_field(dt));
+        }
+        tot.push(csv_escape_field(&grid.grand_total_display));
+        out.push_str(&tot.join(","));
+        out.push_str("\r\n");
+    }
+
+    out
+}
+
+fn html_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn build_matrix_email_html(
+    ds: &MatrixPrintDataset,
+    school_name: &str,
+    message_text: &str,
+    tr: I18n,
+) -> String {
+    let primary_col = if ds.group == "subject" {
+        tr.t("matrix.col_subject")
+    } else {
+        tr.t("matrix.col_teacher")
+    };
+    let mut html = String::with_capacity(8192);
+    html.push_str("<!DOCTYPE html><html><body style=\"margin:0;padding:16px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a;background:#f8fafc;font-size:13px;line-height:1.4;\">");
+    html.push_str("<div style=\"max-width:1100px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:18px;\">");
+    html.push_str(&format!(
+        "<div style=\"font-size:12px;color:#475569;font-weight:600;\">{}</div><h2 style=\"margin:2px 0 6px;font-size:18px;color:#0f172a;\">{}</h2>",
+        html_escape(school_name),
+        html_escape(&ds.summary.course.name)
+    ));
+    html.push_str(&format!(
+        "<div style=\"font-size:12px;color:#334155;margin-bottom:12px;\"><strong>{}:</strong> {} &middot; <strong>{}:</strong> {}</div>",
+        html_escape(tr.t("print.date_range_label")),
+        html_escape(&ds.date_range_label),
+        html_escape(tr.t("print.filters_label")),
+        html_escape(&ds.active_filters_label)
+    ));
+    if !message_text.trim().is_empty() {
+        html.push_str(&format!(
+            "<div style=\"margin:0 0 14px;padding:10px 12px;background:#f1f5f9;border-radius:6px;white-space:pre-line;\">{}</div>",
+            html_escape(message_text.trim())
+        ));
+    }
+
+    for grid in &ds.months {
+        html.push_str(&format!(
+            "<h3 style=\"margin:14px 0 6px;font-size:14px;color:#1d4ed8;text-transform:uppercase;\">{}</h3>",
+            html_escape(&grid.month_title)
+        ));
+        html.push_str("<div style=\"overflow-x:auto;\"><table style=\"width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums;\"><thead><tr>");
+        html.push_str(&format!(
+            "<th style=\"border:1px solid #94a3b8;padding:4px 6px;background:#f1f5f9;text-align:left;min-width:140px;\">{}</th>",
+            html_escape(primary_col)
+        ));
+        for col in &grid.days {
+            let bg = if col.is_blocked { "#fecaca" } else { "#f1f5f9" };
+            let fg = if col.is_blocked { "#991b1b" } else { "#0f172a" };
+            html.push_str(&format!(
+                "<th style=\"border:1px solid #94a3b8;padding:3px 2px;background:{bg};color:{fg};text-align:center;min-width:24px;\"><div>{}</div><div style=\"font-size:9px;font-weight:600;\">{}</div></th>",
+                col.day,
+                html_escape(col.weekday_short)
+            ));
+        }
+        html.push_str(&format!(
+            "<th style=\"border:1px solid #94a3b8;padding:4px 6px;background:#e2e8f0;text-align:center;min-width:44px;\">{}</th></tr></thead><tbody>",
+            html_escape(tr.t("matrix.tot_hours"))
+        ));
+
+        if grid.rows.is_empty() {
+            html.push_str(&format!(
+                "<tr><td colspan=\"{}\" style=\"border:1px solid #94a3b8;padding:8px;text-align:center;color:#64748b;\">{}</td></tr>",
+                grid.days.len() + 2,
+                html_escape(tr.t("matrix.empty_rows"))
+            ));
+        } else {
+            for row in &grid.rows {
+                html.push_str("<tr><th style=\"border:1px solid #94a3b8;padding:4px 6px;text-align:left;font-weight:700;background:#ffffff;\">");
+                html.push_str(&format!("<div>{}</div>", html_escape(&row.label)));
+                if ds.active_show_sub && !row.secondary_summary.is_empty() {
+                    html.push_str(&format!(
+                        "<div style=\"font-size:10px;font-weight:500;color:#475569;margin-top:1px;\">{}</div>",
+                        html_escape(&row.secondary_summary)
+                    ));
+                }
+                html.push_str("</th>");
+                for cell in &row.cells {
+                    let style = if cell.is_blocked {
+                        "border:1px solid #94a3b8;padding:3px 2px;text-align:center;background:#fee2e2;color:#991b1b;"
+                    } else if cell.has_value {
+                        "border:1px solid #94a3b8;padding:3px 2px;text-align:center;background:#eff6ff;color:#1e3a8a;font-weight:700;"
+                    } else {
+                        "border:1px solid #94a3b8;padding:3px 2px;text-align:center;"
+                    };
+                    html.push_str(&format!("<td style=\"{style}\">{}</td>", html_escape(&cell.hours_display)));
+                }
+                html.push_str(&format!(
+                    "<td style=\"border:1px solid #94a3b8;padding:4px 6px;text-align:center;font-weight:800;background:#f8fafc;\">{}</td></tr>",
+                    html_escape(&row.row_total_display)
+                ));
+            }
+        }
+
+        html.push_str(&format!(
+            "</tbody><tfoot><tr><th style=\"border:1px solid #94a3b8;border-top:2px solid #334155;padding:4px 6px;text-align:left;background:#e2e8f0;font-weight:800;\">{}</th>",
+            html_escape(tr.t("matrix.tot_hours"))
+        ));
+        for (i, col) in grid.days.iter().enumerate() {
+            let bg = if col.is_blocked { "#fecaca" } else { "#e2e8f0" };
+            let val = grid.day_totals.get(i).map(String::as_str).unwrap_or("");
+            html.push_str(&format!(
+                "<td style=\"border:1px solid #94a3b8;border-top:2px solid #334155;padding:3px 2px;text-align:center;background:{bg};font-weight:800;\">{}</td>",
+                html_escape(val)
+            ));
+        }
+        html.push_str(&format!(
+            "<td style=\"border:1px solid #94a3b8;border-top:2px solid #334155;padding:4px 6px;text-align:center;background:#bfdbfe;color:#1e3a8a;font-weight:800;\">{}</td></tr></tfoot></table></div>",
+            html_escape(&grid.grand_total_display)
+        ));
+    }
+
+    html.push_str(&format!(
+        "<div style=\"margin-top:12px;font-size:11px;color:#64748b;\">{}</div>",
+        html_escape(tr.t("matrix.print_legend_red"))
+    ));
+    html.push_str("</div></body></html>");
+    html
+}
+
+async fn course_matrix_print_page(
+    State(state): State<AppState>,
+    Extension(_current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Query(query): Query<MatrixPrintQuery>,
+) -> Result<Response, AppError> {
+    let ds = load_matrix_print_dataset(&state.pool, course_id, &query, tr).await?;
 
     let all_courses = sqlx::query_as::<_, CourseOptionRow>(
         "SELECT id, name
@@ -1406,23 +1826,46 @@ async fn course_matrix_print_page(
         })
         .unwrap_or_default();
 
-    let min_y = from_y.min(to_y) - 2;
-    let max_y = from_y.max(to_y) + 4;
+    let min_y = ds.from_y.min(ds.to_y) - 2;
+    let max_y = ds.from_y.max(ds.to_y) + 4;
     let from_year_options: Vec<MatrixYearOption> = (min_y..=max_y)
         .map(|y| MatrixYearOption {
             value: y,
-            selected: y == from_y,
+            selected: y == ds.from_y,
         })
         .collect();
     let to_year_options: Vec<MatrixYearOption> = (min_y..=max_y)
         .map(|y| MatrixYearOption {
             value: y,
-            selected: y == to_y,
+            selected: y == ds.to_y,
         })
         .collect();
     let generated_at_it = Local::now().format("%d-%m-%Y %H:%M").to_string();
     let back_matrix_url = format!(
-        "/courses/{course_id}/matrix?year={from_y}&month={from_m}&group={group}&hide_empty={hide_empty_param}&show_subject={show_subject_param}&show_teacher={show_teacher_param}"
+        "/courses/{course_id}/matrix?year={}&month={}&group={}&hide_empty={}&show_subject={}&show_teacher={}",
+        ds.from_y,
+        ds.from_m,
+        ds.group,
+        ds.hide_empty_param,
+        ds.show_subject_param,
+        ds.show_teacher_param
+    );
+
+    let (email_students, students_with_email_count, email_staff, staff_with_email_count) =
+        load_course_email_recipients(&state.pool, course_id, 0).await;
+
+    let default_email_subject = format!(
+        "{} — {}",
+        tr.t("matrix.print_title"),
+        ds.summary.course.name
+    );
+    let default_email_body = format!(
+        "{}\n\n{}: {}\n{}: {}",
+        tr.t("matrix.email_default_body"),
+        tr.t("master.course"),
+        ds.summary.course.name,
+        tr.t("print.date_range_label"),
+        ds.date_range_label
     );
 
     let tpl = CourseMatrixPrintTemplate {
@@ -1431,28 +1874,39 @@ async fn course_matrix_print_page(
         school_accreditation,
         school_address,
         course_id,
-        course_name: summary.course.name,
-        start_date_it: summary.start_date_it,
-        projected_end_it: summary.projected_end_it,
-        classroom_name: summary.classroom_name,
-        total_hours_display: format_hours_or_zero(summary.course.total_hours),
-        scheduled_hours_display: format_hours_or_zero(summary.scheduled_hours),
-        group,
-        page_break,
-        hide_empty,
-        show_subject_param,
-        show_teacher_param,
-        active_show_sub,
-        use_last_course_month,
-        orientation,
+        course_name: ds.summary.course.name,
+        start_date_it: ds.summary.start_date_it,
+        projected_end_it: ds.summary.projected_end_it,
+        classroom_name: ds.summary.classroom_name,
+        total_hours_display: format_hours_or_zero(ds.summary.course.total_hours),
+        scheduled_hours_display: format_hours_or_zero(ds.summary.scheduled_hours),
+        group: ds.group,
+        page_break: ds.page_break,
+        hide_empty: ds.hide_empty,
+        show_subject_param: ds.show_subject_param,
+        show_teacher_param: ds.show_teacher_param,
+        active_show_sub: ds.active_show_sub,
+        use_last_course_month: ds.use_last_course_month,
+        orientation: ds.orientation,
         from_year_options,
         to_year_options,
-        from_month: from_m,
-        to_month: to_m,
+        from_month: ds.from_m,
+        to_month: ds.to_m,
         all_courses,
-        months,
+        months: ds.months,
         generated_at_it,
         back_matrix_url,
+        csv_download_url: ds.csv_download_url,
+        date_range_label: ds.date_range_label,
+        active_filters_label: ds.active_filters_label,
+        range_total_hours_display: ds.range_total_hours_display,
+        smtp_configured: state.smtp.is_some(),
+        email_students,
+        students_with_email_count,
+        email_staff,
+        staff_with_email_count,
+        default_email_subject,
+        default_email_body,
     };
 
     match tpl.render() {
@@ -1461,6 +1915,421 @@ async fn course_matrix_print_page(
             "Failed to render course matrix print page: {err}"
         ))),
     }
+}
+
+async fn course_matrix_print_csv(
+    State(state): State<AppState>,
+    Extension(_current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Path(course_id): Path<i32>,
+    Query(query): Query<MatrixPrintQuery>,
+) -> Result<Response, AppError> {
+    let ds = load_matrix_print_dataset(&state.pool, course_id, &query, tr).await?;
+    let csv = build_matrix_csv(
+        &ds.summary.course.name,
+        ds.group,
+        ds.active_show_sub,
+        &ds.months,
+        tr,
+    );
+    let content_disp = format!("attachment; filename=\"{}\"", ds.csv_filename);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, content_disp),
+        ],
+        csv,
+    )
+        .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct MatrixPrintEmailRequest {
+    #[serde(default)]
+    student_ids: Vec<String>,
+    #[serde(default)]
+    staff_ids: Vec<i32>,
+    #[serde(default)]
+    extra_emails: Option<String>,
+    subject: Option<String>,
+    #[serde(alias = "message")]
+    body: Option<String>,
+    #[serde(default)]
+    attach_ical: Option<bool>,
+    from: Option<String>,
+    to: Option<String>,
+    from_year: Option<i32>,
+    from_month: Option<u32>,
+    to_year: Option<i32>,
+    to_month: Option<String>,
+    group: Option<String>,
+    hide_empty: Option<String>,
+    show_subject: Option<String>,
+    show_teacher: Option<String>,
+    orientation: Option<String>,
+    page_break: Option<String>,
+}
+
+struct MatrixEmailTarget {
+    email: String,
+    recipient_type: &'static str,
+    staff_id: Option<i64>,
+}
+
+async fn course_matrix_print_email(
+    State(state): State<AppState>,
+    Extension(current_user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+    Path(course_id): Path<i32>,
+    Json(req): Json<MatrixPrintEmailRequest>,
+) -> Response {
+    let Some(smtp_cfg) = &state.smtp else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_smtp_not_configured")
+            })),
+        )
+            .into_response();
+    };
+
+    let extra_emails = match parse_extra_emails(req.extra_emails.as_deref()) {
+        Ok(list) => list,
+        Err(bad) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "ok": false,
+                    "error": format!("{}: {}", tr.t("print.email_invalid_extra"), bad)
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let mut targets: Vec<MatrixEmailTarget> = Vec::new();
+    let mut seen_emails: HashSet<String> = HashSet::new();
+
+    if !req.student_ids.is_empty() {
+        let selected_keys: HashSet<String> = req
+            .student_ids
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let roster = match course_students::fetch_unified_course_students(&state.pool, course_id)
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => return err.into_response(),
+        };
+
+        for row in roster {
+            let full_key = format!("{}:{}", row.source, row.id);
+            let bare_key = row.id.to_string();
+            if !selected_keys.contains(&full_key) && !selected_keys.contains(&bare_key) {
+                continue;
+            }
+            if let Some(em) = course_students::normalize_valid_email(&row.email) {
+                if seen_emails.insert(em.to_ascii_lowercase()) {
+                    targets.push(MatrixEmailTarget {
+                        email: em,
+                        recipient_type: "student",
+                        staff_id: None,
+                    });
+                }
+            }
+        }
+    }
+
+    if !req.staff_ids.is_empty() {
+        let staff_rows: Vec<(i32, Option<String>)> = match sqlx::query_as(
+            "SELECT id, NULLIF(BTRIM(email), '') AS email
+             FROM employees
+             WHERE id = ANY($1)
+             ORDER BY LOWER(last_name) ASC, LOWER(first_name) ASC, id ASC",
+        )
+        .bind(&req.staff_ids)
+        .fetch_all(&state.pool)
+        .await
+        {
+            Ok(r) => r,
+            Err(err) => return AppError::from(err).into_response(),
+        };
+
+        for (emp_id, email_opt) in staff_rows {
+            if let Some(em) = course_students::normalize_valid_email(&email_opt) {
+                if seen_emails.insert(em.to_ascii_lowercase()) {
+                    targets.push(MatrixEmailTarget {
+                        email: em,
+                        recipient_type: "staff",
+                        staff_id: Some(i64::from(emp_id)),
+                    });
+                }
+            }
+        }
+    }
+
+    for em in extra_emails {
+        if seen_emails.insert(em.to_ascii_lowercase()) {
+            targets.push(MatrixEmailTarget {
+                email: em,
+                recipient_type: "test",
+                staff_id: None,
+            });
+        }
+    }
+
+    if targets.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "error": tr.t("print.email_no_recipients")
+            })),
+        )
+            .into_response();
+    }
+
+    let query = MatrixPrintQuery {
+        from: req.from,
+        to: req.to,
+        from_year: req.from_year,
+        from_month: req.from_month,
+        to_year: req.to_year,
+        to_month: req.to_month,
+        group: req.group,
+        page_break: req.page_break,
+        hide_empty: req.hide_empty,
+        show_subject: req.show_subject,
+        show_teacher: req.show_teacher,
+        orientation: req.orientation,
+    };
+
+    let ds = match load_matrix_print_dataset(&state.pool, course_id, &query, tr).await {
+        Ok(d) => d,
+        Err(err) => return err.into_response(),
+    };
+
+    let school_name: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT name FROM school_settings ORDER BY id ASC LIMIT 1), 'Course Scheduler')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or_else(|_| "Course Scheduler".to_string());
+
+    let email_subject = req
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{} — {}", tr.t("matrix.print_title"), ds.summary.course.name));
+    let email_body_text = req
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| tr.t("matrix.email_default_body").to_string());
+
+    let csv_bytes = build_matrix_csv(
+        &ds.summary.course.name,
+        ds.group,
+        ds.active_show_sub,
+        &ds.months,
+        tr,
+    )
+    .into_bytes();
+    let html_body = build_matrix_email_html(&ds, &school_name, &email_body_text, tr);
+
+    let attach_ical = req.attach_ical.unwrap_or(true);
+    let uid_host = crate::ical::resolve_uid_host(&headers);
+    let course_ics_shared: Option<(String, Vec<u8>)> = if attach_ical {
+        crate::ical::generate_filtered_ics(
+            &state.pool,
+            &ds.summary.course.name,
+            &ds.summary.course.name,
+            Some(course_id),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &uid_host,
+            tr,
+        )
+        .await
+        .ok()
+        .map(|(n, b)| (n, b.into_bytes()))
+    } else {
+        None
+    };
+
+    let mut sent: usize = 0;
+    let mut failed: usize = 0;
+    let mut student_count: usize = 0;
+    let mut staff_count: usize = 0;
+    let mut test_count: usize = 0;
+
+    for target in &targets {
+        match target.recipient_type {
+            "student" => student_count += 1,
+            "staff" => staff_count += 1,
+            _ => test_count += 1,
+        }
+
+        let mut attachments = vec![email::EmailAttachment {
+            filename: ds.csv_filename.clone(),
+            content_type: "text/csv; charset=utf-8".to_string(),
+            body: csv_bytes.clone(),
+        }];
+
+        if attach_ical {
+            if let Some(emp_id_i64) = target.staff_id {
+                let emp_id = emp_id_i64 as i32;
+                if let Ok((ics_name, ics_body)) = crate::ical::generate_filtered_ics(
+                    &state.pool,
+                    &ds.summary.course.name,
+                    &format!("{}_staff_{emp_id}", ds.summary.course.name),
+                    Some(course_id),
+                    Some(emp_id),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &uid_host,
+                    tr,
+                )
+                .await
+                {
+                    attachments.push(email::EmailAttachment {
+                        filename: ics_name,
+                        content_type: "text/calendar; charset=utf-8".to_string(),
+                        body: ics_body.into_bytes(),
+                    });
+                }
+            } else if let Some((ref ics_name, ref ics_bytes)) = course_ics_shared {
+                attachments.push(email::EmailAttachment {
+                    filename: ics_name.clone(),
+                    content_type: "text/calendar; charset=utf-8".to_string(),
+                    body: ics_bytes.clone(),
+                });
+            }
+        }
+
+        let send_res = email::send_html_email_with_attachments(
+            smtp_cfg,
+            &target.email,
+            &email_subject,
+            &email_body_text,
+            &html_body,
+            attachments,
+        )
+        .await;
+
+        match send_res {
+            Ok(()) => {
+                sent += 1;
+                email::record_email_log(
+                    &state.pool,
+                    &target.email,
+                    target.recipient_type,
+                    Some(i64::from(course_id)),
+                    target.staff_id,
+                    &email_subject,
+                    "sent",
+                    None,
+                )
+                .await;
+            }
+            Err(err) => {
+                failed += 1;
+                tracing::warn!(
+                    "Course matrix email failed for '{}' ({}, course {}): {}",
+                    target.email,
+                    target.recipient_type,
+                    course_id,
+                    err
+                );
+                email::record_email_log(
+                    &state.pool,
+                    &target.email,
+                    target.recipient_type,
+                    Some(i64::from(course_id)),
+                    target.staff_id,
+                    &email_subject,
+                    "failed",
+                    Some(&err),
+                )
+                .await;
+            }
+        }
+    }
+
+    let course_id_str = course_id.to_string();
+    let _ = audit::log_event(
+        &state.pool,
+        Some(&current_user),
+        "EMAIL_COURSE_MATRIX",
+        "course",
+        Some(course_id_str.as_str()),
+        &format!(
+            "Emailed Matrix '{}' for course #{} (sent: {}, failed: {}, students: {}, staff: {}, extra: {})",
+            ds.csv_filename, course_id, sent, failed, student_count, staff_count, test_count
+        ),
+        None,
+        Some(json!({
+            "filename": ds.csv_filename,
+            "sent": sent,
+            "failed": failed,
+            "students": student_count,
+            "staff": staff_count,
+            "extra": test_count,
+            "date_range": ds.date_range_label,
+            "group": ds.group,
+        })),
+        false,
+    )
+    .await;
+
+    let msg = format!(
+        "{}: {} · {}: {}",
+        tr.t("print.email_students_sent_label"),
+        sent,
+        tr.t("print.email_students_failed_label"),
+        failed
+    );
+
+    if sent == 0 && failed > 0 {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "ok": false,
+                "sent": sent,
+                "failed": failed,
+                "error": msg
+            })),
+        )
+            .into_response();
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "sent": sent,
+            "failed": failed,
+            "message": msg
+        })),
+    )
+        .into_response()
 }
 
 // --- Route 3: Upsert / Delete Single Matrix Cell ---
@@ -1537,6 +2406,12 @@ async fn upsert_matrix_cell(
     .fetch_all(&mut *tx)
     .await?;
 
+    let filter_subject_id = if group == "teacher" {
+        req.subject_id.filter(|v| *v > 0)
+    } else {
+        None
+    };
+
     let existing_for_row: Vec<ExistingCellEntryRow> = if group == "subject" {
         sqlx::query_as::<_, ExistingCellEntryRow>(
             "SELECT id, employee_id, subject_id, classroom_id, start_time, end_time, hours_count
@@ -1547,6 +2422,19 @@ async fn upsert_matrix_cell(
         .bind(course_id)
         .bind(req.lesson_date)
         .bind(req.row_id)
+        .fetch_all(&mut *tx)
+        .await?
+    } else if let Some(fsid) = filter_subject_id {
+        sqlx::query_as::<_, ExistingCellEntryRow>(
+            "SELECT id, employee_id, subject_id, classroom_id, start_time, end_time, hours_count
+             FROM schedule_entries
+             WHERE course_id = $1 AND lesson_date = $2 AND employee_id = $3 AND subject_id = $4
+             ORDER BY start_time ASC, id ASC",
+        )
+        .bind(course_id)
+        .bind(req.lesson_date)
+        .bind(req.row_id)
+        .bind(fsid)
         .fetch_all(&mut *tx)
         .await?
     } else {
@@ -1972,6 +2860,20 @@ async fn upsert_matrix_cell(
         )
         .bind(course_id)
         .bind(req.row_id)
+        .bind(month_start)
+        .bind(month_end)
+        .fetch_one(&mut *tx)
+        .await?
+    } else if let Some(fsid) = filter_subject_id {
+        sqlx::query_scalar(
+            "SELECT COALESCE(SUM(hours_count), 0)
+             FROM schedule_entries
+             WHERE course_id = $1 AND employee_id = $2 AND subject_id = $3
+               AND lesson_date >= $4 AND lesson_date <= $5",
+        )
+        .bind(course_id)
+        .bind(req.row_id)
+        .bind(fsid)
         .bind(month_start)
         .bind(month_end)
         .fetch_one(&mut *tx)

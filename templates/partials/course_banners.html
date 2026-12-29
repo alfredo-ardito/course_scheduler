@@ -1,0 +1,27 @@
+<div id="course-header-container"
+     hx-get="/courses/{{ course_id }}/partials/header?view={{ active_course_view }}"
+     hx-trigger="scheduleChanged from:body, matrixCellChanged from:body, courseSubjectsChanged from:body, enrollmentsChanged from:body"
+     hx-swap="innerHTML">
+  {% include "partials/course_header.html" %}
+</div>
+
+<div id="clone-success-banner"
+     class="alert alert-success no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;"
+     data-tpl-lessons="{{ tr.t("clone.success_banner") }}"
+     data-tpl-none="{{ tr.t("clone.success_no_lessons") }}">
+  <span id="clone-success-text"></span>
+  <button type="button" id="dismiss-clone-banner" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
+<div id="ical-flash-banner"
+     class="alert no-print"
+     role="status"
+     style="display:none;align-items:center;justify-content:space-between;gap:12px;margin-block-end:1rem;"
+     data-ok-tpl="{{ tr.t("ical.email_sent_ok") }}">
+  <span data-ical-flash-text="1"></span>
+  <button type="button" class="alert-dismiss-btn" title="{{ tr.t("common.close") }}" aria-label="{{ tr.t("common.close") }}">&times;</button>
+</div>
+
+<div id="calendar-action-alert" class="alert" role="status" aria-live="polite"></div>

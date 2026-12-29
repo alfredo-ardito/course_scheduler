@@ -5,7 +5,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
-    Extension, Router,
+    Extension, Form, Router,
 };
 use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/staff/{id}/export.ics", get(export_staff_ics))
         .route("/students/{id}/export.ics", get(export_student_ics))
         .route("/schedule/export.ics", get(export_schedule_ics))
+        .route("/courses/{id}/email-ical", post(email_course_ical))
         .route("/staff/{id}/email-ical", post(email_staff_ical))
         .route("/students/{id}/email-ical", post(email_student_ical))
 }
@@ -258,15 +259,16 @@ fn build_ics_response(filename: &str, body: String) -> Response {
         .into_response()
 }
 
-async fn export_course_ics(
-    State(state): State<AppState>,
-    Extension(tr): Extension<I18n>,
-    headers: HeaderMap,
-    Path(course_id): Path<i32>,
-) -> Result<Response, AppError> {
+/// Generate a course's `.ics` file in memory (`(course_name, filename, ics_body)`).
+pub async fn generate_course_ics(
+    pool: &PgPool,
+    course_id: i32,
+    uid_host: &str,
+    tr: I18n,
+) -> Result<(String, String, String), AppError> {
     let course_name: String = sqlx::query_scalar("SELECT name FROM courses WHERE id = $1")
         .bind(course_id)
-        .fetch_optional(&state.pool)
+        .fetch_optional(pool)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Course {course_id} not found.")))?;
 
@@ -291,14 +293,121 @@ async fn export_course_ics(
          ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
     )
     .bind(course_id)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
 
     let dtstamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-    let host = resolve_uid_host(&headers);
-    let ics = render_ics_calendar(&course_name, &host, &lessons, &dtstamp, tr);
+    let ics = render_ics_calendar(&course_name, uid_host, &lessons, &dtstamp, tr);
     let slug = sanitize_filename_slug(&course_name, &format!("course_{course_id}"));
-    Ok(build_ics_response(&format!("course_{slug}.ics"), ics))
+    Ok((course_name, format!("course_{slug}.ics"), ics))
+}
+
+async fn export_course_ics(
+    State(state): State<AppState>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+    Path(course_id): Path<i32>,
+) -> Result<Response, AppError> {
+    let host = resolve_uid_host(&headers);
+    let (_, filename, ics) = generate_course_ics(&state.pool, course_id, &host, tr).await?;
+    Ok(build_ics_response(&filename, ics))
+}
+
+#[derive(Debug, Deserialize)]
+struct CourseIcalEmailForm {
+    recipient_email: String,
+}
+
+async fn email_course_ical(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    headers: HeaderMap,
+    Path(course_id): Path<i32>,
+    Form(form): Form<CourseIcalEmailForm>,
+) -> Result<Response, AppError> {
+    let fallback = format!("/courses/{course_id}");
+    let back = sanitize_redirect_back(&headers, &fallback);
+
+    let Some(smtp_cfg) = &state.smtp else {
+        let msg = url_encode_param(tr.t("print.email_smtp_not_configured"));
+        return Ok(Redirect::to(&format!("{back}?ical_err={msg}")).into_response());
+    };
+
+    let to_email = form.recipient_email.trim().to_string();
+    if to_email.is_empty()
+        || to_email.chars().any(char::is_whitespace)
+        || !to_email.contains('@')
+        || !to_email.split('@').nth(1).is_some_and(|d| d.contains('.'))
+    {
+        let msg = url_encode_param(tr.t("ical.email_invalid"));
+        return Ok(Redirect::to(&format!("{back}?ical_err={msg}")).into_response());
+    }
+
+    let host = resolve_uid_host(&headers);
+    let (course_name, filename, ics) =
+        generate_course_ics(&state.pool, course_id, &host, tr).await?;
+    let subject = format!("{} — {}", tr.t("ical.email_subject"), course_name);
+    let body = tr
+        .t("ical.course_email_body")
+        .replace("{course}", &course_name);
+
+    match email::send_email_with_attachments(
+        smtp_cfg,
+        &to_email,
+        &subject,
+        &body,
+        vec![EmailAttachment {
+            filename: filename.clone(),
+            content_type: "text/calendar; charset=utf-8".to_string(),
+            body: ics.into_bytes(),
+        }],
+    )
+    .await
+    {
+        Ok(()) => {
+            email::record_email_log(
+                &state.pool,
+                &to_email,
+                "course_ical",
+                Some(i64::from(course_id)),
+                None,
+                &subject,
+                "sent",
+                None,
+            )
+            .await;
+            let _ = audit::log_event(
+                &state.pool,
+                Some(&user),
+                "EMAIL_ICAL",
+                "course",
+                Some(&course_id.to_string()),
+                &format!("Emailed course iCal ({filename}) for '{course_name}' to <{to_email}>"),
+                None,
+                Some(json!({ "recipient": to_email, "filename": filename })),
+                false,
+            )
+            .await;
+            let to_enc = url_encode_param(&to_email);
+            Ok(Redirect::to(&format!("{back}?ical_ok=1&ical_to={to_enc}")).into_response())
+        }
+        Err(err) => {
+            email::record_email_log(
+                &state.pool,
+                &to_email,
+                "course_ical",
+                Some(i64::from(course_id)),
+                None,
+                &subject,
+                "failed",
+                Some(&err),
+            )
+            .await;
+            let err_enc = url_encode_param(&err);
+            Ok(Redirect::to(&format!("{back}?ical_err={err_enc}")).into_response())
+        }
+    }
 }
 
 /// Generate a staff member's `.ics` file in memory (`(full_name, filename, ics_body)`).
