@@ -130,7 +130,16 @@
     </div>
 
     <div id="sd-target-wrap" class="field" style="display:none;">
-      <label for="sd-target-select">{{ tr.t("swap_date.target_label") }} <span aria-hidden="true">*</span></label>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+        <label for="sd-target-select" style="margin:0;">{{ tr.t("swap_date.target_label") }} <span aria-hidden="true">*</span></label>
+        <span id="sd-match-count" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);font-variant-numeric:tabular-nums;"></span>
+      </div>
+      <input id="sd-target-filter"
+             type="search"
+             placeholder="{{ tr.t("swap_date.filter_placeholder") }}"
+             aria-label="{{ tr.t("swap_date.filter_placeholder") }}"
+             autocomplete="off"
+             style="margin-bottom:0.4rem;">
       <select id="sd-target-select" autocomplete="off">
         <option value="">{{ tr.t("swap_date.select_placeholder") }}</option>
       </select>
@@ -689,5 +698,6 @@
      data-sr-swapping-btn="{{ tr.t("swap_room.swapping_btn") }}"
      data-sd-btn="{{ tr.t("swap_date.btn") }}"
      data-sd-placeholder="{{ tr.t("swap_date.select_placeholder") }}"
+     data-sd-no-matches="{{ tr.t("swap_date.no_matches") }}"
      data-sd-confirm-btn="{{ tr.t("swap_date.confirm_btn") }}"
      data-sd-swapping-btn="{{ tr.t("swap_date.swapping_btn") }}"></div>

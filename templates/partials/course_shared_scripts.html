@@ -305,6 +305,8 @@
   const sdCurrentSlot = document.getElementById('sd-current-slot');
   const sdEmptyState = document.getElementById('sd-empty-state');
   const sdTargetWrap = document.getElementById('sd-target-wrap');
+  const sdTargetFilter = document.getElementById('sd-target-filter');
+  const sdMatchCount = document.getElementById('sd-match-count');
   const sdTargetSelect = document.getElementById('sd-target-select');
   const sdPreviewBox = document.getElementById('sd-preview-box');
   const sdPreviewText = document.getElementById('sd-preview-text');
@@ -526,12 +528,16 @@
   swapDateDialog?.addEventListener('click', (e) => {
     if (e.target === swapDateDialog) swapDateDialog.close();
   });
+  swapDateDialog?.addEventListener('close', () => {
+    if (sdTargetFilter) sdTargetFilter.value = '';
+    if (sdMatchCount) sdMatchCount.textContent = '';
+  });
 
   function syncSwapDatePreview() {
     if (!activeSwapDateCtx || !sdTargetSelect || !sdPreviewBox || !sdPreviewText || !confirmSwapDateBtn) return;
     const selOpt = sdTargetSelect.selectedOptions[0];
     const targetId = parseInt(sdTargetSelect.value || '0', 10);
-    if (!targetId || !selOpt) {
+    if (!targetId || !selOpt || selOpt.disabled) {
       sdPreviewBox.style.display = 'none';
       sdPreviewText.textContent = '';
       confirmSwapDateBtn.disabled = true;
@@ -549,6 +555,61 @@
     confirmSwapDateBtn.disabled = false;
   }
 
+  function renderSwapDateOptions(rawQuery = '', autoSelectFirst = false) {
+    if (!activeSwapDateCtx || !sdTargetSelect) return;
+    const allOptions = Array.isArray(activeSwapDateCtx.allOptions) ? activeSwapDateCtx.allOptions : [];
+    const total = allOptions.length;
+    const q = String(rawQuery || '').trim().toLowerCase();
+    const matched = q
+      ? allOptions.filter((item) => item.searchText.includes(q))
+      : allOptions;
+
+    if (sdMatchCount) {
+      sdMatchCount.textContent = total > 0 ? `${matched.length} / ${total}` : '';
+    }
+
+    sdTargetSelect.innerHTML = '';
+
+    if (matched.length === 0) {
+      const noOpt = document.createElement('option');
+      noOpt.value = '';
+      noOpt.disabled = true;
+      noOpt.selected = true;
+      noOpt.textContent = TOOLS_I18N.sdNoMatches || 'No matching lessons';
+      sdTargetSelect.appendChild(noOpt);
+      syncSwapDatePreview();
+      return;
+    }
+
+    if (!q) {
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = TOOLS_I18N.sdPlaceholder || '— Select another lesson in this course —';
+      sdTargetSelect.appendChild(ph);
+    }
+
+    for (const item of matched) {
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.dataset.lessonDate = item.lessonDate;
+      opt.dataset.timeWindow = item.timeWindow;
+      opt.textContent = item.label;
+      sdTargetSelect.appendChild(opt);
+    }
+
+    if ((autoSelectFirst && q) || matched.length === 1) {
+      sdTargetSelect.value = matched[0].value;
+    } else {
+      sdTargetSelect.value = '';
+    }
+    syncSwapDatePreview();
+  }
+
+  sdTargetFilter?.addEventListener('input', () => {
+    showAlert('swap-date-alert', '');
+    renderSwapDateOptions(sdTargetFilter.value, true);
+  });
+
   sdTargetSelect?.addEventListener('change', () => {
     showAlert('swap-date-alert', '');
     syncSwapDatePreview();
@@ -561,8 +622,11 @@
       lessonId: Number(opts.lessonId),
       currentDate: '',
       currentTime: '',
+      allOptions: [],
       onSwapped: typeof opts.onSwapped === 'function' ? opts.onSwapped : null
     };
+    if (sdTargetFilter) sdTargetFilter.value = '';
+    if (sdMatchCount) sdMatchCount.textContent = '';
     if (sdCurrentTitle) sdCurrentTitle.textContent = '…';
     if (sdCurrentMeta) sdCurrentMeta.textContent = '';
     if (sdCurrentSlot) sdCurrentSlot.textContent = '…';
@@ -601,28 +665,20 @@
         return;
       }
 
+      activeSwapDateCtx.allOptions = candidates.map((c) => {
+        const label = `${formatDateIt(c.lesson_date)} · ${c.time_window} — ${c.subject_name} (${c.employee_name}) · ${c.classroom_name}`;
+        return {
+          value: String(c.id),
+          lessonDate: c.lesson_date || '',
+          timeWindow: c.time_window || '',
+          label,
+          searchText: label.toLowerCase()
+        };
+      });
+
       if (sdEmptyState) sdEmptyState.style.display = 'none';
       if (sdTargetWrap) sdTargetWrap.style.display = '';
-      sdTargetSelect.innerHTML = '';
-
-      const ph = document.createElement('option');
-      ph.value = '';
-      ph.textContent = TOOLS_I18N.sdPlaceholder || '— Select another lesson in this course —';
-      sdTargetSelect.appendChild(ph);
-
-      for (const c of candidates) {
-        const opt = document.createElement('option');
-        opt.value = String(c.id);
-        opt.dataset.lessonDate = c.lesson_date || '';
-        opt.dataset.timeWindow = c.time_window || '';
-        opt.textContent = `${formatDateIt(c.lesson_date)} · ${c.time_window} — ${c.subject_name} (${c.employee_name}) · ${c.classroom_name}`;
-        sdTargetSelect.appendChild(opt);
-      }
-
-      if (candidates.length === 1) {
-        sdTargetSelect.value = String(candidates[0].id);
-      }
-      syncSwapDatePreview();
+      renderSwapDateOptions('', false);
     } catch (err) {
       showAlert('swap-date-alert', err.message, 'error');
     }

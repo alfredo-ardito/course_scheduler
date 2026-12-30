@@ -2015,6 +2015,8 @@ impl I18n {
             "swap_date.desc" => if it { "Scambia data e fascia oraria tra questa lezione e un'altra lezione dello stesso corso. Ogni docente mantiene la propria materia, aula e note." } else { "Swap the date and time slot between this lesson and another lesson in the same course. Each teacher keeps their own subject, classroom, and notes." },
             "swap_date.current_label" => if it { "Lezione corrente" } else { "Current Lesson" },
             "swap_date.target_label" => if it { "Seleziona la lezione di destinazione (stesso corso)" } else { "Select Target Lesson (same course)" },
+            "swap_date.filter_placeholder" => if it { "Filtra per data, materia, docente o aula..." } else { "Filter by date, subject, teacher, or room..." },
+            "swap_date.no_matches" => if it { "Nessuna lezione corrispondente" } else { "No matching lessons" },
             "swap_date.select_placeholder" => if it { "— Seleziona un'altra lezione del corso —" } else { "— Select another lesson in this course —" },
             "swap_date.empty" => if it { "Non ci sono altre lezioni pianificate in questo corso con cui scambiare la data." } else { "No other scheduled lessons exist in this course to swap dates with." },
             "swap_date.preview_label" => if it { "Anteprima scambio data" } else { "Date Swap Preview" },
