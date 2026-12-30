@@ -3341,6 +3341,8 @@ struct ReplaceMatchRow {
     start_time: NaiveTime,
     end_time: NaiveTime,
     hours_count: Decimal,
+    subject_id: i32,
+    subject_name: String,
     subject_category: String,
     employee_role: String,
 }
@@ -3419,6 +3421,8 @@ async fn replace_employee_course(
              se.start_time,
              se.end_time,
              se.hours_count,
+             se.subject_id,
+             s.name AS subject_name,
              s.category AS subject_category,
              e.role_function AS employee_role
          FROM schedule_entries se
@@ -3462,6 +3466,28 @@ async fn replace_employee_course(
     let first_date = matched.first().map(|r| r.lesson_date);
     let last_date = matched.last().map(|r| r.lesson_date);
     let matched_ids: Vec<i32> = matched.iter().map(|r| r.id).collect();
+
+    // Soft qualification check: detect any matched lesson subjects that to_emp_id is not qualified for
+    let qualified_subject_ids: HashSet<i32> = sqlx::query_scalar::<_, i64>(
+        "SELECT subject_id FROM employee_subjects WHERE employee_id = $1",
+    )
+    .bind(i64::from(to_emp_id))
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|id| id as i32)
+    .collect();
+
+    let mut unqualified_subjects: Vec<String> = Vec::new();
+    let mut unqualified_lesson_count: usize = 0;
+    for entry in &matched {
+        if !qualified_subject_ids.contains(&entry.subject_id) {
+            unqualified_lesson_count += 1;
+            if !unqualified_subjects.contains(&entry.subject_name) {
+                unqualified_subjects.push(entry.subject_name.clone());
+            }
+        }
+    }
 
     let mut conflicts: Vec<String> = Vec::new();
     for entry in &matched {
@@ -3518,6 +3544,9 @@ async fn replace_employee_course(
             first_date,
             last_date,
             conflicts,
+            to_employee_name: to_emp_name,
+            unqualified_subjects,
+            unqualified_lesson_count,
         }));
     }
 
@@ -3576,6 +3605,9 @@ async fn replace_employee_course(
         first_date,
         last_date,
         conflicts: Vec::new(),
+        to_employee_name: to_emp_name,
+        unqualified_subjects,
+        unqualified_lesson_count,
     }))
 }
 

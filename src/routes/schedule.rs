@@ -9,6 +9,7 @@ use axum::{
 };
 use chrono::{NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::FromRow;
 
@@ -35,6 +36,18 @@ pub fn router() -> Router<AppState> {
         .route("/api/schedule", get(list_schedule).post(create_schedule_entry))
         .route("/api/schedule/check-conflicts", get(check_lesson_conflicts))
         .route("/api/schedule/swap", post(swap_schedule_entries))
+        .route("/api/schedule/swap-classroom", post(swap_lesson_classrooms))
+        .route("/lessons/swap-classroom", post(swap_lesson_classrooms))
+        .route(
+            "/api/schedule/{id}/swap-classroom-candidates",
+            get(get_swap_classroom_candidates),
+        )
+        .route("/api/schedule/swap-date", post(swap_lesson_dates))
+        .route("/lessons/swap-date", post(swap_lesson_dates))
+        .route(
+            "/api/schedule/{id}/swap-date-candidates",
+            get(get_swap_date_candidates),
+        )
         .route("/api/schedule/shift", post(shift_schedule_entries))
         .route(
             "/api/schedule/{id}",
@@ -1813,5 +1826,586 @@ async fn shift_schedule_entries(
         moved_count: changes.len(),
         changes,
         conflicts: Vec::new(),
+    }))
+}
+
+#[derive(Debug, FromRow)]
+struct SwapClassroomLessonRow {
+    id: i32,
+    course_name: String,
+    subject_name: String,
+    employee_name: String,
+    classroom_id: i32,
+    classroom_name: String,
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapClassroomLessonInfo {
+    id: i32,
+    course_name: String,
+    subject_name: String,
+    employee_name: String,
+    classroom_id: i32,
+    classroom_name: String,
+    lesson_date: String,
+    time_window: String,
+    is_overlapping: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapClassroomCandidatesResponse {
+    lesson: SwapClassroomLessonInfo,
+    candidates: Vec<SwapClassroomLessonInfo>,
+}
+
+async fn get_swap_classroom_candidates(
+    State(state): State<AppState>,
+    Path(lesson_id): Path<i32>,
+) -> Result<Json<SwapClassroomCandidatesResponse>, AppError> {
+    let lesson_row = sqlx::query_as::<_, SwapClassroomLessonRow>(
+        "SELECT
+             se.id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.id = $1",
+    )
+    .bind(lesson_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Lesson {lesson_id} not found.")))?;
+
+    let other_rows = sqlx::query_as::<_, SwapClassroomLessonRow>(
+        "SELECT
+             se.id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.lesson_date = $1
+           AND se.id <> $2
+           AND se.classroom_id <> $3
+         ORDER BY
+           CASE WHEN se.start_time < $5 AND se.end_time > $4 THEN 0 ELSE 1 END,
+           se.start_time ASC,
+           c.name ASC,
+           se.id ASC",
+    )
+    .bind(lesson_row.lesson_date)
+    .bind(lesson_row.id)
+    .bind(lesson_row.classroom_id)
+    .bind(lesson_row.start_time)
+    .bind(lesson_row.end_time)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let to_info = |r: &SwapClassroomLessonRow, is_overlapping: bool| SwapClassroomLessonInfo {
+        id: r.id,
+        course_name: r.course_name.clone(),
+        subject_name: r.subject_name.clone(),
+        employee_name: r.employee_name.clone(),
+        classroom_id: r.classroom_id,
+        classroom_name: r.classroom_name.clone(),
+        lesson_date: r.lesson_date.format("%Y-%m-%d").to_string(),
+        time_window: format!(
+            "{}–{}",
+            r.start_time.format("%H:%M"),
+            r.end_time.format("%H:%M")
+        ),
+        is_overlapping,
+    };
+
+    let candidates: Vec<SwapClassroomLessonInfo> = other_rows
+        .iter()
+        .map(|r| {
+            let overlaps =
+                r.start_time < lesson_row.end_time && r.end_time > lesson_row.start_time;
+            to_info(r, overlaps)
+        })
+        .collect();
+
+    Ok(Json(SwapClassroomCandidatesResponse {
+        lesson: to_info(&lesson_row, false),
+        candidates,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct SwapClassroomRequest {
+    lesson_a_id: i32,
+    lesson_b_id: i32,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapClassroomResponse {
+    ok: bool,
+    lesson_a_id: i32,
+    lesson_b_id: i32,
+    classroom_a_old: String,
+    classroom_b_old: String,
+    message: String,
+}
+
+async fn swap_lesson_classrooms(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<SwapClassroomRequest>,
+) -> Result<Json<SwapClassroomResponse>, AppError> {
+    if payload.lesson_a_id <= 0
+        || payload.lesson_b_id <= 0
+        || payload.lesson_a_id == payload.lesson_b_id
+    {
+        return Err(AppError::BadRequest(
+            tr.t("swap_room.same_lesson").to_string(),
+        ));
+    }
+
+    let mut tx = state.pool.begin().await?;
+
+    // Lock both rows in deterministic ID order to avoid deadlocks
+    let first_id = payload.lesson_a_id.min(payload.lesson_b_id);
+    let second_id = payload.lesson_a_id.max(payload.lesson_b_id);
+
+    let locked_rows = sqlx::query_as::<_, SwapClassroomLessonRow>(
+        "SELECT
+             se.id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             se.classroom_id,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.id IN ($1, $2)
+         ORDER BY se.id ASC
+         FOR UPDATE OF se",
+    )
+    .bind(first_id)
+    .bind(second_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let lesson_a = locked_rows
+        .iter()
+        .find(|r| r.id == payload.lesson_a_id)
+        .ok_or_else(|| {
+            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_a_id))
+        })?;
+    let lesson_b = locked_rows
+        .iter()
+        .find(|r| r.id == payload.lesson_b_id)
+        .ok_or_else(|| {
+            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_b_id))
+        })?;
+
+    if lesson_a.classroom_id == lesson_b.classroom_id {
+        return Err(AppError::BadRequest(
+            tr.t("swap_room.same_classroom").to_string(),
+        ));
+    }
+
+    sqlx::query("UPDATE schedule_entries SET classroom_id = $1 WHERE id = $2")
+        .bind(lesson_b.classroom_id)
+        .bind(lesson_a.id)
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query("UPDATE schedule_entries SET classroom_id = $1 WHERE id = $2")
+        .bind(lesson_a.classroom_id)
+        .bind(lesson_b.id)
+        .execute(&mut *tx)
+        .await?;
+
+    let date_it = format_date_it(lesson_a.lesson_date);
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "SWAP_CLASSROOM",
+        "schedule_entry",
+        Some(&lesson_a.id.to_string()),
+        &format!(
+            "Swapped classrooms on {} between lesson #{} ({}) and lesson #{} ({}): {} ⇄ {}",
+            date_it,
+            lesson_a.id,
+            lesson_a.course_name,
+            lesson_b.id,
+            lesson_b.course_name,
+            lesson_a.classroom_name,
+            lesson_b.classroom_name
+        ),
+        Some(json!({
+            "lesson_a": { "id": lesson_a.id, "classroom_id": lesson_a.classroom_id, "classroom_name": lesson_a.classroom_name },
+            "lesson_b": { "id": lesson_b.id, "classroom_id": lesson_b.classroom_id, "classroom_name": lesson_b.classroom_name }
+        })),
+        Some(json!({
+            "lesson_a": { "id": lesson_a.id, "classroom_id": lesson_b.classroom_id, "classroom_name": lesson_b.classroom_name },
+            "lesson_b": { "id": lesson_b.id, "classroom_id": lesson_a.classroom_id, "classroom_name": lesson_a.classroom_name }
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let message = tr
+        .t("swap_room.success_tpl")
+        .replace("{a}", &lesson_a.classroom_name)
+        .replace("{b}", &lesson_b.classroom_name);
+
+    Ok(Json(SwapClassroomResponse {
+        ok: true,
+        lesson_a_id: lesson_a.id,
+        lesson_b_id: lesson_b.id,
+        classroom_a_old: lesson_a.classroom_name.clone(),
+        classroom_b_old: lesson_b.classroom_name.clone(),
+        message,
+    }))
+}
+
+#[derive(Debug, FromRow)]
+struct SwapDateLessonRow {
+    id: i32,
+    course_id: i32,
+    course_name: String,
+    subject_name: String,
+    employee_name: String,
+    classroom_name: String,
+    lesson_date: NaiveDate,
+    start_time: NaiveTime,
+    end_time: NaiveTime,
+    hours_count: Decimal,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapDateLessonInfo {
+    id: i32,
+    course_id: i32,
+    course_name: String,
+    subject_name: String,
+    employee_name: String,
+    classroom_name: String,
+    lesson_date: String,
+    time_window: String,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapDateCandidatesResponse {
+    lesson: SwapDateLessonInfo,
+    candidates: Vec<SwapDateLessonInfo>,
+}
+
+async fn get_swap_date_candidates(
+    State(state): State<AppState>,
+    Path(lesson_id): Path<i32>,
+) -> Result<Json<SwapDateCandidatesResponse>, AppError> {
+    let lesson_row = sqlx::query_as::<_, SwapDateLessonRow>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.id = $1",
+    )
+    .bind(lesson_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Lesson {lesson_id} not found.")))?;
+
+    let other_rows = sqlx::query_as::<_, SwapDateLessonRow>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.course_id = $1
+           AND se.id <> $2
+         ORDER BY se.lesson_date ASC, se.start_time ASC, se.id ASC",
+    )
+    .bind(lesson_row.course_id)
+    .bind(lesson_row.id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let to_info = |r: &SwapDateLessonRow| SwapDateLessonInfo {
+        id: r.id,
+        course_id: r.course_id,
+        course_name: r.course_name.clone(),
+        subject_name: r.subject_name.clone(),
+        employee_name: r.employee_name.clone(),
+        classroom_name: r.classroom_name.clone(),
+        lesson_date: r.lesson_date.format("%Y-%m-%d").to_string(),
+        time_window: format!(
+            "{}–{}",
+            r.start_time.format("%H:%M"),
+            r.end_time.format("%H:%M")
+        ),
+    };
+
+    let candidates: Vec<SwapDateLessonInfo> = other_rows.iter().map(to_info).collect();
+
+    Ok(Json(SwapDateCandidatesResponse {
+        lesson: to_info(&lesson_row),
+        candidates,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct SwapDateRequest {
+    lesson_a_id: i32,
+    lesson_b_id: i32,
+}
+
+#[derive(Debug, Serialize)]
+struct SwapDateResponse {
+    ok: bool,
+    lesson_a_id: i32,
+    lesson_b_id: i32,
+    date_a_old: String,
+    date_b_old: String,
+    time_a_old: String,
+    time_b_old: String,
+    message: String,
+}
+
+async fn swap_lesson_dates(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<SwapDateRequest>,
+) -> Result<Json<SwapDateResponse>, AppError> {
+    if payload.lesson_a_id <= 0
+        || payload.lesson_b_id <= 0
+        || payload.lesson_a_id == payload.lesson_b_id
+    {
+        return Err(AppError::BadRequest(
+            tr.t("swap_date.same_lesson").to_string(),
+        ));
+    }
+
+    let mut tx = state.pool.begin().await?;
+
+    // Lock both rows in deterministic ID order to avoid deadlocks
+    let first_id = payload.lesson_a_id.min(payload.lesson_b_id);
+    let second_id = payload.lesson_a_id.max(payload.lesson_b_id);
+
+    let locked_rows = sqlx::query_as::<_, SwapDateLessonRow>(
+        "SELECT
+             se.id,
+             se.course_id,
+             c.name AS course_name,
+             s.name AS subject_name,
+             e.first_name || ' ' || e.last_name AS employee_name,
+             cl.name AS classroom_name,
+             se.lesson_date,
+             se.start_time,
+             se.end_time,
+             se.hours_count
+         FROM schedule_entries se
+         JOIN courses c ON c.id = se.course_id
+         JOIN subjects s ON s.id = se.subject_id
+         JOIN employees e ON e.id = se.employee_id
+         JOIN classrooms cl ON cl.id = se.classroom_id
+         WHERE se.id IN ($1, $2)
+         ORDER BY se.id ASC
+         FOR UPDATE OF se",
+    )
+    .bind(first_id)
+    .bind(second_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let lesson_a = locked_rows
+        .iter()
+        .find(|r| r.id == payload.lesson_a_id)
+        .ok_or_else(|| {
+            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_a_id))
+        })?;
+    let lesson_b = locked_rows
+        .iter()
+        .find(|r| r.id == payload.lesson_b_id)
+        .ok_or_else(|| {
+            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_b_id))
+        })?;
+
+    if lesson_a.course_id != lesson_b.course_id {
+        return Err(AppError::BadRequest(
+            tr.t("swap_date.different_course").to_string(),
+        ));
+    }
+
+    if lesson_a.lesson_date == lesson_b.lesson_date
+        && lesson_a.start_time == lesson_b.start_time
+        && lesson_a.end_time == lesson_b.end_time
+    {
+        return Err(AppError::BadRequest(
+            tr.t("swap_date.same_slot").to_string(),
+        ));
+    }
+
+    // 3-step atomic swap of ONLY lesson_date, start_time, end_time, hours_count
+    // (course_id, subject_id, employee_id, classroom_id, notes stay untouched on each lesson)
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = DATE '1900-01-01' + ($1::INT % 30000)
+         WHERE id = $1",
+    )
+    .bind(lesson_a.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = $1,
+             start_time  = $2,
+             end_time    = $3,
+             hours_count = $4
+         WHERE id = $5",
+    )
+    .bind(lesson_a.lesson_date)
+    .bind(lesson_a.start_time)
+    .bind(lesson_a.end_time)
+    .bind(lesson_a.hours_count)
+    .bind(lesson_b.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE schedule_entries
+         SET lesson_date = $1,
+             start_time  = $2,
+             end_time    = $3,
+             hours_count = $4
+         WHERE id = $5",
+    )
+    .bind(lesson_b.lesson_date)
+    .bind(lesson_b.start_time)
+    .bind(lesson_b.end_time)
+    .bind(lesson_b.hours_count)
+    .bind(lesson_a.id)
+    .execute(&mut *tx)
+    .await?;
+
+    let date_a_it = format_date_it(lesson_a.lesson_date);
+    let date_b_it = format_date_it(lesson_b.lesson_date);
+    let time_a = format!(
+        "{}–{}",
+        lesson_a.start_time.format("%H:%M"),
+        lesson_a.end_time.format("%H:%M")
+    );
+    let time_b = format!(
+        "{}–{}",
+        lesson_b.start_time.format("%H:%M"),
+        lesson_b.end_time.format("%H:%M")
+    );
+
+    let same_time = time_a == time_b;
+    let label_a = if same_time {
+        date_a_it.clone()
+    } else {
+        format!("{date_a_it} {time_a}")
+    };
+    let label_b = if same_time {
+        date_b_it.clone()
+    } else {
+        format!("{date_b_it} {time_b}")
+    };
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "SWAP_DATE",
+        "schedule_entry",
+        Some(&lesson_a.id.to_string()),
+        &format!(
+            "Swapped dates in {} between lesson #{} ({}, {}) and lesson #{} ({}, {}): {} ⇄ {}",
+            lesson_a.course_name,
+            lesson_a.id,
+            lesson_a.subject_name,
+            lesson_a.employee_name,
+            lesson_b.id,
+            lesson_b.subject_name,
+            lesson_b.employee_name,
+            label_a,
+            label_b
+        ),
+        Some(json!({
+            "lesson_a": { "id": lesson_a.id, "lesson_date": lesson_a.lesson_date.format("%Y-%m-%d").to_string(), "time": time_a },
+            "lesson_b": { "id": lesson_b.id, "lesson_date": lesson_b.lesson_date.format("%Y-%m-%d").to_string(), "time": time_b }
+        })),
+        Some(json!({
+            "lesson_a": { "id": lesson_a.id, "lesson_date": lesson_b.lesson_date.format("%Y-%m-%d").to_string(), "time": time_b },
+            "lesson_b": { "id": lesson_b.id, "lesson_date": lesson_a.lesson_date.format("%Y-%m-%d").to_string(), "time": time_a }
+        })),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    let message = tr
+        .t("swap_date.success_tpl")
+        .replace("{a}", &label_a)
+        .replace("{b}", &label_b);
+
+    Ok(Json(SwapDateResponse {
+        ok: true,
+        lesson_a_id: lesson_a.id,
+        lesson_b_id: lesson_b.id,
+        date_a_old: lesson_a.lesson_date.format("%Y-%m-%d").to_string(),
+        date_b_old: lesson_b.lesson_date.format("%Y-%m-%d").to_string(),
+        time_a_old: time_a,
+        time_b_old: time_b,
+        message,
     }))
 }

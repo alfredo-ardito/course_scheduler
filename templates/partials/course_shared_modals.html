@@ -55,6 +55,100 @@
   </div>
 </dialog>
 
+<dialog id="swap-classroom-dialog" closedby="any" aria-labelledby="swap-classroom-title">
+  <div class="dialog-header">
+    <h1 id="swap-classroom-title">&#8644; {{ tr.t("swap_room.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("swap_room.desc") }}</p>
+    <div id="swap-classroom-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <div id="swap-classroom-current-box" class="card" style="padding:0.75rem 0.9rem;margin-bottom:0.9rem;background:var(--surface-muted);">
+      <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;margin-bottom:0.25rem;">
+        {{ tr.t("swap_room.current_label") }}
+      </div>
+      <div id="sr-current-title" style="font-weight:700;font-size:0.93rem;"></div>
+      <div id="sr-current-meta" style="font-size:0.84rem;color:var(--text-muted);margin-top:0.15rem;"></div>
+      <div style="margin-top:0.35rem;font-size:0.84rem;">
+        <span>{{ tr.t("common.classroom") }}:</span>
+        <strong id="sr-current-room" class="badge badge-primary" style="margin-inline-start:0.25rem;"></strong>
+      </div>
+    </div>
+
+    <div id="sr-empty-state" class="alert alert-warning" role="status" style="margin:0;display:none;">
+      {{ tr.t("swap_room.empty") }}
+    </div>
+
+    <div id="sr-target-wrap" class="field" style="display:none;">
+      <label for="sr-target-select">{{ tr.t("swap_room.target_label") }} <span aria-hidden="true">*</span></label>
+      <select id="sr-target-select" autocomplete="off">
+        <option value="">{{ tr.t("swap_room.select_placeholder") }}</option>
+      </select>
+    </div>
+
+    <div id="sr-preview-box" class="card" style="margin-top:0.85rem;padding:0.7rem 0.9rem;background:#eff6ff;border-color:#bfdbfe;display:none;">
+      <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:#1e40af;font-weight:700;margin-bottom:0.2rem;">
+        {{ tr.t("swap_room.preview_label") }}
+      </div>
+      <div id="sr-preview-text" style="font-size:0.95rem;font-weight:700;color:#1e3a8a;"></div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-swap-classroom" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-swap-classroom" class="btn btn-primary" disabled>{{ tr.t("swap_room.confirm_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="swap-date-dialog" closedby="any" aria-labelledby="swap-date-title">
+  <div class="dialog-header">
+    <h1 id="swap-date-title">&#8644; {{ tr.t("swap_date.title") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-muted);">{{ tr.t("swap_date.desc") }}</p>
+    <div id="swap-date-alert" class="alert" role="alert" aria-live="polite"></div>
+
+    <div id="swap-date-current-box" class="card" style="padding:0.75rem 0.9rem;margin-bottom:0.9rem;background:var(--surface-muted);">
+      <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;margin-bottom:0.25rem;">
+        {{ tr.t("swap_date.current_label") }}
+      </div>
+      <div id="sd-current-title" style="font-weight:700;font-size:0.93rem;"></div>
+      <div id="sd-current-meta" style="font-size:0.84rem;color:var(--text-muted);margin-top:0.15rem;"></div>
+      <div style="margin-top:0.35rem;font-size:0.84rem;">
+        <span>{{ tr.t("common.date") }}:</span>
+        <strong id="sd-current-slot" class="badge badge-primary" style="margin-inline-start:0.25rem;"></strong>
+      </div>
+    </div>
+
+    <div id="sd-empty-state" class="alert alert-warning" role="status" style="margin:0;display:none;">
+      {{ tr.t("swap_date.empty") }}
+    </div>
+
+    <div id="sd-target-wrap" class="field" style="display:none;">
+      <label for="sd-target-select">{{ tr.t("swap_date.target_label") }} <span aria-hidden="true">*</span></label>
+      <select id="sd-target-select" autocomplete="off">
+        <option value="">{{ tr.t("swap_date.select_placeholder") }}</option>
+      </select>
+    </div>
+
+    <div id="sd-preview-box" class="card" style="margin-top:0.85rem;padding:0.7rem 0.9rem;background:#eff6ff;border-color:#bfdbfe;display:none;">
+      <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:#1e40af;font-weight:700;margin-bottom:0.2rem;">
+        {{ tr.t("swap_date.preview_label") }}
+      </div>
+      <div id="sd-preview-text" style="font-size:0.95rem;font-weight:700;color:#1e3a8a;"></div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="cancel-swap-date" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="button" id="confirm-swap-date" class="btn btn-primary" disabled>{{ tr.t("swap_date.confirm_btn") }}</button>
+  </div>
+</dialog>
+
 <dialog id="bulk-schedule-dialog" closedby="any" aria-labelledby="bulk-modal-title">
   <div class="dialog-header">
     <h1 id="bulk-modal-title">{{ tr.t("bulk.title") }}</h1>
@@ -451,6 +545,10 @@
           <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
           {% endfor %}
         </select>
+        <label style="display:inline-flex;align-items:center;gap:0.45rem;margin-top:0.4rem;font-size:0.83rem;font-weight:500;color:var(--text-muted);cursor:pointer;user-select:none;">
+          <input type="checkbox" id="re-only-qualified" autocomplete="off">
+          <span>{{ tr.t("rep_emp.only_qualified") }}</span>
+        </label>
       </div>
 
       <div class="form-row">
@@ -497,6 +595,12 @@
         <div><strong>{{ tr.t("del_range.matched_label") }}:</strong> <span id="re-prev-count"></span></div>
         <div><strong>{{ tr.t("rep_emp.total_hours") }}:</strong> <span id="re-prev-hours" style="color:var(--primary);font-weight:700;"></span></div>
         <div><strong>{{ tr.t("del_range.range_label") }}:</strong> <span id="re-prev-range"></span></div>
+      </div>
+      <div id="re-qual-warning" role="status" style="display:none;margin-top:0.65rem;padding:0.6rem 0.75rem;border-radius:0.4rem;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:0.84rem;line-height:1.4;align-items:flex-start;gap:0.5rem;">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" style="flex-shrink:0;margin-top:0.1rem;">
+          <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/>
+        </svg>
+        <span id="re-qual-warning-text"></span>
       </div>
     </div>
   </div>
@@ -547,6 +651,12 @@
      data-ut-success-mid="{{ tr.t("upd_time.success_mid") }}"
      data-ut-invalid-times="{{ tr.t("upd_time.invalid_times") }}"
      data-re-select-from="{{ tr.t("rep_emp.select_from") }}"
+     data-re-select-to="{{ tr.t("rep_emp.select_to") }}"
+     data-re-not-qualified-tag="{{ tr.t("rep_emp.not_qualified_tag") }}"
+     data-re-unqual-prefix="{{ tr.t("rep_emp.unqualified_warn_prefix") }}"
+     data-re-unqual-mid="{{ tr.t("rep_emp.unqualified_warn_mid") }}"
+     data-re-unqual-suffix="{{ tr.t("rep_emp.unqualified_warn_suffix") }}"
+     data-re-no-qualified-match="{{ tr.t("rep_emp.no_qualified_match") }}"
      data-re-apply-btn="{{ tr.t("rep_emp.apply_btn") }}"
      data-re-applying="{{ tr.t("rep_emp.applying") }}"
      data-re-success-prefix="{{ tr.t("rep_emp.success_prefix") }}"
@@ -570,4 +680,14 @@
      data-dl-msg-generic="{{ tr.t("lesson.delete_msg_generic") }}"
      data-dl-msg-prefix="{{ tr.t("lesson.delete_msg_prefix") }}"
      data-dl-msg-on="{{ tr.t("lesson.delete_msg_on") }}"
-     data-dl-msg-suffix="{{ tr.t("lesson.delete_msg_suffix") }}"></div>
+     data-dl-msg-suffix="{{ tr.t("lesson.delete_msg_suffix") }}"
+     data-sr-btn="{{ tr.t("swap_room.btn") }}"
+     data-sr-placeholder="{{ tr.t("swap_room.select_placeholder") }}"
+     data-sr-current-prefix="{{ tr.t("swap_room.current_prefix") }}"
+     data-sr-overlap-tag="{{ tr.t("swap_room.overlap_tag") }}"
+     data-sr-confirm-btn="{{ tr.t("swap_room.confirm_btn") }}"
+     data-sr-swapping-btn="{{ tr.t("swap_room.swapping_btn") }}"
+     data-sd-btn="{{ tr.t("swap_date.btn") }}"
+     data-sd-placeholder="{{ tr.t("swap_date.select_placeholder") }}"
+     data-sd-confirm-btn="{{ tr.t("swap_date.confirm_btn") }}"
+     data-sd-swapping-btn="{{ tr.t("swap_date.swapping_btn") }}"></div>

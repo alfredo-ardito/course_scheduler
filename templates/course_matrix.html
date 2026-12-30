@@ -2000,6 +2000,46 @@
             actions.appendChild(repBtn);
           }
 
+          if (window.CourseShell) {
+            const swapRoomLabel = window.CourseShell.getI18n?.().srBtn || 'Swap Classroom';
+            const swapRoomBtn = document.createElement('button');
+            swapRoomBtn.type = 'button';
+            swapRoomBtn.className = 'btn btn-secondary btn-sm';
+            swapRoomBtn.textContent = `⇄ ${swapRoomLabel}`;
+            swapRoomBtn.title = swapRoomLabel;
+            swapRoomBtn.addEventListener('click', () => {
+              window.CourseShell.openSwapClassroomModal({
+                lessonId: entry.id,
+                onSwapped: async () => {
+                  await Promise.all([
+                    loadExistingDayLessons(isoDate),
+                    loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value)
+                  ]);
+                }
+              });
+            });
+            actions.appendChild(swapRoomBtn);
+
+            const swapDateLabel = window.CourseShell.getI18n?.().sdBtn || 'Swap Date';
+            const swapDateBtn = document.createElement('button');
+            swapDateBtn.type = 'button';
+            swapDateBtn.className = 'btn btn-secondary btn-sm';
+            swapDateBtn.textContent = `📅 ${swapDateLabel}`;
+            swapDateBtn.title = swapDateLabel;
+            swapDateBtn.addEventListener('click', () => {
+              window.CourseShell.openSwapDateModal({
+                lessonId: entry.id,
+                onSwapped: async () => {
+                  await Promise.all([
+                    loadExistingDayLessons(isoDate),
+                    loadAvailability(isoDate, schedStartInput.value, schedEndInput.value, schedSubjectSelect.value)
+                  ]);
+                }
+              });
+            });
+            actions.appendChild(swapDateBtn);
+          }
+
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'btn btn-danger btn-sm';
@@ -2459,6 +2499,8 @@
     const dayMenuLessonEl = document.getElementById('day-context-lesson');
     const dayMenuManageBtn = document.getElementById('day-ctx-manage-btn');
     const dayMenuReplaceEmpBtn = document.getElementById('day-ctx-replace-emp-btn');
+    const dayMenuSwapRoomBtn = document.getElementById('day-ctx-swap-room-btn');
+    const dayMenuSwapDateBtn = document.getElementById('day-ctx-swap-date-btn');
     const dayMenuDeleteLessonBtn = document.getElementById('day-ctx-delete-lesson-btn');
     let activeMatrixMenuCtx = null;
 
@@ -2550,6 +2592,12 @@
             ? `${entrySubjectName}${entryEmployeeName ? ` · ${entryEmployeeName}` : ''}`
             : '';
         }
+        if (dayMenuSwapRoomBtn) {
+          dayMenuSwapRoomBtn.hidden = !(entryCount > 0 && window.CourseShell);
+        }
+        if (dayMenuSwapDateBtn) {
+          dayMenuSwapDateBtn.hidden = !(entryCount > 0 && window.CourseShell);
+        }
         if (dayMenuDeleteLessonBtn) {
           dayMenuDeleteLessonBtn.hidden = !(entryCount > 0);
         }
@@ -2579,6 +2627,28 @@
             subjectName: ctx.entrySubjectName || '',
             date: ctx.date,
             singleDay: true
+          });
+        } else if (action === 'swap-classroom') {
+          if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {
+            await openMatrixDayModal(ctx.date, {
+              preSubjectId: ctx.preSubjectId,
+              preEmployeeId: ctx.preEmployeeId
+            });
+            return;
+          }
+          await window.CourseShell?.openSwapClassroomModal({
+            lessonId: ctx.entryId
+          });
+        } else if (action === 'swap-date') {
+          if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {
+            await openMatrixDayModal(ctx.date, {
+              preSubjectId: ctx.preSubjectId,
+              preEmployeeId: ctx.preEmployeeId
+            });
+            return;
+          }
+          await window.CourseShell?.openSwapDateModal({
+            lessonId: ctx.entryId
           });
         } else if (action === 'delete-lesson') {
           if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {

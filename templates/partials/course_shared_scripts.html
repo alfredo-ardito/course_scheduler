@@ -286,6 +286,30 @@
   const deleteLessonMsg = document.getElementById('delete-lesson-message');
   const confirmDeleteLessonBtn = document.getElementById('confirm-delete-lesson');
   let pendingLessonDelete = null;
+
+  const swapRoomDialog = document.getElementById('swap-classroom-dialog');
+  const srCurrentTitle = document.getElementById('sr-current-title');
+  const srCurrentMeta = document.getElementById('sr-current-meta');
+  const srCurrentRoom = document.getElementById('sr-current-room');
+  const srEmptyState = document.getElementById('sr-empty-state');
+  const srTargetWrap = document.getElementById('sr-target-wrap');
+  const srTargetSelect = document.getElementById('sr-target-select');
+  const srPreviewBox = document.getElementById('sr-preview-box');
+  const srPreviewText = document.getElementById('sr-preview-text');
+  const confirmSwapRoomBtn = document.getElementById('confirm-swap-classroom');
+  let activeSwapRoomCtx = null;
+
+  const swapDateDialog = document.getElementById('swap-date-dialog');
+  const sdCurrentTitle = document.getElementById('sd-current-title');
+  const sdCurrentMeta = document.getElementById('sd-current-meta');
+  const sdCurrentSlot = document.getElementById('sd-current-slot');
+  const sdEmptyState = document.getElementById('sd-empty-state');
+  const sdTargetWrap = document.getElementById('sd-target-wrap');
+  const sdTargetSelect = document.getElementById('sd-target-select');
+  const sdPreviewBox = document.getElementById('sd-preview-box');
+  const sdPreviewText = document.getElementById('sd-preview-text');
+  const confirmSwapDateBtn = document.getElementById('confirm-swap-date');
+  let activeSwapDateCtx = null;
   const bulkDialog = document.getElementById('bulk-schedule-dialog');
   const bulkForm = document.getElementById('bulk-schedule-form');
   const bulkSubjectSelect = document.getElementById('bulk-subject');
@@ -359,6 +383,276 @@
     } catch (err) {
       showAlert('delete-lesson-alert', err.message, 'error');
       confirmDeleteLessonBtn.disabled = false;
+    }
+  });
+
+  // --- Swap Classroom Modal (Calendar View & Matrix View) ---
+  document.getElementById('cancel-swap-classroom')?.addEventListener('click', () => swapRoomDialog?.close());
+  swapRoomDialog?.addEventListener('click', (e) => {
+    if (e.target === swapRoomDialog) swapRoomDialog.close();
+  });
+
+  function syncSwapRoomPreview() {
+    if (!activeSwapRoomCtx || !srTargetSelect || !srPreviewBox || !srPreviewText || !confirmSwapRoomBtn) return;
+    const selOpt = srTargetSelect.selectedOptions[0];
+    const targetId = parseInt(srTargetSelect.value || '0', 10);
+    if (!targetId || !selOpt) {
+      srPreviewBox.style.display = 'none';
+      srPreviewText.textContent = '';
+      confirmSwapRoomBtn.disabled = true;
+      return;
+    }
+    const roomA = activeSwapRoomCtx.currentRoom || '—';
+    const roomB = selOpt.dataset.classroomName || '—';
+    srPreviewText.textContent = `${roomA} ⇄ ${roomB}`;
+    srPreviewBox.style.display = 'block';
+    confirmSwapRoomBtn.disabled = false;
+  }
+
+  srTargetSelect?.addEventListener('change', () => {
+    showAlert('swap-classroom-alert', '');
+    syncSwapRoomPreview();
+  });
+
+  async function openSwapClassroomModal(opts = {}) {
+    if (!swapRoomDialog || !opts.lessonId) return;
+    showAlert('swap-classroom-alert', '');
+    activeSwapRoomCtx = {
+      lessonId: Number(opts.lessonId),
+      currentRoom: '',
+      onSwapped: typeof opts.onSwapped === 'function' ? opts.onSwapped : null
+    };
+    if (srCurrentTitle) srCurrentTitle.textContent = '…';
+    if (srCurrentMeta) srCurrentMeta.textContent = '';
+    if (srCurrentRoom) srCurrentRoom.textContent = '…';
+    if (srEmptyState) srEmptyState.style.display = 'none';
+    if (srTargetWrap) srTargetWrap.style.display = 'none';
+    if (srPreviewBox) srPreviewBox.style.display = 'none';
+    if (confirmSwapRoomBtn) {
+      confirmSwapRoomBtn.disabled = true;
+      confirmSwapRoomBtn.textContent = TOOLS_I18N.srConfirmBtn || 'Swap Classrooms';
+    }
+
+    swapRoomDialog.showModal();
+
+    try {
+      const data = await apiRequest(`/api/schedule/${activeSwapRoomCtx.lessonId}/swap-classroom-candidates`, 'GET');
+      const cur = data.lesson;
+      const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+      activeSwapRoomCtx.currentRoom = cur.classroom_name || '';
+
+      if (srCurrentTitle) {
+        srCurrentTitle.textContent = `${cur.course_name} — ${cur.subject_name}`;
+      }
+      if (srCurrentMeta) {
+        srCurrentMeta.textContent = `${formatDateIt(cur.lesson_date)} · ${cur.time_window} · ${cur.employee_name}`;
+      }
+      if (srCurrentRoom) {
+        srCurrentRoom.textContent = cur.classroom_name;
+      }
+
+      if (candidates.length === 0) {
+        if (srEmptyState) srEmptyState.style.display = 'block';
+        if (srTargetWrap) srTargetWrap.style.display = 'none';
+        if (srPreviewBox) srPreviewBox.style.display = 'none';
+        if (confirmSwapRoomBtn) confirmSwapRoomBtn.disabled = true;
+        return;
+      }
+
+      if (srEmptyState) srEmptyState.style.display = 'none';
+      if (srTargetWrap) srTargetWrap.style.display = '';
+      srTargetSelect.innerHTML = '';
+
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = TOOLS_I18N.srPlaceholder || '— Select a lesson on the same day —';
+      srTargetSelect.appendChild(ph);
+
+      const curPrefix = TOOLS_I18N.srCurrentPrefix || 'Current';
+      const overlapTag = TOOLS_I18N.srOverlapTag || 'Overlapping';
+
+      for (const c of candidates) {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.dataset.classroomName = c.classroom_name || '';
+        const ov = c.is_overlapping ? ` [${overlapTag}]` : '';
+        opt.textContent = `[${c.time_window}] ${c.course_name} — ${c.subject_name} (${c.employee_name}) · ${curPrefix}: ${c.classroom_name}${ov}`;
+        srTargetSelect.appendChild(opt);
+      }
+
+      // Pre-select the first overlapping candidate (or first candidate if only one exists)
+      const firstOverlap = candidates.find((c) => c.is_overlapping);
+      if (firstOverlap) {
+        srTargetSelect.value = String(firstOverlap.id);
+      } else if (candidates.length === 1) {
+        srTargetSelect.value = String(candidates[0].id);
+      }
+      syncSwapRoomPreview();
+    } catch (err) {
+      showAlert('swap-classroom-alert', err.message, 'error');
+    }
+  }
+
+  confirmSwapRoomBtn?.addEventListener('click', async () => {
+    if (!activeSwapRoomCtx || !srTargetSelect) return;
+    const targetId = parseInt(srTargetSelect.value || '0', 10);
+    if (!targetId) return;
+    showAlert('swap-classroom-alert', '');
+    confirmSwapRoomBtn.disabled = true;
+    const origLabel = TOOLS_I18N.srConfirmBtn || 'Swap Classrooms';
+    confirmSwapRoomBtn.textContent = TOOLS_I18N.srSwappingBtn || 'Swapping...';
+
+    try {
+      const res = await apiRequest('/api/schedule/swap-classroom', 'POST', {
+        lesson_a_id: activeSwapRoomCtx.lessonId,
+        lesson_b_id: targetId
+      });
+      const onSwapped = activeSwapRoomCtx.onSwapped;
+      activeSwapRoomCtx = null;
+      swapRoomDialog?.close();
+      showCalendarActionBanner(res.message || 'Classrooms swapped.', [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+      if (onSwapped) await onSwapped(res);
+    } catch (err) {
+      showAlert('swap-classroom-alert', err.message, 'error');
+      confirmSwapRoomBtn.disabled = false;
+    } finally {
+      confirmSwapRoomBtn.textContent = origLabel;
+    }
+  });
+
+  // --- Swap Date Modal (Calendar View & Matrix View) ---
+  document.getElementById('cancel-swap-date')?.addEventListener('click', () => swapDateDialog?.close());
+  swapDateDialog?.addEventListener('click', (e) => {
+    if (e.target === swapDateDialog) swapDateDialog.close();
+  });
+
+  function syncSwapDatePreview() {
+    if (!activeSwapDateCtx || !sdTargetSelect || !sdPreviewBox || !sdPreviewText || !confirmSwapDateBtn) return;
+    const selOpt = sdTargetSelect.selectedOptions[0];
+    const targetId = parseInt(sdTargetSelect.value || '0', 10);
+    if (!targetId || !selOpt) {
+      sdPreviewBox.style.display = 'none';
+      sdPreviewText.textContent = '';
+      confirmSwapDateBtn.disabled = true;
+      return;
+    }
+    const curDate = formatDateIt(activeSwapDateCtx.currentDate || '');
+    const curTime = activeSwapDateCtx.currentTime || '';
+    const tgtDate = formatDateIt(selOpt.dataset.lessonDate || '');
+    const tgtTime = selOpt.dataset.timeWindow || '';
+    const sameTime = curTime && tgtTime && curTime === tgtTime;
+    const leftLabel = sameTime ? curDate : `${curDate} (${curTime})`;
+    const rightLabel = sameTime ? tgtDate : `${tgtDate} (${tgtTime})`;
+    sdPreviewText.textContent = `${leftLabel} ⇄ ${rightLabel}`;
+    sdPreviewBox.style.display = 'block';
+    confirmSwapDateBtn.disabled = false;
+  }
+
+  sdTargetSelect?.addEventListener('change', () => {
+    showAlert('swap-date-alert', '');
+    syncSwapDatePreview();
+  });
+
+  async function openSwapDateModal(opts = {}) {
+    if (!swapDateDialog || !opts.lessonId) return;
+    showAlert('swap-date-alert', '');
+    activeSwapDateCtx = {
+      lessonId: Number(opts.lessonId),
+      currentDate: '',
+      currentTime: '',
+      onSwapped: typeof opts.onSwapped === 'function' ? opts.onSwapped : null
+    };
+    if (sdCurrentTitle) sdCurrentTitle.textContent = '…';
+    if (sdCurrentMeta) sdCurrentMeta.textContent = '';
+    if (sdCurrentSlot) sdCurrentSlot.textContent = '…';
+    if (sdEmptyState) sdEmptyState.style.display = 'none';
+    if (sdTargetWrap) sdTargetWrap.style.display = 'none';
+    if (sdPreviewBox) sdPreviewBox.style.display = 'none';
+    if (confirmSwapDateBtn) {
+      confirmSwapDateBtn.disabled = true;
+      confirmSwapDateBtn.textContent = TOOLS_I18N.sdConfirmBtn || 'Swap Dates';
+    }
+
+    swapDateDialog.showModal();
+
+    try {
+      const data = await apiRequest(`/api/schedule/${activeSwapDateCtx.lessonId}/swap-date-candidates`, 'GET');
+      const cur = data.lesson;
+      const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+      activeSwapDateCtx.currentDate = cur.lesson_date || '';
+      activeSwapDateCtx.currentTime = cur.time_window || '';
+
+      if (sdCurrentTitle) {
+        sdCurrentTitle.textContent = cur.subject_name || '';
+      }
+      if (sdCurrentMeta) {
+        sdCurrentMeta.textContent = `${cur.employee_name} · ${cur.classroom_name}`;
+      }
+      if (sdCurrentSlot) {
+        sdCurrentSlot.textContent = `${formatDateIt(cur.lesson_date)} · ${cur.time_window}`;
+      }
+
+      if (candidates.length === 0) {
+        if (sdEmptyState) sdEmptyState.style.display = 'block';
+        if (sdTargetWrap) sdTargetWrap.style.display = 'none';
+        if (sdPreviewBox) sdPreviewBox.style.display = 'none';
+        if (confirmSwapDateBtn) confirmSwapDateBtn.disabled = true;
+        return;
+      }
+
+      if (sdEmptyState) sdEmptyState.style.display = 'none';
+      if (sdTargetWrap) sdTargetWrap.style.display = '';
+      sdTargetSelect.innerHTML = '';
+
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = TOOLS_I18N.sdPlaceholder || '— Select another lesson in this course —';
+      sdTargetSelect.appendChild(ph);
+
+      for (const c of candidates) {
+        const opt = document.createElement('option');
+        opt.value = String(c.id);
+        opt.dataset.lessonDate = c.lesson_date || '';
+        opt.dataset.timeWindow = c.time_window || '';
+        opt.textContent = `${formatDateIt(c.lesson_date)} · ${c.time_window} — ${c.subject_name} (${c.employee_name}) · ${c.classroom_name}`;
+        sdTargetSelect.appendChild(opt);
+      }
+
+      if (candidates.length === 1) {
+        sdTargetSelect.value = String(candidates[0].id);
+      }
+      syncSwapDatePreview();
+    } catch (err) {
+      showAlert('swap-date-alert', err.message, 'error');
+    }
+  }
+
+  confirmSwapDateBtn?.addEventListener('click', async () => {
+    if (!activeSwapDateCtx || !sdTargetSelect) return;
+    const targetId = parseInt(sdTargetSelect.value || '0', 10);
+    if (!targetId) return;
+    showAlert('swap-date-alert', '');
+    confirmSwapDateBtn.disabled = true;
+    const origLabel = TOOLS_I18N.sdConfirmBtn || 'Swap Dates';
+    confirmSwapDateBtn.textContent = TOOLS_I18N.sdSwappingBtn || 'Swapping...';
+
+    try {
+      const res = await apiRequest('/api/schedule/swap-date', 'POST', {
+        lesson_a_id: activeSwapDateCtx.lessonId,
+        lesson_b_id: targetId
+      });
+      const onSwapped = activeSwapDateCtx.onSwapped;
+      activeSwapDateCtx = null;
+      swapDateDialog?.close();
+      showCalendarActionBanner(res.message || 'Dates swapped.', [], 'success');
+      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
+      if (onSwapped) await onSwapped(res);
+    } catch (err) {
+      showAlert('swap-date-alert', err.message, 'error');
+      confirmSwapDateBtn.disabled = false;
+    } finally {
+      confirmSwapDateBtn.textContent = origLabel;
     }
   });
   document.getElementById('cancel-bulk-schedule')?.addEventListener('click', () => bulkDialog?.close());
@@ -1582,11 +1876,14 @@
   const replaceEmpDialog = document.getElementById('replace-employee-dialog');
   const reFromEmpSelect = document.getElementById('re-from-emp');
   const reToEmpSelect = document.getElementById('re-to-emp');
+  const reOnlyQualifiedCb = document.getElementById('re-only-qualified');
   const reFromDateInput = document.getElementById('re-from-date');
   const reToDateInput = document.getElementById('re-to-date');
   const reSubjectSelect = document.getElementById('re-subject');
   const reRoleSelect = document.getElementById('re-role');
   const rePreviewBox = document.getElementById('re-preview-box');
+  const reQualWarningBox = document.getElementById('re-qual-warning');
+  const reQualWarningText = document.getElementById('re-qual-warning-text');
   const rePrefillHint = document.getElementById('re-prefill-hint');
   const reThisDayOnlyBtn = document.getElementById('re-this-day-only-btn');
   const rePrevCount = document.getElementById('re-prev-count');
@@ -1644,24 +1941,107 @@
     el.appendChild(ul);
   }
 
+  function renderReplaceQualWarning(empName, unqualifiedSubjects) {
+    if (!reQualWarningBox || !reQualWarningText) return;
+    if (!Array.isArray(unqualifiedSubjects) || unqualifiedSubjects.length === 0) {
+      reQualWarningBox.style.display = 'none';
+      reQualWarningText.textContent = '';
+      return;
+    }
+    reQualWarningText.innerHTML = '';
+    reQualWarningText.appendChild(
+      document.createTextNode(`${TOOLS_I18N.reUnqualPrefix || 'Warning:'} `)
+    );
+    const strongEmp = document.createElement('strong');
+    strongEmp.textContent = empName || '';
+    reQualWarningText.appendChild(strongEmp);
+    reQualWarningText.appendChild(
+      document.createTextNode(` ${TOOLS_I18N.reUnqualMid || 'is not qualified for'} `)
+    );
+    const strongSubj = document.createElement('strong');
+    strongSubj.textContent = unqualifiedSubjects.join(', ');
+    reQualWarningText.appendChild(strongSubj);
+    reQualWarningText.appendChild(
+      document.createTextNode(
+        TOOLS_I18N.reUnqualSuffix || '. You can still proceed if this is a temporary substitution.'
+      )
+    );
+    reQualWarningBox.style.display = 'flex';
+  }
+
   function resetReplaceEmpPreview() {
     rePreviewSeq++;
     if (rePreviewBox) rePreviewBox.style.display = 'none';
+    renderReplaceQualWarning('', []);
     renderReplaceEmpAlert([]);
     if (applyReplaceEmpBtn) applyReplaceEmpBtn.disabled = true;
     syncThisDayOnlyButton();
     syncReplacePrefillHint();
   }
 
-  function syncReplaceToOptionsAndSubjects() {
-    const fromVal = reFromEmpSelect.value;
-    for (const opt of reToEmpSelect.options) {
-      if (!opt.value) continue;
-      opt.disabled = Boolean(fromVal && opt.value === fromVal);
+  function renderReplaceToEmployeeOptions() {
+    if (!reToEmpSelect) return;
+    const fromVal = reFromEmpSelect?.value || '';
+    const selectedSubjectId = (reSubjectSelect?.value || '').trim();
+    const onlyQualified = Boolean(reOnlyQualifiedCb?.checked);
+    const prevToVal = reToEmpSelect.value;
+
+    const selectedFromEmp = courseScheduledEmployeesCache.find((e) => String(e.employee_id) === fromVal);
+    const fromSubjectIds = selectedFromEmp
+      ? (selectedFromEmp.subject_ids || []).map(String)
+      : [];
+
+    const notQualTag = TOOLS_I18N.reNotQualifiedTag || '(Not qualified)';
+    reToEmpSelect.innerHTML = '';
+
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = TOOLS_I18N.reSelectTo || '— Select replacement employee —';
+    reToEmpSelect.appendChild(ph);
+
+    let addedCount = 0;
+    for (const emp of bulkEmployeesData) {
+      const isSameAsFrom = Boolean(fromVal && emp.id === fromVal);
+      let isQualified = true;
+      if (selectedSubjectId) {
+        isQualified = emp.subjects.has(selectedSubjectId);
+      } else if (onlyQualified && fromSubjectIds.length > 0) {
+        isQualified = fromSubjectIds.every((sid) => emp.subjects.has(sid));
+      }
+
+      if (onlyQualified && (isSameAsFrom || !isQualified)) {
+        continue;
+      }
+
+      const opt = document.createElement('option');
+      opt.value = emp.id;
+      const baseLabel = emp.role ? `${emp.name} (${emp.role})` : emp.name;
+      opt.dataset.baseLabel = baseLabel;
+      opt.textContent = (selectedSubjectId && !isQualified)
+        ? `${baseLabel} ${notQualTag}`
+        : baseLabel;
+      opt.disabled = isSameAsFrom;
+      reToEmpSelect.appendChild(opt);
+      if (!isSameAsFrom) addedCount++;
     }
-    if (fromVal && reToEmpSelect.value === fromVal) {
+
+    if (onlyQualified && addedCount === 0) {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.disabled = true;
+      emptyOpt.textContent = TOOLS_I18N.reNoQualifiedMatch || '— No other qualified teachers —';
+      reToEmpSelect.appendChild(emptyOpt);
+    }
+
+    if (prevToVal && prevToVal !== fromVal && [...reToEmpSelect.options].some((o) => o.value === prevToVal && !o.disabled)) {
+      reToEmpSelect.value = prevToVal;
+    } else {
       reToEmpSelect.value = '';
     }
+  }
+
+  function syncReplaceToOptionsAndSubjects() {
+    const fromVal = reFromEmpSelect.value;
 
     const selectedEmp = courseScheduledEmployeesCache.find((e) => String(e.employee_id) === fromVal);
     const allowedSet = selectedEmp ? new Set((selectedEmp.subject_ids || []).map(String)) : null;
@@ -1683,6 +2063,8 @@
     if (prevSubj && [...reSubjectSelect.options].some((o) => o.value === prevSubj)) {
       reSubjectSelect.value = prevSubj;
     }
+
+    renderReplaceToEmployeeOptions();
   }
 
   function maybeAutoPreviewReplace() {
@@ -1702,7 +2084,17 @@
     resetReplaceEmpPreview();
     maybeAutoPreviewReplace();
   });
-  for (const el of [reToEmpSelect, reFromDateInput, reToDateInput, reSubjectSelect, reRoleSelect]) {
+  reOnlyQualifiedCb?.addEventListener('change', () => {
+    renderReplaceToEmployeeOptions();
+    resetReplaceEmpPreview();
+    maybeAutoPreviewReplace();
+  });
+  reSubjectSelect?.addEventListener('change', () => {
+    renderReplaceToEmployeeOptions();
+    resetReplaceEmpPreview();
+    maybeAutoPreviewReplace();
+  });
+  for (const el of [reToEmpSelect, reFromDateInput, reToDateInput, reRoleSelect]) {
     el?.addEventListener('input', () => {
       resetReplaceEmpPreview();
       syncThisDayOnlyButton();
@@ -1715,6 +2107,7 @@
 
   async function openReplaceEmployeeModal(prefill = null) {
     if (!replaceEmpDialog) return;
+    if (reOnlyQualifiedCb) reOnlyQualifiedCb.checked = false;
     resetReplaceEmpPreview();
     reFromDateInput.value = prefill?.date || '';
     reToDateInput.value = prefill?.singleDay ? (prefill?.date || '') : '';
@@ -1764,6 +2157,7 @@
         if ([...reSubjectSelect.options].some((o) => o.value === subjVal)) {
           reSubjectSelect.value = subjVal;
         }
+        renderReplaceToEmployeeOptions();
       }
 
       if (prefill?.toEmployeeId) {
@@ -1849,6 +2243,7 @@
       rePrevRange.textContent = res.first_date && res.last_date
         ? (res.first_date === res.last_date ? formatDateIt(res.first_date) : `${formatDateIt(res.first_date)} → ${formatDateIt(res.last_date)}`)
         : '—';
+      renderReplaceQualWarning(res.to_employee_name, res.unqualified_subjects || []);
       rePreviewBox.style.display = 'block';
 
       if (!res.ok || (res.conflicts && res.conflicts.length > 0)) {
@@ -1860,6 +2255,7 @@
     } catch (err) {
       if (seq !== rePreviewSeq) return;
       rePreviewBox.style.display = 'none';
+      renderReplaceQualWarning('', []);
       renderReplaceEmpAlert(String(err.message || '').split(' | ').filter(Boolean), 'error');
     } finally {
       if (seq === rePreviewSeq) {
@@ -1880,7 +2276,8 @@
     applyReplaceEmpBtn.textContent = TOOLS_I18N.reApplying || 'Replacing...';
     try {
       const res = await apiRequest(`/api/courses/${COURSE_ID}/schedule/replace-employee`, 'POST', payload);
-      const toLabel = reToEmpSelect.selectedOptions[0]?.textContent || '';
+      const selOpt = reToEmpSelect.selectedOptions[0];
+      const toLabel = selOpt?.dataset?.baseLabel || selOpt?.textContent || '';
       replaceEmpDialog.close();
       const rangePart = res.first_date && res.last_date
         ? ` (${res.first_date === res.last_date ? formatDateIt(res.first_date) : `${formatDateIt(res.first_date)} → ${formatDateIt(res.last_date)}`})`
@@ -2159,7 +2556,10 @@
     openUpdateTimesModal,
     openReplaceEmployeeModal,
     openDeleteRangeModal,
-    openDeleteLessonModal
+    openDeleteLessonModal,
+    openSwapClassroomModal,
+    openSwapDateModal,
+    getI18n: () => ({ ...TOOLS_I18N })
   };
 })();
 </script>

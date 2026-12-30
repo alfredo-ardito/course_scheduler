@@ -965,6 +965,9 @@ pub struct ReplaceEmployeeResponse {
     pub first_date: Option<NaiveDate>,
     pub last_date: Option<NaiveDate>,
     pub conflicts: Vec<String>,
+    pub to_employee_name: String,
+    pub unqualified_subjects: Vec<String>,
+    pub unqualified_lesson_count: usize,
 }
 
 #[derive(Debug, Deserialize)]
