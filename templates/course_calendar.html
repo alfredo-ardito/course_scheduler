@@ -17,51 +17,6 @@
 {% include "partials/slot_collision_modal.html" %}
 {% include "partials/course_shared_modals.html" %}
 
-<dialog id="swap-confirm-dialog" closedby="any" aria-labelledby="swap-confirm-title">
-  <div class="dialog-header">
-    <h1 id="swap-confirm-title">{{ tr.t("swap.confirm_title") }}</h1>
-    <form method="dialog">
-      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
-    </form>
-  </div>
-  <div class="dialog-body">
-    <div id="swap-confirm-alert" class="alert" role="alert" aria-live="polite"></div>
-    <div class="swap-compare-grid">
-      <div class="swap-compare-card" id="swap-card-a">
-        <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;">{{ tr.t("swap.lesson_a") }}</div>
-        <div id="swap-a-title" style="font-weight:700;font-size:0.95rem;"></div>
-        <div id="swap-a-teacher" style="color:var(--text-muted);"></div>
-        <div class="swap-slot-row">
-          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">{{ tr.t("swap.before") }}</span>
-          <span id="swap-a-before"></span>
-        </div>
-        <div class="swap-slot-row swap-slot-after">
-          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--success);">{{ tr.t("swap.after") }}</span>
-          <strong id="swap-a-after"></strong>
-        </div>
-      </div>
-
-      <div class="swap-compare-card" id="swap-card-b">
-        <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);font-weight:700;">{{ tr.t("swap.lesson_b") }}</div>
-        <div id="swap-b-title" style="font-weight:700;font-size:0.95rem;"></div>
-        <div id="swap-b-teacher" style="color:var(--text-muted);"></div>
-        <div class="swap-slot-row">
-          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">{{ tr.t("swap.before") }}</span>
-          <span id="swap-b-before"></span>
-        </div>
-        <div class="swap-slot-row swap-slot-after">
-          <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--success);">{{ tr.t("swap.after") }}</span>
-          <strong id="swap-b-after"></strong>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="dialog-footer">
-    <button type="button" id="cancel-swap-confirm" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
-    <button type="button" id="confirm-swap-btn" class="btn btn-primary">{{ tr.t("swap.confirm_btn") }}</button>
-  </div>
-</dialog>
-
 <dialog id="shift-confirm-dialog" class="shift-dialog" closedby="any" aria-labelledby="shift-confirm-title">
   <div class="dialog-header">
     <h2 id="shift-confirm-title">⇥ {{ tr.t("shift.confirm_title") }}</h2>
@@ -98,14 +53,6 @@
 {% include "partials/day_context_menu.html" %}
 
 <div id="swap-i18n" hidden
-     data-btn="{{ tr.t("swap.btn") }}"
-     data-with-another="{{ tr.t("swap.with_another") }}"
-     data-with-this="{{ tr.t("swap.with_this") }}"
-     data-swapping="{{ tr.t("swap.swapping") }}"
-     data-tap-target="{{ tr.t("swap.tap_target") }}"
-     data-confirm-btn="{{ tr.t("swap.confirm_btn") }}"
-     data-swapping-btn="{{ tr.t("swap.swapping_btn") }}"
-     data-success="{{ tr.t("swap.success") }}"
      data-same-entry="{{ tr.t("swap.same_entry") }}"
      data-delete-btn="{{ tr.t("common.delete") }}"
      data-edit-btn="{{ tr.t("common.edit") }}"
@@ -265,19 +212,16 @@
     }
   }
 
-  // --- Cross-Month Swap, Ripple Shift & Drag-and-Drop ---
+  // --- Cross-Month Ripple Shift ---
   const SWAP_STORAGE_KEY = 'cs_swap_source';
   const SWAP_I18N = { ...document.getElementById('swap-i18n').dataset };
 
   const swapBanner = document.getElementById('swap-floating-banner');
   const swapBannerText = document.getElementById('swap-banner-text');
-  const swapConfirmDialog = document.getElementById('swap-confirm-dialog');
-  const confirmSwapBtn = document.getElementById('confirm-swap-btn');
   const shiftConfirmDialog = document.getElementById('shift-confirm-dialog');
   const confirmShiftBtn = document.getElementById('confirm-shift-btn');
   const shiftPreviewSummary = document.getElementById('shift-preview-summary');
   const shiftPreviewTbody = document.getElementById('shift-preview-tbody');
-  let pendingSwapPair = null;
   let pendingShiftPair = null;
 
   function getSwapSource() {
@@ -285,19 +229,21 @@
       const raw = sessionStorage.getItem(SWAP_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.id) return null;
-      parsed.mode = parsed.mode === 'shift' ? 'shift' : 'swap';
+      if (!parsed || !parsed.id || parsed.mode !== 'shift') {
+        sessionStorage.removeItem(SWAP_STORAGE_KEY);
+        return null;
+      }
       return parsed;
     } catch (_) {
       return null;
     }
   }
 
-  function setSwapSource(src, mode = 'swap') {
-    if (src) {
+  function setSwapSource(src, mode = 'shift') {
+    if (src && mode === 'shift') {
       const payload = {
         ...src,
-        mode: mode === 'shift' ? 'shift' : 'swap',
+        mode: 'shift',
         courseId: COURSE_ID
       };
       sessionStorage.setItem(SWAP_STORAGE_KEY, JSON.stringify(payload));
@@ -324,18 +270,13 @@
   function syncSwapUI() {
     const src = getSwapSource();
     if (src) {
-      const isShift = src.mode === 'shift';
       swapBanner.hidden = false;
       swapBannerText.innerHTML = '';
       const strong = document.createElement('strong');
-      strong.textContent = isShift
-        ? `⇥ ${SWAP_I18N.shiftShifting} `
-        : `⇄ ${SWAP_I18N.swapping} `;
+      strong.textContent = `⇥ ${SWAP_I18N.shiftShifting} `;
       const details = document.createElement('span');
       const fmtDate = formatDateIt(src.date);
-      details.textContent = isShift
-        ? `${src.employee} · ${fmtDate} ${src.time} — ${SWAP_I18N.shiftTapTarget}`
-        : `${src.employee} · ${fmtDate} ${src.time} — ${SWAP_I18N.tapTarget}`;
+      details.textContent = `${src.employee} · ${fmtDate} ${src.time} — ${SWAP_I18N.shiftTapTarget}`;
       swapBannerText.appendChild(strong);
       swapBannerText.appendChild(details);
     } else {
@@ -348,29 +289,6 @@
       chip.classList.toggle('swap-source-active', Boolean(src && cid === src.id));
       chip.classList.toggle('swap-target-ready', Boolean(src && cid !== src.id));
     }
-  }
-
-  function openSwapConfirmModal(lessonA, lessonB) {
-    if (!lessonA || !lessonB || lessonA.id === lessonB.id) {
-      showCalendarActionBanner(SWAP_I18N.sameEntry, [], 'warning');
-      return;
-    }
-    pendingSwapPair = { a: lessonA, b: lessonB };
-    showAlert('swap-confirm-alert', '');
-
-    document.getElementById('swap-card-a').style.borderInlineStartColor = lessonA.color || '#4f46e5';
-    document.getElementById('swap-a-title').textContent = lessonA.subject;
-    document.getElementById('swap-a-teacher').textContent = lessonA.employee;
-    document.getElementById('swap-a-before').textContent = `${formatDateIt(lessonA.date)} · ${lessonA.time} · ${lessonA.classroom}`;
-    document.getElementById('swap-a-after').textContent = `${formatDateIt(lessonB.date)} · ${lessonB.time} · ${lessonB.classroom}`;
-
-    document.getElementById('swap-card-b').style.borderInlineStartColor = lessonB.color || '#4f46e5';
-    document.getElementById('swap-b-title').textContent = lessonB.subject;
-    document.getElementById('swap-b-teacher').textContent = lessonB.employee;
-    document.getElementById('swap-b-before').textContent = `${formatDateIt(lessonB.date)} · ${lessonB.time} · ${lessonB.classroom}`;
-    document.getElementById('swap-b-after').textContent = `${formatDateIt(lessonA.date)} · ${lessonA.time} · ${lessonA.classroom}`;
-
-    swapConfirmDialog.showModal();
   }
 
   function renderShiftAlertList(messages) {
@@ -476,32 +394,7 @@
   }
 
   document.getElementById('cancel-swap-mode-btn')?.addEventListener('click', () => setSwapSource(null));
-  document.getElementById('cancel-swap-confirm')?.addEventListener('click', () => swapConfirmDialog.close());
   document.getElementById('cancel-shift-confirm')?.addEventListener('click', () => shiftConfirmDialog.close());
-
-  confirmSwapBtn?.addEventListener('click', async () => {
-    if (!pendingSwapPair) return;
-    showAlert('swap-confirm-alert', '');
-    confirmSwapBtn.disabled = true;
-    confirmSwapBtn.textContent = SWAP_I18N.swappingBtn;
-    try {
-      await apiRequest('/api/schedule/swap', 'POST', {
-        entry_a_id: pendingSwapPair.a.id,
-        entry_b_id: pendingSwapPair.b.id
-      });
-      const summary = `${SWAP_I18N.success} (${formatDateIt(pendingSwapPair.a.date)} ⇄ ${formatDateIt(pendingSwapPair.b.date)})`;
-      pendingSwapPair = null;
-      setSwapSource(null);
-      swapConfirmDialog.close();
-      showCalendarActionBanner(summary, [], 'success');
-      if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
-    } catch (err) {
-      showAlert('swap-confirm-alert', err.message, 'error');
-    } finally {
-      confirmSwapBtn.disabled = false;
-      confirmSwapBtn.textContent = SWAP_I18N.confirmBtn;
-    }
-  });
 
   confirmShiftBtn?.addEventListener('click', async () => {
     if (!pendingShiftPair) return;
@@ -684,9 +577,8 @@
     }
   });
 
-  // Delegate clicks, right-click context menu & drag-and-drop on calendar container (survives HTMX month swaps)
+  // Delegate clicks & right-click context menu on calendar container (survives HTMX month swaps)
   const calContainer = document.getElementById('calendar-container');
-  let draggedLesson = null;
 
   calContainer.addEventListener('click', (e) => {
     const menuTrigger = e.target.closest('[data-day-menu-trigger="1"]');
@@ -699,15 +591,13 @@
 
     const src = getSwapSource();
     const chip = e.target.closest('[data-entry-chip="1"]');
-    if (src && chip) {
+    if (src && src.mode === 'shift' && chip) {
       e.stopPropagation();
       const target = chipToLessonInfo(chip);
       if (target.id === src.id) {
         showCalendarActionBanner(SWAP_I18N.sameEntry, [], 'warning');
-      } else if (src.mode === 'shift') {
-        openShiftConfirmModal(src, target);
       } else {
-        openSwapConfirmModal(src, target);
+        openShiftConfirmModal(src, target);
       }
       return;
     }
@@ -730,64 +620,6 @@
       closeDayContextMenu();
       syncSwapUI();
     }
-  });
-
-  calContainer.addEventListener('dragstart', (e) => {
-    const chip = e.target.closest('[data-entry-chip="1"]');
-    if (!chip) return;
-    draggedLesson = chipToLessonInfo(chip);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(draggedLesson.id));
-    chip.classList.add('swap-source-active');
-  });
-
-  calContainer.addEventListener('dragover', (e) => {
-    if (!draggedLesson) return;
-    const chip = e.target.closest('[data-entry-chip="1"]');
-    const cell = e.target.closest('[data-day-cell="1"]');
-    if (chip && parseInt(chip.dataset.entryId, 10) !== draggedLesson.id) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      chip.classList.add('drag-over');
-    } else if (cell) {
-      const cellChips = cell.querySelectorAll('[data-entry-chip="1"]');
-      if (cellChips.length === 1 && parseInt(cellChips[0].dataset.entryId, 10) !== draggedLesson.id) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        cell.classList.add('drag-over');
-      }
-    }
-  });
-
-  calContainer.addEventListener('dragleave', (e) => {
-    e.target.closest('[data-entry-chip="1"]')?.classList.remove('drag-over');
-    e.target.closest('[data-day-cell="1"]')?.classList.remove('drag-over');
-  });
-
-  calContainer.addEventListener('drop', (e) => {
-    if (!draggedLesson) return;
-    const src = draggedLesson;
-    draggedLesson = null;
-    for (const el of calContainer.querySelectorAll('.drag-over')) el.classList.remove('drag-over');
-
-    let targetChip = e.target.closest('[data-entry-chip="1"]');
-    if (!targetChip) {
-      const cell = e.target.closest('[data-day-cell="1"]');
-      const cellChips = cell ? cell.querySelectorAll('[data-entry-chip="1"]') : [];
-      if (cellChips.length === 1) targetChip = cellChips[0];
-    }
-    if (!targetChip) return;
-    e.preventDefault();
-    const target = chipToLessonInfo(targetChip);
-    if (target.id !== src.id) {
-      openSwapConfirmModal(src, target);
-    }
-  });
-
-  calContainer.addEventListener('dragend', () => {
-    draggedLesson = null;
-    for (const el of calContainer.querySelectorAll('.drag-over')) el.classList.remove('drag-over');
-    syncSwapUI();
   });
 
   syncSwapUI();
@@ -1062,28 +894,7 @@
         const actions = document.createElement('div');
         actions.className = 'day-lesson-actions';
 
-        const isSwapTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'swap' && activeSwapSrc.id !== entry.id);
         const isShiftTarget = Boolean(activeSwapSrc && activeSwapSrc.mode === 'shift' && activeSwapSrc.id !== entry.id);
-
-        const swapBtn = document.createElement('button');
-        swapBtn.type = 'button';
-        swapBtn.className = isSwapTarget
-          ? 'btn btn-primary btn-sm'
-          : 'btn btn-secondary btn-sm';
-        swapBtn.textContent = isSwapTarget
-          ? `⇄ ${SWAP_I18N.withThis}`
-          : `⇄ ${SWAP_I18N.btn}`;
-        swapBtn.title = SWAP_I18N.withAnother;
-        swapBtn.addEventListener('click', () => {
-          const currentSrc = getSwapSource();
-          if (currentSrc && currentSrc.mode === 'swap' && currentSrc.id !== entryInfo.id) {
-            dayModal.close();
-            openSwapConfirmModal(currentSrc, entryInfo);
-          } else {
-            setSwapSource(entryInfo, 'swap');
-            dayModal.close();
-          }
-        });
 
         const shiftBtn = document.createElement('button');
         shiftBtn.type = 'button';
@@ -1164,7 +975,6 @@
         });
 
         actions.appendChild(editBtn);
-        actions.appendChild(swapBtn);
         actions.appendChild(shiftBtn);
         if (entry.employee_id && entry.employee_id > 0) {
           const repBtn = document.createElement('button');

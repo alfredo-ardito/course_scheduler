@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use askama::Template;
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{header, StatusCode},
     response::{Html, IntoResponse},
     routing::get,
@@ -10,6 +10,7 @@ use axum::{
 };
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use rust_decimal::{prelude::ToPrimitive, Decimal};
+use serde::Deserialize;
 use sqlx::FromRow;
 
 use crate::{
@@ -27,7 +28,92 @@ pub fn router() -> Router<AppState> {
         .route("/reports/export/teachers.csv", get(export_teachers_csv))
 }
 
+// --- Query Filters ---
+
+#[derive(Debug, Default, Deserialize)]
+struct ReportsQuery {
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    course_id: Option<String>,
+}
+
+struct ParsedReportsFilter {
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    course_id: Option<i32>,
+}
+
+impl ParsedReportsFilter {
+    fn from_query(q: &ReportsQuery) -> Self {
+        let mut from = q
+            .from
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+        let mut to = q
+            .to
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+        if let (Some(f), Some(t)) = (from, to) {
+            if f > t {
+                from = Some(t);
+                to = Some(f);
+            }
+        }
+        let course_id = q
+            .course_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|&id| id > 0);
+        Self {
+            from,
+            to,
+            course_id,
+        }
+    }
+
+    fn query_string(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(f) = self.from {
+            parts.push(format!("from={}", f.format("%Y-%m-%d")));
+        }
+        if let Some(t) = self.to {
+            parts.push(format!("to={}", t.format("%Y-%m-%d")));
+        }
+        if let Some(cid) = self.course_id {
+            parts.push(format!("course_id={cid}"));
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", parts.join("&"))
+        }
+    }
+}
+
 // --- DB Row Structs ---
+
+#[derive(Debug, FromRow)]
+struct FilterCourseRow {
+    id: i32,
+    name: String,
+}
+
+#[derive(Debug, FromRow)]
+struct ClassroomUtilRow {
+    name: String,
+    capacity: Option<i32>,
+    lesson_count: i64,
+    booked_hours: Decimal,
+}
 
 #[derive(Debug, FromRow)]
 struct ReportCourseRow {
@@ -154,9 +240,52 @@ pub struct ReportSubjectView {
     pub missing_instructor: bool,
 }
 
+pub struct ReportFilterCourseOption {
+    pub id: i32,
+    pub name: String,
+}
+
+pub struct ChartTeacherBar {
+    pub full_name: String,
+    pub color_code: String,
+    pub hours_label: String,
+    pub share_pct: i32,
+    pub bar_pct: i32,
+    pub is_high_load: bool,
+    pub tooltip: String,
+}
+
+pub struct ChartClassroomBar {
+    pub name: String,
+    pub hours_label: String,
+    pub lessons_label: String,
+    pub bar_pct: i32,
+    pub tooltip: String,
+}
+
+pub struct ChartProgressBar {
+    pub label: String,
+    pub href: String,
+    pub color_code: String,
+    pub scheduled_label: String,
+    pub target_label: String,
+    pub pct: i32,
+    pub bar_pct: i32,
+    pub status: &'static str, // "normal" | "complete" | "over"
+    pub tooltip: String,
+}
+
 struct ReportsData {
     school_name: String,
     generated_at: String,
+    filter_from: String,
+    filter_to: String,
+    filter_course_id: i32,
+    selected_course_name: String,
+    has_active_filters: bool,
+    active_filter_summary: String,
+    filter_qs: String,
+    filter_courses: Vec<ReportFilterCourseOption>,
     total_courses: usize,
     active_courses: usize,
     upcoming_courses: usize,
@@ -170,6 +299,10 @@ struct ReportsData {
     kpi_progress_label: String,
     kpi_warnings_count: usize,
     kpi_missing_subjects_count: usize,
+    chart_teachers: Vec<ChartTeacherBar>,
+    chart_classrooms: Vec<ChartClassroomBar>,
+    chart_progress_is_subject_mode: bool,
+    chart_progress: Vec<ChartProgressBar>,
     warnings: Vec<ReportWarningItem>,
     courses: Vec<ReportCourseView>,
     teachers: Vec<ReportTeacherView>,
@@ -184,6 +317,14 @@ struct ReportsTemplate {
     tr: I18n,
     school_name: String,
     generated_at: String,
+    filter_from: String,
+    filter_to: String,
+    filter_course_id: i32,
+    selected_course_name: String,
+    has_active_filters: bool,
+    active_filter_summary: String,
+    filter_qs: String,
+    filter_courses: Vec<ReportFilterCourseOption>,
     total_courses: usize,
     active_courses: usize,
     upcoming_courses: usize,
@@ -197,6 +338,10 @@ struct ReportsTemplate {
     kpi_progress_label: String,
     kpi_warnings_count: usize,
     kpi_missing_subjects_count: usize,
+    chart_teachers: Vec<ChartTeacherBar>,
+    chart_classrooms: Vec<ChartClassroomBar>,
+    chart_progress_is_subject_mode: bool,
+    chart_progress: Vec<ChartProgressBar>,
     warnings: Vec<ReportWarningItem>,
     courses: Vec<ReportCourseView>,
     teachers: Vec<ReportTeacherView>,
@@ -261,7 +406,20 @@ fn resolve_color(raw: Option<&str>, session: SessionType) -> String {
     }
 }
 
-async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, AppError> {
+fn format_hours_compact(val: Decimal) -> String {
+    let n = val.round_dp(2).normalize();
+    if n.is_zero() {
+        "0".to_string()
+    } else {
+        n.to_string()
+    }
+}
+
+async fn build_reports_data(
+    state: &AppState,
+    tr: I18n,
+    filter: &ParsedReportsFilter,
+) -> Result<ReportsData, AppError> {
     let pool = &state.pool;
 
     let school_name: String = sqlx::query_scalar(
@@ -270,6 +428,30 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
     .fetch_optional(pool)
     .await?
     .unwrap_or_else(|| "Course Scheduler".to_string());
+
+    let filter_course_rows = sqlx::query_as::<_, FilterCourseRow>(
+        "SELECT id, name
+         FROM courses
+         ORDER BY name ASC, id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+    let selected_course_name = filter
+        .course_id
+        .and_then(|cid| {
+            filter_course_rows
+                .iter()
+                .find(|c| c.id == cid)
+                .map(|c| c.name.clone())
+        })
+        .unwrap_or_default();
+    let filter_courses: Vec<ReportFilterCourseOption> = filter_course_rows
+        .into_iter()
+        .map(|r| ReportFilterCourseOption {
+            id: r.id,
+            name: r.name,
+        })
+        .collect();
 
     let holidays = sqlx::query_as::<_, Holiday>(
         "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
@@ -291,16 +473,26 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
              c.active_weekdays,
              c.parent_course_id,
              c.color_code,
-             cp.scheduled_hours,
-             cp.remaining_hours
+             COALESCE(sched.hours, 0) AS scheduled_hours,
+             c.total_hours - COALESCE(sched.hours, 0) AS remaining_hours
          FROM courses c
-         JOIN course_progress cp ON cp.course_id = c.id
+         LEFT JOIN (
+             SELECT course_id, COALESCE(SUM(hours_count), 0) AS hours
+             FROM schedule_entries
+             WHERE ($2::DATE IS NULL OR lesson_date >= $2)
+               AND ($3::DATE IS NULL OR lesson_date <= $3)
+             GROUP BY course_id
+         ) sched ON sched.course_id = c.id
          LEFT JOIN classrooms cl ON cl.id = c.classroom_id
+         WHERE ($1::INT IS NULL OR c.id = $1)
          ORDER BY COALESCE(c.parent_course_id, c.id::BIGINT) ASC,
                   (c.parent_course_id IS NOT NULL) ASC,
                   c.start_date ASC,
                   c.id ASC",
     )
+    .bind(filter.course_id)
+    .bind(filter.from)
+    .bind(filter.to)
     .fetch_all(pool)
     .await?;
 
@@ -319,8 +511,14 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
              COUNT(*) AS lesson_count,
              MAX(lesson_date) AS max_lesson_date
          FROM schedule_entries
+         WHERE ($1::INT IS NULL OR course_id = $1)
+           AND ($2::DATE IS NULL OR lesson_date >= $2)
+           AND ($3::DATE IS NULL OR lesson_date <= $3)
          GROUP BY course_id",
     )
+    .bind(filter.course_id)
+    .bind(filter.from)
+    .bind(filter.to)
     .fetch_all(pool)
     .await?;
 
@@ -343,6 +541,8 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
          LEFT JOIN (
              SELECT course_id, subject_id, SUM(hours_count) AS hours
              FROM schedule_entries
+             WHERE ($2::DATE IS NULL OR lesson_date >= $2)
+               AND ($3::DATE IS NULL OR lesson_date <= $3)
              GROUP BY course_id, subject_id
          ) sched ON sched.course_id = cs.course_id AND sched.subject_id = cs.subject_id
          LEFT JOIN (
@@ -350,8 +550,12 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
              FROM employee_subjects
              GROUP BY subject_id
          ) qual ON qual.subject_id = cs.subject_id
+         WHERE ($1::INT IS NULL OR cs.course_id = $1::BIGINT)
          ORDER BY cs.course_id ASC, s.name ASC, cs.subject_id ASC",
     )
+    .bind(filter.course_id)
+    .bind(filter.from)
+    .bind(filter.to)
     .fetch_all(pool)
     .await?;
 
@@ -660,9 +864,15 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
          FROM schedule_entries se
          JOIN courses c ON c.id = se.course_id
          JOIN subjects s ON s.id = se.subject_id
+         WHERE ($1::INT IS NULL OR se.course_id = $1)
+           AND ($2::DATE IS NULL OR se.lesson_date >= $2)
+           AND ($3::DATE IS NULL OR se.lesson_date <= $3)
          GROUP BY se.employee_id, se.course_id, c.name, se.subject_id, s.name, s.category
          ORDER BY se.employee_id ASC, c.name ASC, s.name ASC",
     )
+    .bind(filter.course_id)
+    .bind(filter.from)
+    .bind(filter.to)
     .fetch_all(pool)
     .await?;
 
@@ -772,9 +982,312 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
             .then_with(|| a.name.cmp(&b.name))
     });
 
+    // --- Chart 1: Teacher Workload Distribution ---
+    let active_teachers: Vec<&ReportTeacherView> = teachers
+        .iter()
+        .filter(|t| t.total_scheduled_hours > Decimal::ZERO)
+        .collect();
+    let total_teacher_hours: Decimal = active_teachers
+        .iter()
+        .fold(Decimal::ZERO, |acc, t| acc + t.total_scheduled_hours);
+    let max_teacher_hours = active_teachers
+        .iter()
+        .map(|t| t.total_scheduled_hours)
+        .max()
+        .unwrap_or(Decimal::ZERO);
+    let avg_teacher_hours = if !active_teachers.is_empty() {
+        total_teacher_hours / Decimal::from(active_teachers.len())
+    } else {
+        Decimal::ZERO
+    };
+    let high_load_threshold = if active_teachers.len() >= 3 {
+        avg_teacher_hours * Decimal::new(15, 1) // 1.5x average
+    } else {
+        Decimal::MAX
+    };
+
+    let chart_teachers: Vec<ChartTeacherBar> = active_teachers
+        .iter()
+        .map(|t| {
+            let share_pct = if total_teacher_hours > Decimal::ZERO {
+                ((t.total_scheduled_hours / total_teacher_hours) * Decimal::from(100))
+                    .round()
+                    .to_i32()
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let bar_pct = if max_teacher_hours > Decimal::ZERO {
+                ((t.total_scheduled_hours / max_teacher_hours) * Decimal::from(100))
+                    .round()
+                    .to_i32()
+                    .unwrap_or(0)
+                    .clamp(3, 100)
+            } else {
+                0
+            };
+            let is_high_load = t.total_scheduled_hours > high_load_threshold;
+            let hours_label = format!("{}h", format_hours_compact(t.total_scheduled_hours));
+            let lesson_w = if t.total_lessons == 1 {
+                tr.t("rep.chart_lesson_word")
+            } else {
+                tr.t("rep.chart_lessons_word")
+            };
+            let course_w = if t.courses_count == 1 {
+                tr.t("rep.chart_course_word")
+            } else {
+                tr.t("rep.chart_courses_word")
+            };
+            let high_suffix = if is_high_load {
+                format!(" · {}", tr.t("rep.chart_high_load"))
+            } else {
+                String::new()
+            };
+            let tooltip = format!(
+                "{} — {} ({}%) · {} {} · {} {}{}",
+                t.full_name,
+                hours_label,
+                share_pct,
+                t.total_lessons,
+                lesson_w,
+                t.courses_count,
+                course_w,
+                high_suffix
+            );
+            ChartTeacherBar {
+                full_name: t.full_name.clone(),
+                color_code: t.color_code.clone(),
+                hours_label,
+                share_pct,
+                bar_pct,
+                is_high_load,
+                tooltip,
+            }
+        })
+        .collect();
+
+    // --- Chart 2: Classroom Utilization ---
+    let classroom_rows = sqlx::query_as::<_, ClassroomUtilRow>(
+        "SELECT
+             cl.id,
+             cl.name,
+             cl.capacity,
+             COUNT(se.id) AS lesson_count,
+             COALESCE(SUM(se.hours_count), 0) AS booked_hours
+         FROM classrooms cl
+         JOIN schedule_entries se ON se.classroom_id = cl.id
+         WHERE ($1::INT IS NULL OR se.course_id = $1)
+           AND ($2::DATE IS NULL OR se.lesson_date >= $2)
+           AND ($3::DATE IS NULL OR se.lesson_date <= $3)
+         GROUP BY cl.id, cl.name, cl.capacity
+         HAVING COALESCE(SUM(se.hours_count), 0) > 0
+         ORDER BY booked_hours DESC, lesson_count DESC, cl.name ASC",
+    )
+    .bind(filter.course_id)
+    .bind(filter.from)
+    .bind(filter.to)
+    .fetch_all(pool)
+    .await?;
+
+    let max_room_hours = classroom_rows
+        .iter()
+        .map(|r| r.booked_hours)
+        .max()
+        .unwrap_or(Decimal::ZERO);
+
+    let chart_classrooms: Vec<ChartClassroomBar> = classroom_rows
+        .into_iter()
+        .map(|r| {
+            let bar_pct = if max_room_hours > Decimal::ZERO {
+                ((r.booked_hours / max_room_hours) * Decimal::from(100))
+                    .round()
+                    .to_i32()
+                    .unwrap_or(0)
+                    .clamp(3, 100)
+            } else {
+                0
+            };
+            let hours_label = format!("{}h", format_hours_compact(r.booked_hours));
+            let lesson_w = if r.lesson_count == 1 {
+                tr.t("rep.chart_lesson_word")
+            } else {
+                tr.t("rep.chart_lessons_word")
+            };
+            let lessons_label = format!("{} {}", r.lesson_count, lesson_w);
+            let cap_part = r
+                .capacity
+                .map(|c| format!(" ({} {})", tr.t("common.cap"), c))
+                .unwrap_or_default();
+            let tooltip = format!(
+                "{}{} — {} · {}",
+                r.name, cap_part, hours_label, lessons_label
+            );
+            ChartClassroomBar {
+                name: r.name,
+                hours_label,
+                lessons_label,
+                bar_pct,
+                tooltip,
+            }
+        })
+        .collect();
+
+    // --- Chart 3: Course Progress Overview (or per-Subject Progress when filtered to 1 course) ---
+    let chart_progress_is_subject_mode = filter.course_id.is_some();
+    let chart_progress: Vec<ChartProgressBar> = if let Some(cid) = filter.course_id {
+        cs_rows
+            .iter()
+            .filter(|row| row.course_id as i32 == cid)
+            .map(|row| {
+                let target = row.required_hours;
+                let sched = row.scheduled_hours;
+                let pct = if target > Decimal::ZERO {
+                    ((sched / target) * Decimal::from(100))
+                        .round()
+                        .to_i32()
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                let bar_pct = if sched > Decimal::ZERO {
+                    pct.clamp(2, 100)
+                } else {
+                    0
+                };
+                let status = if sched > target {
+                    "over"
+                } else if target > Decimal::ZERO && sched >= target {
+                    "complete"
+                } else {
+                    "normal"
+                };
+                let sched_lbl = format_hours_compact(sched);
+                let target_lbl = format_hours_compact(target);
+                let rem = target - sched;
+                let tooltip = format!(
+                    "{} [{}] — {} / {}h ({}%) · {}: {}h",
+                    row.subject_name,
+                    row.subject_category,
+                    sched_lbl,
+                    target_lbl,
+                    pct,
+                    tr.t("rep.col_rem_h"),
+                    format_hours_compact(rem)
+                );
+                ChartProgressBar {
+                    label: row.subject_name.clone(),
+                    href: format!("/courses/{cid}"),
+                    color_code: if row.subject_category.eq_ignore_ascii_case("STAGE") {
+                        "#0d9488".to_string()
+                    } else {
+                        "#4f46e5".to_string()
+                    },
+                    scheduled_label: sched_lbl,
+                    target_label: target_lbl,
+                    pct,
+                    bar_pct,
+                    status,
+                    tooltip,
+                }
+            })
+            .collect()
+    } else {
+        courses
+            .iter()
+            .map(|c| {
+                let subj_target_sum: Decimal = cs_by_course
+                    .get(&c.id)
+                    .map(|list| {
+                        list.iter()
+                            .fold(Decimal::ZERO, |acc, s| acc + s.required_hours)
+                    })
+                    .unwrap_or(Decimal::ZERO);
+                let target = if subj_target_sum > Decimal::ZERO {
+                    subj_target_sum
+                } else {
+                    c.required_hours
+                };
+                let sched = c.scheduled_hours;
+                let pct = if target > Decimal::ZERO {
+                    ((sched / target) * Decimal::from(100))
+                        .round()
+                        .to_i32()
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                let bar_pct = if sched > Decimal::ZERO {
+                    pct.clamp(2, 100)
+                } else {
+                    0
+                };
+                let status = if sched > target {
+                    "over"
+                } else if target > Decimal::ZERO && sched >= target {
+                    "complete"
+                } else {
+                    "normal"
+                };
+                let sched_lbl = format_hours_compact(sched);
+                let target_lbl = format_hours_compact(target);
+                let rem = target - sched;
+                let tooltip = format!(
+                    "{} — {} / {}h ({}%) · {}: {}h",
+                    c.name,
+                    sched_lbl,
+                    target_lbl,
+                    pct,
+                    tr.t("rep.col_rem_h"),
+                    format_hours_compact(rem)
+                );
+                ChartProgressBar {
+                    label: c.name.clone(),
+                    href: format!("/courses/{}", c.id),
+                    color_code: c.color_code.clone(),
+                    scheduled_label: sched_lbl,
+                    target_label: target_lbl,
+                    pct,
+                    bar_pct,
+                    status,
+                    tooltip,
+                }
+            })
+            .collect()
+    };
+
+    // Build human-readable active filter summary (Italian dd-mm-yyyy)
+    let mut filter_parts: Vec<String> = Vec::new();
+    if let (Some(f), Some(t)) = (filter.from, filter.to) {
+        filter_parts.push(format!("{} → {}", format_date_it(f), format_date_it(t)));
+    } else if let Some(f) = filter.from {
+        filter_parts.push(format!("{} {}", tr.t("rep.filter_from"), format_date_it(f)));
+    } else if let Some(t) = filter.to {
+        filter_parts.push(format!("{} {}", tr.t("rep.filter_to"), format_date_it(t)));
+    }
+    if !selected_course_name.is_empty() {
+        filter_parts.push(selected_course_name.clone());
+    }
+    let has_active_filters =
+        filter.from.is_some() || filter.to.is_some() || filter.course_id.is_some();
+    let active_filter_summary = filter_parts.join(" · ");
+
     Ok(ReportsData {
         school_name,
         generated_at,
+        filter_from: filter
+            .from
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default(),
+        filter_to: filter
+            .to
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default(),
+        filter_course_id: filter.course_id.unwrap_or(0),
+        selected_course_name,
+        has_active_filters,
+        active_filter_summary,
+        filter_qs: filter.query_string(),
+        filter_courses,
         total_courses: courses.len(),
         active_courses,
         upcoming_courses,
@@ -788,6 +1301,10 @@ async fn build_reports_data(state: &AppState, tr: I18n) -> Result<ReportsData, A
         kpi_progress_label,
         kpi_warnings_count,
         kpi_missing_subjects_count,
+        chart_teachers,
+        chart_classrooms,
+        chart_progress_is_subject_mode,
+        chart_progress,
         warnings,
         courses,
         teachers,
@@ -801,14 +1318,24 @@ async fn reports_page(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Extension(tr): Extension<I18n>,
+    Query(query): Query<ReportsQuery>,
 ) -> Result<Html<String>, AppError> {
-    let data = build_reports_data(&state, tr).await?;
+    let filter = ParsedReportsFilter::from_query(&query);
+    let data = build_reports_data(&state, tr, &filter).await?;
     render_template(ReportsTemplate {
         active_nav: "reports",
         current_user: user,
         tr,
         school_name: data.school_name,
         generated_at: data.generated_at,
+        filter_from: data.filter_from,
+        filter_to: data.filter_to,
+        filter_course_id: data.filter_course_id,
+        selected_course_name: data.selected_course_name,
+        has_active_filters: data.has_active_filters,
+        active_filter_summary: data.active_filter_summary,
+        filter_qs: data.filter_qs,
+        filter_courses: data.filter_courses,
         total_courses: data.total_courses,
         active_courses: data.active_courses,
         upcoming_courses: data.upcoming_courses,
@@ -822,6 +1349,10 @@ async fn reports_page(
         kpi_progress_label: data.kpi_progress_label,
         kpi_warnings_count: data.kpi_warnings_count,
         kpi_missing_subjects_count: data.kpi_missing_subjects_count,
+        chart_teachers: data.chart_teachers,
+        chart_classrooms: data.chart_classrooms,
+        chart_progress_is_subject_mode: data.chart_progress_is_subject_mode,
+        chart_progress: data.chart_progress,
         warnings: data.warnings,
         courses: data.courses,
         teachers: data.teachers,
@@ -832,8 +1363,10 @@ async fn reports_page(
 async fn export_courses_csv(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
+    Query(query): Query<ReportsQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let data = build_reports_data(&state, tr).await?;
+    let filter = ParsedReportsFilter::from_query(&query);
+    let data = build_reports_data(&state, tr, &filter).await?;
     let today_str = format_date_it(Local::now().date_naive());
     let filename = format!("reports_courses_{today_str}.csv");
 
@@ -876,8 +1409,10 @@ async fn export_courses_csv(
 async fn export_teachers_csv(
     State(state): State<AppState>,
     Extension(tr): Extension<I18n>,
+    Query(query): Query<ReportsQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let data = build_reports_data(&state, tr).await?;
+    let filter = ParsedReportsFilter::from_query(&query);
+    let data = build_reports_data(&state, tr, &filter).await?;
     let today_str = format_date_it(Local::now().date_naive());
     let filename = format!("reports_teachers_{today_str}.csv");
 

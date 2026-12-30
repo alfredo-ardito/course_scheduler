@@ -158,6 +158,7 @@ struct MatrixEntryRow {
     id: i32,
     employee_id: i32,
     employee_name: String,
+    employee_display_name: String,
     employee_color: String,
     subject_id: i32,
     subject_name: String,
@@ -398,6 +399,7 @@ async fn build_matrix_month_grid(
              se.id,
              se.employee_id,
              e.last_name || ' ' || e.first_name AS employee_name,
+             e.first_name || ' ' || e.last_name AS employee_display_name,
              e.color_code AS employee_color,
              se.subject_id,
              s.name AS subject_name,
@@ -864,7 +866,7 @@ fn build_row_cells(
                         "sid": it.subject_id,
                         "sname": it.subject_name,
                         "eid": it.employee_id,
-                        "ename": it.employee_name,
+                        "ename": it.employee_display_name,
                         "h": it.hours_count.to_f64().unwrap_or(0.0),
                         "hs": format_hours_or_zero(it.hours_count),
                         "time": format!("{}–{}", it.start_time.format("%H:%M"), it.end_time.format("%H:%M")),
@@ -895,7 +897,7 @@ fn build_row_cells(
                         first.start_time.format("%H:%M"),
                         first.end_time.format("%H:%M"),
                         first.subject_name,
-                        first.employee_name
+                        first.employee_display_name
                     )
                 } else {
                     format!(
@@ -920,7 +922,7 @@ fn build_row_cells(
                     first.employee_id,
                     summary,
                     first.subject_name.clone(),
-                    first.employee_name.clone(),
+                    first.employee_display_name.clone(),
                 )
             } else {
                 (0, 0, 0, 0, String::new(), String::new(), String::new())

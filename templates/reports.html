@@ -5,7 +5,9 @@
 {% block content %}
 <div class="eh-print-header">
   <div style="font-size:1.15rem;font-weight:700;">{{ school_name }}</div>
-  <div style="font-size:0.9rem;color:var(--text-muted);">{{ tr.t("rep.title") }} · {{ generated_at }}</div>
+  <div style="font-size:0.9rem;color:var(--text-muted);">
+    {{ tr.t("rep.title") }} · {{ generated_at }}{% if has_active_filters %} · {{ active_filter_summary }}{% endif %}
+  </div>
 </div>
 
 <div class="page-header no-print">
@@ -14,11 +16,37 @@
     <p class="page-subtitle">{{ tr.t("rep.subtitle") }}</p>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
-    <a href="/reports/export/courses.csv" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_courses_csv") }}</a>
-    <a href="/reports/export/teachers.csv" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_teachers_csv") }}</a>
+    <a href="/reports/export/courses.csv{{ filter_qs }}" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_courses_csv") }}</a>
+    <a href="/reports/export/teachers.csv{{ filter_qs }}" class="btn btn-secondary btn-sm">{{ tr.t("rep.export_teachers_csv") }}</a>
     <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">{{ tr.t("eh.print_btn") }}</button>
   </div>
 </div>
+
+<form method="get" action="/reports" class="card rep-filter-bar no-print" aria-label="{{ tr.t("rep.title") }}">
+  <div class="rep-filter-field">
+    <label for="rep-filter-from">{{ tr.t("rep.filter_from") }}</label>
+    <input id="rep-filter-from" type="date" name="from" value="{{ filter_from }}">
+  </div>
+  <div class="rep-filter-field">
+    <label for="rep-filter-to">{{ tr.t("rep.filter_to") }}</label>
+    <input id="rep-filter-to" type="date" name="to" value="{{ filter_to }}">
+  </div>
+  <div class="rep-filter-field is-course">
+    <label for="rep-filter-course">{{ tr.t("rep.filter_course") }}</label>
+    <select id="rep-filter-course" name="course_id">
+      <option value="">{{ tr.t("rep.filter_all_courses") }}</option>
+      {% for fc in filter_courses %}
+      <option value="{{ fc.id }}" {% if filter_course_id == fc.id %}selected{% endif %}>{{ fc.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="rep-filter-actions">
+    <button type="submit" class="btn btn-primary btn-sm">{{ tr.t("rep.filter_apply") }}</button>
+    {% if has_active_filters %}
+    <a href="/reports" class="btn btn-secondary btn-sm">{{ tr.t("rep.filter_reset") }}</a>
+    {% endif %}
+  </div>
+</form>
 
 <section class="eh-kpi-grid" aria-label="{{ tr.t("rep.title") }}">
   <div class="card eh-kpi-card">
@@ -63,6 +91,10 @@
   <div class="rep-section-selector-group">
     <span class="rep-section-selector-label">{{ tr.t("rep.sections_label") }}</span>
     <label class="rep-section-chip">
+      <input type="checkbox" id="rep-toggle-charts" data-rep-section="reports-charts" checked>
+      <span>{{ tr.t("rep.sec_charts") }}</span>
+    </label>
+    <label class="rep-section-chip">
       <input type="checkbox" id="rep-toggle-warnings" data-rep-section="reports-warnings" checked>
       <span>{{ tr.t("rep.sec_warnings") }}</span>
     </label>
@@ -81,6 +113,118 @@
 <div id="rep-no-sections-msg" class="card no-print" role="status" hidden style="text-align:center;color:var(--text-muted);padding:1.75rem 1.25rem;margin-block-end:1.15rem;">
   {{ tr.t("rep.sec_empty") }}
 </div>
+
+<section id="reports-charts" aria-label="{{ tr.t("rep.charts_title") }}">
+  <div class="rep-charts-grid">
+    <article class="card rep-chart-card" aria-labelledby="chart-teacher-heading">
+      <div class="rep-chart-header">
+        <h2 id="chart-teacher-heading" class="rep-chart-title">{{ tr.t("rep.chart_teacher_title") }}</h2>
+        <span class="badge badge-neutral">{{ chart_teachers.len() }}</span>
+      </div>
+      {% if chart_teachers.is_empty() %}
+      <p class="rep-chart-empty">{{ tr.t("rep.chart_empty") }}</p>
+      {% else %}
+      <div class="rep-bar-list">
+        {% for item in chart_teachers %}
+        <div class="rep-bar-row" title="{{ item.tooltip }}">
+          <div class="rep-bar-label">
+            <span class="color-swatch" style="background:{{ item.color_code }};flex-shrink:0;" aria-hidden="true"></span>
+            <span class="rep-bar-label-text">{{ item.full_name }}</span>
+          </div>
+          <div class="rep-bar-track" role="img" aria-label="{{ item.tooltip }}">
+            <div class="rep-bar-fill {% if item.is_high_load %}is-high-load{% endif %}"
+                 style="inline-size:{{ item.bar_pct }}%;{% if !item.is_high_load %}background:{{ item.color_code }};{% endif %}"></div>
+          </div>
+          <div class="rep-bar-value">
+            <strong>{{ item.hours_label }}</strong>
+            <span class="rep-bar-sub">({{ item.share_pct }}%)</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </article>
+
+    <article class="card rep-chart-card" aria-labelledby="chart-classroom-heading">
+      <div class="rep-chart-header">
+        <h2 id="chart-classroom-heading" class="rep-chart-title">{{ tr.t("rep.chart_classroom_title") }}</h2>
+        <span class="badge badge-neutral">{{ chart_classrooms.len() }}</span>
+      </div>
+      {% if chart_classrooms.is_empty() %}
+      <p class="rep-chart-empty">{{ tr.t("rep.chart_empty") }}</p>
+      {% else %}
+      <div class="rep-bar-list">
+        {% for item in chart_classrooms %}
+        <div class="rep-bar-row" title="{{ item.tooltip }}">
+          <div class="rep-bar-label">
+            <span class="rep-bar-label-text">{{ item.name }}</span>
+          </div>
+          <div class="rep-bar-track" role="img" aria-label="{{ item.tooltip }}">
+            <div class="rep-bar-fill is-room" style="inline-size:{{ item.bar_pct }}%;"></div>
+          </div>
+          <div class="rep-bar-value">
+            <strong>{{ item.hours_label }}</strong>
+            <span class="rep-bar-sub">&middot; {{ item.lessons_label }}</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </article>
+
+    <article class="card rep-chart-card is-wide" aria-labelledby="chart-progress-heading">
+      <div class="rep-chart-header">
+        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <h2 id="chart-progress-heading" class="rep-chart-title">
+            {% if chart_progress_is_subject_mode %}{{ tr.t("rep.chart_subject_progress_title") }}{% else %}{{ tr.t("rep.chart_course_progress_title") }}{% endif %}
+          </h2>
+          {% if chart_progress_is_subject_mode && !selected_course_name.is_empty() %}
+          <span class="badge badge-primary">{{ selected_course_name }}</span>
+          {% endif %}
+        </div>
+        <div class="rep-chart-legend" aria-hidden="true">
+          <span class="rep-chart-legend-item">
+            <span class="rep-chart-legend-dot" style="background:var(--primary);"></span>
+            {{ tr.t("rep.chart_legend_scheduled") }}
+          </span>
+          <span class="rep-chart-legend-item">
+            <span class="rep-chart-legend-dot" style="background:#e2e8f0;border:1px solid #cbd5e1;"></span>
+            {{ tr.t("rep.chart_legend_target") }}
+          </span>
+          <span class="rep-chart-legend-item">
+            <span class="rep-chart-legend-dot" style="background:#dc2626;"></span>
+            {{ tr.t("rep.chart_legend_over") }}
+          </span>
+        </div>
+      </div>
+
+      {% if chart_progress.is_empty() %}
+      <p class="rep-chart-empty">
+        {% if chart_progress_is_subject_mode %}{{ tr.t("rep.chart_subjects_empty") }}{% else %}{{ tr.t("rep.chart_courses_empty") }}{% endif %}
+      </p>
+      {% else %}
+      <div class="rep-bar-list">
+        {% for item in chart_progress %}
+        <div class="rep-bar-row is-progress" title="{{ item.tooltip }}">
+          <div class="rep-bar-label">
+            <span class="color-swatch" style="background:{{ item.color_code }};flex-shrink:0;" aria-hidden="true"></span>
+            <a href="{{ item.href }}">{{ item.label }}</a>
+          </div>
+          <div class="rep-bar-track is-progress" role="img" aria-label="{{ item.tooltip }}">
+            <div class="rep-bar-fill {% if item.status == "over" %}is-over{% else if item.status == "complete" %}is-complete{% endif %}"
+                 style="inline-size:{{ item.bar_pct }}%;"></div>
+          </div>
+          <div class="rep-bar-value">
+            <strong>{{ item.scheduled_label }}</strong> / {{ item.target_label }}h
+            <span class="rep-bar-pct {% if item.status == "over" %}is-over{% else if item.status == "complete" %}is-complete{% endif %}">({{ item.pct }}%)</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </article>
+  </div>
+</section>
 
 <section id="reports-warnings" class="card rep-section" aria-labelledby="rep-warnings-heading">
   <div class="rep-section-header">

@@ -116,7 +116,6 @@
 
       {% for e in day.entries %}
       <div class="lesson-chip {% if e.has_danger_conflict %}has-conflict-danger has-any-conflict{% else if e.has_warning_conflict %}has-conflict-warning has-any-conflict{% endif %}"
-           draggable="true"
            data-entry-chip="1"
            data-entry-id="{{ e.id }}"
            data-subject-id="{{ e.subject_id }}"

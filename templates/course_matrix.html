@@ -745,10 +745,6 @@
      data-err-invalid-hours="{{ tr.t("matrix.err_invalid_hours") }}"
      data-edit-btn="{{ tr.t("common.edit") }}"
      data-delete-btn="{{ tr.t("common.delete") }}"
-     data-swap-btn="{{ tr.t("swap.btn") }}"
-     data-swap-with-this="{{ tr.t("swap.with_this") }}"
-     data-swap-with-another="{{ tr.t("swap.with_another") }}"
-     data-swap-success="{{ tr.t("swap.success") }}"
      data-shift-btn="{{ tr.t("shift.btn") }}"
      data-shift-to-here="{{ tr.t("shift.to_here") }}"
      data-shift-with-another="{{ tr.t("shift.with_another") }}"
@@ -1482,9 +1478,7 @@
         swapBannerText.textContent = '';
         return;
       }
-      const modeVerb = activeSwapSource.mode === 'shift'
-        ? (MATRIX_META.shiftBtn || 'Shift')
-        : (MATRIX_META.swapBtn || 'Swap');
+      const modeVerb = MATRIX_META.shiftBtn || 'Shift';
       swapBannerText.textContent = `${modeVerb}: ${activeSwapSource.subject} (${formatDateIt(activeSwapSource.date)} · ${activeSwapSource.time}) — ${MATRIX_META.dayHeaderHint || 'Click a day header or double-click a cell to select target.'}`;
       swapBanner.classList.add('is-visible');
     }
@@ -1913,37 +1907,6 @@
             schedStartInput.focus();
           });
 
-          const isSwapTarget = Boolean(activeSwapSource && activeSwapSource.mode === 'swap' && activeSwapSource.id !== entry.id);
-          const swapBtn = document.createElement('button');
-          swapBtn.type = 'button';
-          swapBtn.className = isSwapTarget ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-          swapBtn.textContent = isSwapTarget
-            ? `⇄ ${MATRIX_META.swapWithThis || 'Swap with this'}`
-            : `⇄ ${MATRIX_META.swapBtn || 'Swap'}`;
-          swapBtn.title = MATRIX_META.swapWithAnother || 'Swap with another lesson';
-          swapBtn.addEventListener('click', async () => {
-            if (activeSwapSource && activeSwapSource.mode === 'swap' && activeSwapSource.id !== entry.id) {
-              showAlert('day-modal-alert', '');
-              try {
-                await apiRequest('/api/schedule/swap', 'POST', {
-                  entry_a_id: activeSwapSource.id,
-                  entry_b_id: entry.id
-                });
-                activeSwapSource = null;
-                updateSwapBanner();
-                dayModal.close();
-                showAlert('matrix-alert', MATRIX_META.swapSuccess || 'Lessons swapped successfully.', 'success');
-                await refreshMatrixGridInPlace();
-              } catch (err) {
-                showAlert('day-modal-alert', err.message, 'error');
-              }
-            } else {
-              activeSwapSource = { ...entryInfo, mode: 'swap' };
-              updateSwapBanner();
-              dayModal.close();
-            }
-          });
-
           const isShiftTarget = Boolean(activeSwapSource && activeSwapSource.mode === 'shift' && activeSwapSource.id !== entry.id);
           const shiftBtn = document.createElement('button');
           shiftBtn.type = 'button';
@@ -1978,7 +1941,6 @@
           });
 
           actions.appendChild(editBtn);
-          actions.appendChild(swapBtn);
           actions.appendChild(shiftBtn);
 
           if (entry.employee_id && entry.employee_id > 0 && window.CourseShell) {
@@ -2501,16 +2463,11 @@
     const dayMenuReplaceEmpBtn = document.getElementById('day-ctx-replace-emp-btn');
     const dayMenuSwapRoomBtn = document.getElementById('day-ctx-swap-room-btn');
     const dayMenuSwapDateBtn = document.getElementById('day-ctx-swap-date-btn');
+    const dayMenuDeleteBtn = document.getElementById('day-ctx-delete-btn');
     const dayMenuDeleteLessonBtn = document.getElementById('day-ctx-delete-lesson-btn');
     let activeMatrixMenuCtx = null;
 
     if (dayMenuPopover) {
-      // Hide Calendar-only range actions inside Matrix View
-      for (const id of ['day-ctx-bulk-btn', 'day-ctx-shift-block-btn', 'day-ctx-update-times-btn', 'day-ctx-delete-btn']) {
-        const el = document.getElementById(id);
-        if (el) el.hidden = true;
-      }
-
       window.bindSharedDayContextMenuKeyboard(dayMenuPopover, document.getElementById('day-context-close'));
 
       tbody.addEventListener('contextmenu', (e) => {
@@ -2598,6 +2555,9 @@
         if (dayMenuSwapDateBtn) {
           dayMenuSwapDateBtn.hidden = !(entryCount > 0 && window.CourseShell);
         }
+        if (dayMenuDeleteBtn) {
+          dayMenuDeleteBtn.hidden = !(entryCount > 0 && window.CourseShell);
+        }
         if (dayMenuDeleteLessonBtn) {
           dayMenuDeleteLessonBtn.hidden = !(entryCount > 0);
         }
@@ -2621,12 +2581,11 @@
             preEmployeeId: ctx.preEmployeeId
           });
         } else if (action === 'replace-employee' && ctx.entryEmployeeId > 0 && window.CourseShell) {
-          window.CourseShell.openReplaceEmployeeModal({
+          await window.CourseShell.openReplaceEmployeeModal({
             employeeId: ctx.entryEmployeeId,
             subjectId: ctx.entrySubjectId || null,
             subjectName: ctx.entrySubjectName || '',
-            date: ctx.date,
-            singleDay: true
+            date: ctx.date
           });
         } else if (action === 'swap-classroom') {
           if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {
@@ -2650,6 +2609,14 @@
           await window.CourseShell?.openSwapDateModal({
             lessonId: ctx.entryId
           });
+        } else if (action === 'bulk') {
+          await window.CourseShell?.openBulkScheduleModal(ctx.date);
+        } else if (action === 'shift-block') {
+          await window.CourseShell?.openShiftBlockModal(null, ctx.date);
+        } else if (action === 'update-times') {
+          await window.CourseShell?.openUpdateTimesModal(ctx.date);
+        } else if (action === 'delete-range') {
+          await window.CourseShell?.openDeleteRangeModal(ctx.date);
         } else if (action === 'delete-lesson') {
           if (ctx.entryCount > 1 || !(ctx.entryId > 0)) {
             await openMatrixDayModal(ctx.date, {
