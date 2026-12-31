@@ -17,6 +17,7 @@ use crate::{
     audit,
     auth::AuthUser,
     errors::AppError,
+    history,
     i18n::{format_date_it, I18n},
     models::{
         AutoDistributeResponse, BulkScheduleRequest, BulkScheduleResponse, ClearScheduleResponse,
@@ -1438,6 +1439,15 @@ async fn auto_distribute_course(
         }));
     }
 
+    let before_auto_ids: HashSet<i32> = sqlx::query_scalar::<_, i32>(
+        "SELECT id FROM schedule_entries WHERE course_id = $1",
+    )
+    .bind(course_id)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+
     let holidays = sqlx::query_as::<_, Holiday>(
         "SELECT id, name, day, month, year, end_day, end_month, end_year, is_recurring, rule
          FROM holidays",
@@ -1734,6 +1744,27 @@ async fn auto_distribute_course(
     )
     .await?;
 
+    if created_entries > 0 {
+        let all_after = history::fetch_snapshots_for_course(&mut tx, course_id).await?;
+        let new_snaps: Vec<history::LessonSnapshot> = all_after
+            .into_iter()
+            .filter(|s| !before_auto_ids.contains(&s.id))
+            .collect();
+        if !new_snaps.is_empty() {
+            history::record_history(
+                &mut tx,
+                course_id,
+                Some(user.id),
+                "auto_distribute",
+                format!("Auto-Distribute ({created_entries} lessons)"),
+                format!("Distribuisci Auto ({created_entries} lezioni)"),
+                &[],
+                &new_snaps,
+            )
+            .await?;
+        }
+    }
+
     tx.commit().await?;
 
     Ok(Json(AutoDistributeResponse {
@@ -1761,6 +1792,8 @@ async fn clear_course_schedule(
         return Err(AppError::NotFound(format!("Course {course_id} not found.")));
     };
 
+    let before_clear_snaps = history::fetch_snapshots_for_course(&mut tx, course_id).await?;
+
     let result = sqlx::query("DELETE FROM schedule_entries WHERE course_id = $1")
         .bind(course_id)
         .execute(&mut *tx)
@@ -1780,6 +1813,20 @@ async fn clear_course_schedule(
         false,
     )
     .await?;
+
+    if !before_clear_snaps.is_empty() {
+        history::record_history(
+            &mut tx,
+            course_id,
+            Some(user.id),
+            "clear_calendar",
+            format!("Clear calendar ({deleted_entries} lessons)"),
+            format!("Svuota calendario ({deleted_entries} lezioni)"),
+            &before_clear_snaps,
+            &[],
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 
@@ -1945,6 +1992,7 @@ async fn bulk_schedule_course(
         .map(ToOwned::to_owned);
 
     let mut created_entries: usize = 0;
+    let mut created_ids: Vec<i32> = Vec::new();
     let mut total_hours_added = Decimal::ZERO;
     let mut skipped_holidays: usize = 0;
     let mut skipped_conflicts: usize = 0;
@@ -2142,12 +2190,13 @@ async fn bulk_schedule_course(
 
         let emp_id = chosen_emp_id.expect("chosen_emp_id must be Some when not conflicted");
 
-        sqlx::query(
+        let inserted_id: i32 = sqlx::query_scalar(
             "INSERT INTO schedule_entries (
                  course_id, employee_id, subject_id, classroom_id,
                  lesson_date, start_time, end_time, hours_count, notes
              )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id",
         )
         .bind(course_id)
         .bind(emp_id)
@@ -2158,9 +2207,10 @@ async fn bulk_schedule_course(
         .bind(end_time)
         .bind(duration_hours)
         .bind(&notes)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
 
+        created_ids.push(inserted_id);
         created_entries += 1;
         total_hours_added += duration_hours;
         current_date += Duration::days(1);
@@ -2196,6 +2246,21 @@ async fn bulk_schedule_course(
         false,
     )
     .await?;
+
+    if !created_ids.is_empty() {
+        let after_snaps = history::fetch_snapshots_by_ids(&mut tx, &created_ids).await?;
+        history::record_history(
+            &mut tx,
+            course_id,
+            Some(user.id),
+            "fill_range",
+            format!("Fill Date Range ({created_entries} lessons)"),
+            format!("Compila intervallo ({created_entries} lezioni)"),
+            &[],
+            &after_snaps,
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 
@@ -2721,6 +2786,9 @@ async fn shift_block_course(
         return Err(AppError::Conflict(conflicts.join(" | ")));
     }
 
+    let matching_ids: Vec<i32> = matching.iter().map(|e| e.id).collect();
+    let before_shift_snaps = history::fetch_snapshots_by_ids(&mut tx, &matching_ids).await?;
+
     // 2-pass GiST-safe atomic update inside transaction:
     // Pass 1: Move all affected entries to unique sentinel dates outside real schedules
     for entry in &matching {
@@ -2766,6 +2834,19 @@ async fn shift_block_course(
             "new_end": new_end
         })),
         false,
+    )
+    .await?;
+
+    let after_shift_snaps = history::fetch_snapshots_by_ids(&mut tx, &matching_ids).await?;
+    history::record_history(
+        &mut tx,
+        course_id,
+        Some(user.id),
+        "shift_block",
+        format!("Shift Block ({count} lessons, {:+}d)", payload.shift_days),
+        format!("Sposta Blocco ({count} lezioni, {:+}g)", payload.shift_days),
+        &before_shift_snaps,
+        &after_shift_snaps,
     )
     .await?;
 
@@ -2916,6 +2997,7 @@ async fn delete_range_course(
     }
 
     let ids: Vec<i32> = matched.iter().map(|r| r.id).collect();
+    let before_del_snaps = history::fetch_snapshots_by_ids(&mut tx, &ids).await?;
     let result = sqlx::query("DELETE FROM schedule_entries WHERE id = ANY($1)")
         .bind(&ids)
         .execute(&mut *tx)
@@ -2947,6 +3029,20 @@ async fn delete_range_course(
         false,
     )
     .await?;
+
+    if !before_del_snaps.is_empty() {
+        history::record_history(
+            &mut tx,
+            course_id,
+            Some(user.id),
+            "delete_range",
+            format!("Delete Range ({deleted_count} lessons)"),
+            format!("Elimina intervallo ({deleted_count} lezioni)"),
+            &before_del_snaps,
+            &[],
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 
@@ -3219,6 +3315,8 @@ async fn update_times_course(
         return Err(AppError::Conflict(conflicts.join(" | ")));
     }
 
+    let before_time_snaps = history::fetch_snapshots_by_ids(&mut tx, &exclude_ids).await?;
+
     let result = sqlx::query(
         "UPDATE schedule_entries
          SET start_time  = $1,
@@ -3259,6 +3357,24 @@ async fn update_times_course(
             "new_total_hours": new_total_hours
         })),
         false,
+    )
+    .await?;
+
+    let after_time_snaps = history::fetch_snapshots_by_ids(&mut tx, &exclude_ids).await?;
+    let time_win = format!(
+        "{}–{}",
+        payload.new_start_time.format("%H:%M"),
+        payload.new_end_time.format("%H:%M")
+    );
+    history::record_history(
+        &mut tx,
+        course_id,
+        Some(user.id),
+        "change_times",
+        format!("Change times ({time_win}, {updated_count} lessons)"),
+        format!("Cambia orari ({time_win}, {updated_count} lezioni)"),
+        &before_time_snaps,
+        &after_time_snaps,
     )
     .await?;
 
@@ -3558,6 +3674,8 @@ async fn replace_employee_course(
         return Err(AppError::Conflict(conflicts.join(" | ")));
     }
 
+    let before_rep_snaps = history::fetch_snapshots_by_ids(&mut tx, &matched_ids).await?;
+
     let result = sqlx::query(
         "UPDATE schedule_entries
          SET employee_id = $1
@@ -3591,6 +3709,19 @@ async fn replace_employee_course(
             "last_date": last_date
         })),
         false,
+    )
+    .await?;
+
+    let after_rep_snaps = history::fetch_snapshots_by_ids(&mut tx, &matched_ids).await?;
+    history::record_history(
+        &mut tx,
+        course_id,
+        Some(user.id),
+        "replace_teacher",
+        format!("Replace Teacher → {to_emp_name} ({updated_count} lessons)"),
+        format!("Sostituisci Docente → {to_emp_name} ({updated_count} lezioni)"),
+        &before_rep_snaps,
+        &after_rep_snaps,
     )
     .await?;
 

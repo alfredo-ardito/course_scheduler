@@ -293,7 +293,7 @@
   const srCurrentRoom = document.getElementById('sr-current-room');
   const srEmptyState = document.getElementById('sr-empty-state');
   const srTargetWrap = document.getElementById('sr-target-wrap');
-  const srTargetSelect = document.getElementById('sr-target-select');
+  const srTargetList = document.getElementById('sr-target-list');
   const srPreviewBox = document.getElementById('sr-preview-box');
   const srPreviewText = document.getElementById('sr-preview-text');
   const confirmSwapRoomBtn = document.getElementById('confirm-swap-classroom');
@@ -394,26 +394,49 @@
     if (e.target === swapRoomDialog) swapRoomDialog.close();
   });
 
+  function getSelectedSwapRoomRadio() {
+    return srTargetList ? srTargetList.querySelector('input[name="sr_target"]:checked') : null;
+  }
+
+  function updateSwapRoomCardClasses() {
+    if (!srTargetList) return;
+    for (const card of srTargetList.querySelectorAll('.sr-radio-card')) {
+      const radio = card.querySelector('input[name="sr_target"]');
+      card.classList.toggle('is-selected', Boolean(radio && radio.checked));
+    }
+  }
+
   function syncSwapRoomPreview() {
-    if (!activeSwapRoomCtx || !srTargetSelect || !srPreviewBox || !srPreviewText || !confirmSwapRoomBtn) return;
-    const selOpt = srTargetSelect.selectedOptions[0];
-    const targetId = parseInt(srTargetSelect.value || '0', 10);
-    if (!targetId || !selOpt) {
+    if (!activeSwapRoomCtx || !srTargetList || !srPreviewBox || !srPreviewText || !confirmSwapRoomBtn) return;
+    updateSwapRoomCardClasses();
+    const selRadio = getSelectedSwapRoomRadio();
+    const kind = selRadio?.dataset?.kind || '';
+    const targetId = parseInt(selRadio?.dataset?.targetId || '0', 10);
+    if (!kind || !targetId) {
       srPreviewBox.style.display = 'none';
       srPreviewText.textContent = '';
       confirmSwapRoomBtn.disabled = true;
+      confirmSwapRoomBtn.textContent = TOOLS_I18N.srConfirmBtn || 'Swap Classrooms';
       return;
     }
     const roomA = activeSwapRoomCtx.currentRoom || '—';
-    const roomB = selOpt.dataset.classroomName || '—';
-    srPreviewText.textContent = `${roomA} ⇄ ${roomB}`;
+    const roomB = selRadio.dataset.classroomName || '—';
+    if (kind === 'room') {
+      srPreviewText.textContent = `${roomA} → ${roomB}`;
+      confirmSwapRoomBtn.textContent = TOOLS_I18N.srMoveConfirmBtn || 'Move Classroom';
+    } else {
+      srPreviewText.textContent = `${roomA} ⇄ ${roomB}`;
+      confirmSwapRoomBtn.textContent = TOOLS_I18N.srConfirmBtn || 'Swap Classrooms';
+    }
     srPreviewBox.style.display = 'block';
     confirmSwapRoomBtn.disabled = false;
   }
 
-  srTargetSelect?.addEventListener('change', () => {
-    showAlert('swap-classroom-alert', '');
-    syncSwapRoomPreview();
+  srTargetList?.addEventListener('change', (e) => {
+    if (e.target && e.target.matches('input[name="sr_target"]')) {
+      showAlert('swap-classroom-alert', '');
+      syncSwapRoomPreview();
+    }
   });
 
   async function openSwapClassroomModal(opts = {}) {
@@ -429,6 +452,7 @@
     if (srCurrentRoom) srCurrentRoom.textContent = '…';
     if (srEmptyState) srEmptyState.style.display = 'none';
     if (srTargetWrap) srTargetWrap.style.display = 'none';
+    if (srTargetList) srTargetList.textContent = '';
     if (srPreviewBox) srPreviewBox.style.display = 'none';
     if (confirmSwapRoomBtn) {
       confirmSwapRoomBtn.disabled = true;
@@ -440,6 +464,7 @@
     try {
       const data = await apiRequest(`/api/schedule/${activeSwapRoomCtx.lessonId}/swap-classroom-candidates`, 'GET');
       const cur = data.lesson;
+      const availableRooms = Array.isArray(data.available_classrooms) ? data.available_classrooms : [];
       const candidates = Array.isArray(data.candidates) ? data.candidates : [];
       activeSwapRoomCtx.currentRoom = cur.classroom_name || '';
 
@@ -453,7 +478,7 @@
         srCurrentRoom.textContent = cur.classroom_name;
       }
 
-      if (candidates.length === 0) {
+      if (availableRooms.length === 0 && candidates.length === 0) {
         if (srEmptyState) srEmptyState.style.display = 'block';
         if (srTargetWrap) srTargetWrap.style.display = 'none';
         if (srPreviewBox) srPreviewBox.style.display = 'none';
@@ -463,32 +488,129 @@
 
       if (srEmptyState) srEmptyState.style.display = 'none';
       if (srTargetWrap) srTargetWrap.style.display = '';
-      srTargetSelect.innerHTML = '';
+      if (!srTargetList) return;
+      srTargetList.textContent = '';
 
-      const ph = document.createElement('option');
-      ph.value = '';
-      ph.textContent = TOOLS_I18N.srPlaceholder || '— Select a lesson on the same day —';
-      srTargetSelect.appendChild(ph);
-
-      const curPrefix = TOOLS_I18N.srCurrentPrefix || 'Current';
+      const availTag = TOOLS_I18N.srAvailableTag || 'Available';
+      const seatsWord = TOOLS_I18N.srSeatsWord || 'seats';
       const overlapTag = TOOLS_I18N.srOverlapTag || 'Overlapping';
 
-      for (const c of candidates) {
-        const opt = document.createElement('option');
-        opt.value = String(c.id);
-        opt.dataset.classroomName = c.classroom_name || '';
-        const ov = c.is_overlapping ? ` [${overlapTag}]` : '';
-        opt.textContent = `[${c.time_window}] ${c.course_name} — ${c.subject_name} (${c.employee_name}) · ${curPrefix}: ${c.classroom_name}${ov}`;
-        srTargetSelect.appendChild(opt);
+      if (availableRooms.length > 0) {
+        const heading = document.createElement('div');
+        heading.className = 'sr-group-heading';
+        heading.textContent = TOOLS_I18N.srGroupAvailable || 'Available Classrooms';
+        srTargetList.appendChild(heading);
+
+        for (const r of availableRooms) {
+          const card = document.createElement('label');
+          card.className = 'sr-radio-card';
+
+          const radio = document.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'sr_target';
+          radio.className = 'sr-radio-input';
+          radio.value = `room:${r.id}`;
+          radio.dataset.kind = 'room';
+          radio.dataset.targetId = String(r.id);
+          radio.dataset.classroomName = r.name || '';
+          card.appendChild(radio);
+
+          const content = document.createElement('span');
+          content.className = 'sr-card-content';
+
+          const top = document.createElement('span');
+          top.className = 'sr-card-top';
+
+          const roomName = document.createElement('span');
+          roomName.className = 'sr-card-room';
+          roomName.textContent = r.name || '';
+          top.appendChild(roomName);
+
+          const pill = document.createElement('span');
+          pill.className = 'sr-pill sr-pill-avail';
+          pill.textContent = availTag;
+          top.appendChild(pill);
+
+          content.appendChild(top);
+
+          if (r.capacity) {
+            const meta = document.createElement('span');
+            meta.className = 'sr-card-meta';
+            meta.textContent = `${r.capacity} ${seatsWord}`;
+            content.appendChild(meta);
+          }
+
+          card.appendChild(content);
+          srTargetList.appendChild(card);
+        }
       }
 
-      // Pre-select the first overlapping candidate (or first candidate if only one exists)
-      const firstOverlap = candidates.find((c) => c.is_overlapping);
-      if (firstOverlap) {
-        srTargetSelect.value = String(firstOverlap.id);
-      } else if (candidates.length === 1) {
-        srTargetSelect.value = String(candidates[0].id);
+      if (candidates.length > 0) {
+        const heading = document.createElement('div');
+        heading.className = 'sr-group-heading';
+        heading.textContent = TOOLS_I18N.srGroupScheduled || 'Swap with Scheduled Lesson';
+        srTargetList.appendChild(heading);
+
+        for (const c of candidates) {
+          const card = document.createElement('label');
+          card.className = 'sr-radio-card';
+
+          const radio = document.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'sr_target';
+          radio.className = 'sr-radio-input';
+          radio.value = `lesson:${c.id}`;
+          radio.dataset.kind = 'lesson';
+          radio.dataset.targetId = String(c.id);
+          radio.dataset.classroomName = c.classroom_name || '';
+          card.appendChild(radio);
+
+          const content = document.createElement('span');
+          content.className = 'sr-card-content';
+
+          const top = document.createElement('span');
+          top.className = 'sr-card-top';
+
+          const roomName = document.createElement('span');
+          roomName.className = 'sr-card-room';
+          roomName.textContent = c.classroom_name || '';
+          top.appendChild(roomName);
+
+          if (c.is_overlapping) {
+            const pill = document.createElement('span');
+            pill.className = 'sr-pill sr-pill-overlap';
+            pill.textContent = overlapTag;
+            top.appendChild(pill);
+          }
+
+          if (c.time_window) {
+            const timeEl = document.createElement('span');
+            timeEl.className = 'sr-card-time';
+            timeEl.textContent = String(c.time_window).replace(/\s*-\s*/, '–');
+            top.appendChild(timeEl);
+          }
+
+          content.appendChild(top);
+
+          const metaParts = [c.course_name, c.subject_name, c.employee_name].filter(Boolean);
+          if (metaParts.length > 0) {
+            const meta = document.createElement('span');
+            meta.className = 'sr-card-meta';
+            meta.textContent = metaParts.join(' · ');
+            content.appendChild(meta);
+          }
+
+          card.appendChild(content);
+          srTargetList.appendChild(card);
+        }
       }
+
+      const totalOpts = availableRooms.length + candidates.length;
+      if (totalOpts === 1) {
+        const onlyRadio = srTargetList.querySelector('input[name="sr_target"]');
+        if (onlyRadio) onlyRadio.checked = true;
+      }
+      srTargetList.scrollTop = 0;
       syncSwapRoomPreview();
     } catch (err) {
       showAlert('swap-classroom-alert', err.message, 'error');
@@ -496,23 +618,32 @@
   }
 
   confirmSwapRoomBtn?.addEventListener('click', async () => {
-    if (!activeSwapRoomCtx || !srTargetSelect) return;
-    const targetId = parseInt(srTargetSelect.value || '0', 10);
-    if (!targetId) return;
+    if (!activeSwapRoomCtx || !srTargetList) return;
+    const selRadio = getSelectedSwapRoomRadio();
+    const kind = selRadio?.dataset?.kind || '';
+    const targetId = parseInt(selRadio?.dataset?.targetId || '0', 10);
+    if (!kind || !targetId) return;
+
     showAlert('swap-classroom-alert', '');
     confirmSwapRoomBtn.disabled = true;
-    const origLabel = TOOLS_I18N.srConfirmBtn || 'Swap Classrooms';
-    confirmSwapRoomBtn.textContent = TOOLS_I18N.srSwappingBtn || 'Swapping...';
+    const isMove = kind === 'room';
+    const origLabel = isMove
+      ? (TOOLS_I18N.srMoveConfirmBtn || 'Move Classroom')
+      : (TOOLS_I18N.srConfirmBtn || 'Swap Classrooms');
+    confirmSwapRoomBtn.textContent = isMove
+      ? (TOOLS_I18N.srMovingBtn || 'Moving...')
+      : (TOOLS_I18N.srSwappingBtn || 'Swapping...');
+
+    const body = isMove
+      ? { lesson_a_id: activeSwapRoomCtx.lessonId, target_classroom_id: targetId }
+      : { lesson_a_id: activeSwapRoomCtx.lessonId, lesson_b_id: targetId };
 
     try {
-      const res = await apiRequest('/api/schedule/swap-classroom', 'POST', {
-        lesson_a_id: activeSwapRoomCtx.lessonId,
-        lesson_b_id: targetId
-      });
+      const res = await apiRequest('/api/schedule/swap-classroom', 'POST', body);
       const onSwapped = activeSwapRoomCtx.onSwapped;
       activeSwapRoomCtx = null;
       swapRoomDialog?.close();
-      showCalendarActionBanner(res.message || 'Classrooms swapped.', [], 'success');
+      showCalendarActionBanner(res.message || 'Classroom updated.', [], 'success');
       if (window.htmx) htmx.trigger(document.body, 'scheduleChanged');
       if (onSwapped) await onSwapped(res);
     } catch (err) {
@@ -955,6 +1086,9 @@
     if (isOpen && trigger) {
       positionToolbarMenuFallback(menu, trigger);
     }
+    if (isOpen && menu.id === 'toolbar-history-menu') {
+      loadCourseHistoryList();
+    }
   }, true);
 
   courseHeaderContainer?.addEventListener('keydown', (e) => {
@@ -1075,6 +1209,18 @@
       const count = clearBtn.dataset.entryCount || '0';
       clearCalMsg.textContent = `This will permanently delete all ${count} scheduled lesson(s) from this course's calendar. Existing course settings, subjects, students, and host companies will not be affected.`;
       clearCalDialog.showModal();
+      return;
+    }
+
+    const undoBtn = e.target.closest('#course-undo-btn');
+    if (undoBtn && !undoBtn.disabled) {
+      await runCourseHistoryAction('undo');
+      return;
+    }
+
+    const redoBtn = e.target.closest('#course-redo-btn');
+    if (redoBtn && !redoBtn.disabled) {
+      await runCourseHistoryAction('redo');
       return;
     }
 
@@ -2602,6 +2748,223 @@
     }
   })();
 
+  // --- Per-Course Multi-Level Undo / Redo ---
+  let courseHistoryState = {
+    can_undo: false,
+    can_redo: false,
+    undo_count: 0,
+    redo_count: 0,
+    undo_label: null,
+    redo_label: null
+  };
+  let courseHistoryBusy = false;
+  let reopenHistoryAfterHeaderSwap = false;
+
+  function isHistoryPopoverOpen() {
+    const menu = document.getElementById('toolbar-history-menu');
+    if (!menu) return false;
+    try {
+      return menu.matches(':popover-open');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function loadCourseHistoryList() {
+    const listEl = document.getElementById('course-history-list');
+    const countEl = document.getElementById('course-history-count');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const loading = document.createElement('div');
+    loading.className = 'course-history-empty';
+    loading.textContent = TOOLS_I18N.histLoading || 'Loading...';
+    listEl.appendChild(loading);
+
+    try {
+      const data = await apiRequest(`/courses/${COURSE_ID}/history`, 'GET');
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (countEl) {
+        countEl.textContent = items.length > 0 ? String(items.length) : '';
+      }
+      listEl.innerHTML = '';
+      if (items.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'course-history-empty';
+        empty.textContent = TOOLS_I18N.histEmpty || 'No history recorded yet for this course.';
+        listEl.appendChild(empty);
+        return;
+      }
+
+      const undoneBadgeLabel = TOOLS_I18N.histStatusUndone || 'Undone';
+      for (const item of items) {
+        const row = document.createElement('div');
+        const isUndone = item.status === 'undone';
+        row.className = `course-history-row${isUndone ? ' is-undone' : ''}`;
+
+        const top = document.createElement('div');
+        top.className = 'course-history-row-top';
+
+        const desc = document.createElement('span');
+        desc.className = 'course-history-desc';
+        desc.textContent = item.label || item.description_en || item.action_type;
+        top.appendChild(desc);
+
+        if (isUndone) {
+          const pill = document.createElement('span');
+          pill.className = 'course-history-pill';
+          pill.textContent = undoneBadgeLabel;
+          top.appendChild(pill);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'course-history-meta';
+        const parts = [];
+        if (item.user_name) parts.push(item.user_name);
+        if (item.created_at_short) parts.push(item.created_at_short);
+        meta.textContent = parts.join(' · ');
+        if (item.created_at_full) meta.title = item.created_at_full;
+
+        row.appendChild(top);
+        row.appendChild(meta);
+        listEl.appendChild(row);
+      }
+    } catch (err) {
+      listEl.innerHTML = '';
+      const errEl = document.createElement('div');
+      errEl.className = 'course-history-empty';
+      errEl.style.color = 'var(--danger)';
+      errEl.textContent = err.message || 'Failed to load history.';
+      listEl.appendChild(errEl);
+    }
+  }
+
+  function applyCourseHistoryUI() {
+    const undoBtn = document.getElementById('course-undo-btn');
+    const redoBtn = document.getElementById('course-redo-btn');
+    if (undoBtn) {
+      const canUndo = Boolean(courseHistoryState.can_undo) && !courseHistoryBusy;
+      undoBtn.disabled = !canUndo;
+      if (courseHistoryState.can_undo && courseHistoryState.undo_label) {
+        undoBtn.title = (TOOLS_I18N.histUndoTpl || 'Undo: {label} (Ctrl+Z)').replace(
+          '{label}',
+          courseHistoryState.undo_label
+        );
+      } else {
+        undoBtn.title = TOOLS_I18N.histUndoEmpty || 'Nothing to undo';
+      }
+    }
+    if (redoBtn) {
+      const canRedo = Boolean(courseHistoryState.can_redo) && !courseHistoryBusy;
+      redoBtn.disabled = !canRedo;
+      if (courseHistoryState.can_redo && courseHistoryState.redo_label) {
+        redoBtn.title = (TOOLS_I18N.histRedoTpl || 'Redo: {label} (Ctrl+Shift+Z)').replace(
+          '{label}',
+          courseHistoryState.redo_label
+        );
+      } else {
+        redoBtn.title = TOOLS_I18N.histRedoEmpty || 'Nothing to redo';
+      }
+    }
+  }
+
+  async function refreshCourseHistoryStatus() {
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/history/status`, 'GET');
+      if (res && typeof res === 'object') {
+        courseHistoryState = res;
+      }
+    } catch (_) {
+      // Keep last known state on transient network errors
+    } finally {
+      applyCourseHistoryUI();
+    }
+  }
+
+  async function runCourseHistoryAction(direction) {
+    if (courseHistoryBusy) return;
+    if (direction === 'undo' && !courseHistoryState.can_undo) return;
+    if (direction === 'redo' && !courseHistoryState.can_redo) return;
+
+    courseHistoryBusy = true;
+    reopenHistoryAfterHeaderSwap = isHistoryPopoverOpen();
+    applyCourseHistoryUI();
+    try {
+      const res = await apiRequest(`/api/courses/${COURSE_ID}/${direction}`, 'POST');
+      if (res && res.status) {
+        courseHistoryState = res.status;
+      }
+      showCalendarActionBanner(res?.message || '', [], 'success');
+      if (window.htmx) {
+        htmx.trigger(document.body, 'scheduleChanged');
+      } else {
+        location.reload();
+      }
+      notifySubjectsDropdownRefresh();
+      if (isHistoryPopoverOpen()) {
+        loadCourseHistoryList();
+      }
+    } catch (err) {
+      reopenHistoryAfterHeaderSwap = false;
+      showCalendarActionBanner(err.message || 'Undo/Redo failed.', [], 'error');
+      await refreshCourseHistoryStatus();
+    } finally {
+      courseHistoryBusy = false;
+      applyCourseHistoryUI();
+    }
+  }
+
+  document.body.addEventListener('scheduleChanged', () => {
+    refreshCourseHistoryStatus();
+    if (isHistoryPopoverOpen()) loadCourseHistoryList();
+  });
+  document.body.addEventListener('matrixCellChanged', () => {
+    refreshCourseHistoryStatus();
+    if (isHistoryPopoverOpen()) loadCourseHistoryList();
+  });
+  document.body.addEventListener('htmx:afterSwap', (e) => {
+    if (e.detail?.target?.id === 'course-header-container') {
+      applyCourseHistoryUI();
+      if (reopenHistoryAfterHeaderSwap) {
+        reopenHistoryAfterHeaderSwap = false;
+        const menu = document.getElementById('toolbar-history-menu');
+        if (menu && typeof menu.showPopover === 'function') {
+          try {
+            menu.showPopover();
+          } catch (_) {}
+        }
+      }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    const key = (e.key || '').toLowerCase();
+    const isUndo = key === 'z' && !e.shiftKey;
+    const isRedo = (key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey);
+    if (!isUndo && !isRedo) return;
+
+    // Never hijack typing in inputs/selects/textareas or when any modal dialog is open
+    const target = e.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    if (document.querySelector('dialog[open]')) {
+      return;
+    }
+
+    if (isUndo && courseHistoryState.can_undo) {
+      e.preventDefault();
+      runCourseHistoryAction('undo');
+    } else if (isRedo && courseHistoryState.can_redo) {
+      e.preventDefault();
+      runCourseHistoryAction('redo');
+    }
+  });
+
+  refreshCourseHistoryStatus();
+
   window.CourseShell = {
     getDefaults: () => ({ ...state }),
     showBanner: showCalendarActionBanner,
@@ -2615,6 +2978,9 @@
     openDeleteLessonModal,
     openSwapClassroomModal,
     openSwapDateModal,
+    refreshHistoryStatus: refreshCourseHistoryStatus,
+    undo: () => runCourseHistoryAction('undo'),
+    redo: () => runCourseHistoryAction('redo'),
     getI18n: () => ({ ...TOOLS_I18N })
   };
 })();

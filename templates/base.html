@@ -1380,6 +1380,147 @@
     .day-lesson-actions .btn {
       white-space: nowrap;
     }
+
+    /* Swap Classroom responsive radio-card list */
+    #swap-classroom-dialog .dialog-body {
+      overflow-x: hidden;
+    }
+    #swap-classroom-current-box,
+    #sr-preview-box {
+      min-inline-size: 0;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .sr-field-label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-block-end: 0.15rem;
+    }
+    .sr-card-list {
+      max-height: 240px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      padding: 0.15rem 0.2rem 0.2rem 0.15rem;
+      min-inline-size: 0;
+    }
+    .sr-group-heading {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.045em;
+      color: var(--text-muted);
+      padding: 0.25rem 0.1rem 0.05rem;
+      margin-block-start: 0.25rem;
+    }
+    .sr-group-heading:first-child {
+      margin-block-start: 0;
+    }
+    .sr-card-list .sr-radio-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.55rem;
+      padding: 0.6rem 0.75rem;
+      border: 1.5px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--surface);
+      font-size: 0.85rem;
+      font-weight: 400;
+      color: var(--text);
+      cursor: pointer;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .sr-card-list .sr-radio-card:hover {
+      border-color: var(--primary);
+      background: var(--surface-muted);
+    }
+    .sr-card-list .sr-radio-card:focus-within {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+    .sr-card-list .sr-radio-card.is-selected,
+    .sr-card-list .sr-radio-card:has(input[type="radio"]:checked) {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    .sr-radio-input {
+      flex-shrink: 0;
+      margin: 0.18rem 0 0;
+      accent-color: var(--primary);
+      inline-size: 0.95rem;
+      block-size: 0.95rem;
+      cursor: pointer;
+    }
+    .sr-card-content {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.22rem;
+    }
+    .sr-card-top {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.3rem 0.45rem;
+      min-inline-size: 0;
+    }
+    .sr-card-room {
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--text);
+      line-height: 1.25;
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .sr-card-time {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin-inline-start: auto;
+    }
+    .sr-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.08rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      line-height: 1.35;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .sr-pill-avail {
+      background: var(--success-soft);
+      color: var(--success);
+      border-color: #a7f3d0;
+    }
+    .sr-pill-overlap {
+      background: var(--warning-soft);
+      color: var(--warning);
+      border-color: var(--warning-border);
+    }
+    .sr-card-meta {
+      font-size: 0.8rem;
+      line-height: 1.35;
+      color: var(--text-muted);
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
     dialog:modal {
       overscroll-behavior: contain;
     }
@@ -3414,6 +3555,102 @@
     }
     .rep-section-hidden {
       display: none !important;
+    }
+
+    /* Per-Course Undo / Redo Toolbar Controls */
+    .course-history-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .course-history-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      white-space: nowrap;
+    }
+    .course-history-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    .course-history-popover {
+      min-inline-size: 310px;
+      max-inline-size: min(380px, 92vw);
+      padding: 0;
+      overflow: hidden;
+    }
+    .course-history-popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.55rem 0.8rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .course-history-popover-count {
+      font-variant-numeric: tabular-nums;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+    .course-history-popover-list {
+      max-block-size: 320px;
+      overflow-y: auto;
+      padding: 0.35rem 0;
+    }
+    .course-history-row {
+      padding: 0.48rem 0.8rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0.16rem;
+    }
+    .course-history-row:last-child {
+      border-bottom: 0;
+    }
+    .course-history-row.is-undone {
+      opacity: 0.62;
+      font-style: italic;
+      background: #f8fafc;
+    }
+    .course-history-row-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .course-history-desc {
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+    }
+    .course-history-pill {
+      flex-shrink: 0;
+      font-style: normal;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 0.1rem 0.42rem;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .course-history-meta {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .course-history-empty {
+      padding: 0.9rem 0.85rem;
+      font-size: 0.83rem;
+      color: var(--text-muted);
+      text-align: center;
     }
 
     /* Reports Filter Bar & Zero-Dependency Visual Charts */

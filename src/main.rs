@@ -3,6 +3,7 @@ mod auth;
 mod conflicts;
 mod email;
 mod errors;
+mod history;
 mod holiday_rules;
 mod i18n;
 mod ical;
@@ -88,6 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     routes::holidays::ensure_rule_schema(&pool).await?;
     routes::courses::ensure_course_subjects_schema(&pool).await?;
     email::ensure_schema(&pool).await?;
+    history::ensure_schema(&pool).await?;
     auth::spawn_expired_token_cleanup_task(pool.clone(), rate_limiter.clone());
 
     let cookie_secure = parse_cookie_secure();
@@ -121,6 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::backup::router())
         .merge(audit::router())
         .merge(email::router())
+        .merge(history::router())
         .merge(ical::router())
         .merge(routes::api_router())
         .merge(auth::protected_router())

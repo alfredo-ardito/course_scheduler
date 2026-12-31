@@ -1,4 +1,4 @@
-# Course & Timetable Scheduler (`course-scheduler` v1.3.0)
+# Course & Timetable Scheduler (`course-scheduler` v1.4.0)
 
 A fast, self-hosted **Course & Timetable Scheduler** built with **Rust** (**Axum 0.8**, **SQLx 0.8**, **Askama 0.12**, **HTMX**, and **PostgreSQL 16**). Designed for training institutes and vocational academies managing courses, classroom & stage/internship hours, instructors, classrooms, students, and host companies.
 
@@ -10,7 +10,7 @@ A fast, self-hosted **Course & Timetable Scheduler** built with **Rust** (**Axum
 - **Bilingual Interface (`IT` / `EN`):** Instant language switcher with per-user saved language preference (`users.preferred_language`) and Italian `dd-mm-yyyy` user-facing date formatting.
 - **Smart Scheduling & Conflict Detection:**
   - Real-time **Instructor**, **Classroom**, **Course/Group**, and **Holiday** conflict warnings plus hour-cap indicators (`Near Cap` / `Overload`) and exact-duplicate lesson prevention.
-  - Course-scoped **Auto-Distribute** based on per-course assigned subject hours (`course_subjects.target_hours`), **Fill Date Range**, **Shift Course Start**, **Shift Block**, **Bulk Update Times**, **Replace Teacher / Tutor** (with subject qualification filter & soft warning), **Swap Classroom**, **Swap Date**, and **Course Cloning**.
+  - Course-scoped **Auto-Distribute** based on per-course assigned subject hours (`course_subjects.required_hours`), **Fill Date Range**, **Shift Course Start**, **Shift Block**, **Bulk Update Times**, **Replace Teacher / Tutor** (with subject qualification filter & soft warning), **Swap / Move Classroom** (free rooms or same-day swaps via responsive radio-card picker), **Swap Date** (with instant search filter), **Multi-Level Undo / Redo & History** (`course_history` snapshot stack with `Ctrl+Z` / `Ctrl+Y`), and **Course Cloning**.
   - Configurable **Movable Holiday Rules** (fixed annual, one-off/range, Easter/Easter offset, and local feast weekday/offset rules).
 - **Exports, Printing & Email:**
   - One-click **iCal (`.ics`)** download or direct email attachment for courses, staff, and students.
@@ -109,7 +109,7 @@ chmod 600 .env
    ```
    Expected response:
    ```json
-   {"db":"connected","status":"ok","version":"1.3.0"}
+   {"db":"connected","status":"ok","version":"1.4.0"}
    ```
 
 > **Schema Initialization & Migrations:** On first PostgreSQL initialization, `db/init.sql` is automatically executed by the `postgres:16-alpine` container (`/docker-entrypoint-initdb.d/init.sql`). On every application startup, `src/main.rs` also runs idempotent Rust schema-migration helpers (`ensure_schema` / `ensure_*_columns`), automatically adding any newly introduced tables or columns to existing databases.

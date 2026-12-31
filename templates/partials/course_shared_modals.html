@@ -83,10 +83,8 @@
     </div>
 
     <div id="sr-target-wrap" class="field" style="display:none;">
-      <label for="sr-target-select">{{ tr.t("swap_room.target_label") }} <span aria-hidden="true">*</span></label>
-      <select id="sr-target-select" autocomplete="off">
-        <option value="">{{ tr.t("swap_room.select_placeholder") }}</option>
-      </select>
+      <div id="sr-target-label" class="sr-field-label">{{ tr.t("swap_room.target_label") }} <span aria-hidden="true">*</span></div>
+      <div id="sr-target-list" class="sr-card-list" role="radiogroup" aria-labelledby="sr-target-label"></div>
     </div>
 
     <div id="sr-preview-box" class="card" style="margin-top:0.85rem;padding:0.7rem 0.9rem;background:#eff6ff;border-color:#bfdbfe;display:none;">
@@ -692,12 +690,25 @@
      data-dl-msg-suffix="{{ tr.t("lesson.delete_msg_suffix") }}"
      data-sr-btn="{{ tr.t("swap_room.btn") }}"
      data-sr-placeholder="{{ tr.t("swap_room.select_placeholder") }}"
+     data-sr-group-available="{{ tr.t("swap_room.group_available") }}"
+     data-sr-group-scheduled="{{ tr.t("swap_room.group_scheduled") }}"
+     data-sr-available-tag="{{ tr.t("swap_room.available_tag") }}"
+     data-sr-seats-word="{{ tr.t("avail.seats") }}"
      data-sr-current-prefix="{{ tr.t("swap_room.current_prefix") }}"
      data-sr-overlap-tag="{{ tr.t("swap_room.overlap_tag") }}"
      data-sr-confirm-btn="{{ tr.t("swap_room.confirm_btn") }}"
+     data-sr-move-confirm-btn="{{ tr.t("swap_room.move_confirm_btn") }}"
      data-sr-swapping-btn="{{ tr.t("swap_room.swapping_btn") }}"
+     data-sr-moving-btn="{{ tr.t("swap_room.moving_btn") }}"
      data-sd-btn="{{ tr.t("swap_date.btn") }}"
      data-sd-placeholder="{{ tr.t("swap_date.select_placeholder") }}"
      data-sd-no-matches="{{ tr.t("swap_date.no_matches") }}"
      data-sd-confirm-btn="{{ tr.t("swap_date.confirm_btn") }}"
-     data-sd-swapping-btn="{{ tr.t("swap_date.swapping_btn") }}"></div>
+     data-sd-swapping-btn="{{ tr.t("swap_date.swapping_btn") }}"
+     data-hist-undo-empty="{{ tr.t("history.undo_empty") }}"
+     data-hist-redo-empty="{{ tr.t("history.redo_empty") }}"
+     data-hist-undo-tpl="{{ tr.t("history.undo_tooltip_tpl") }}"
+     data-hist-redo-tpl="{{ tr.t("history.redo_tooltip_tpl") }}"
+     data-hist-empty="{{ tr.t("history.empty") }}"
+     data-hist-status-undone="{{ tr.t("history.status_undone") }}"
+     data-hist-loading="{{ tr.t("history.loading") }}"></div>

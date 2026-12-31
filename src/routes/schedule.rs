@@ -18,6 +18,7 @@ use crate::{
     auth::AuthUser,
     conflicts::{self, CandidateLesson, ConflictCheckResponse},
     errors::AppError,
+    history::{self, LessonSnapshot},
     i18n::{format_date_it, I18n},
     models::{
         AvailabilityQuery, AvailabilityResponse, CheckConflictsQuery, Classroom,
@@ -457,6 +458,24 @@ async fn create_schedule_entry(
         )
         .await?;
 
+        let date_it = format_date_it(entry.lesson_date);
+        let time_str = format!(
+            "{}–{}",
+            entry.start_time.format("%H:%M"),
+            entry.end_time.format("%H:%M")
+        );
+        history::record_history(
+            &mut tx,
+            entry.course_id,
+            Some(user.id),
+            "add_lesson",
+            format!("Add lesson ({date_it} {time_str})"),
+            format!("Aggiungi lezione ({date_it} {time_str})"),
+            &[],
+            &[LessonSnapshot::from(&entry)],
+        )
+        .await?;
+
         tx.commit().await?;
         return Ok((
             StatusCode::CREATED,
@@ -513,6 +532,9 @@ async fn create_schedule_entry(
             return Err(AppError::Conflict(overwrite_conflicts.join(" | ")));
         }
 
+        let before_overlap_snaps: Vec<LessonSnapshot> =
+            overlapping.iter().map(LessonSnapshot::from).collect();
+
         let replaced_count = if !overlap_ids.is_empty() {
             sqlx::query("DELETE FROM schedule_entries WHERE id = ANY($1)")
                 .bind(&overlap_ids)
@@ -561,6 +583,19 @@ async fn create_schedule_entry(
             Some(json!({ "replaced_ids": overlap_ids, "replaced_count": replaced_count })),
             serde_json::to_value(&entry).ok(),
             false,
+        )
+        .await?;
+
+        let date_it = format_date_it(entry.lesson_date);
+        history::record_history(
+            &mut tx,
+            entry.course_id,
+            Some(user.id),
+            "add_lesson",
+            format!("Overwrite lesson ({date_it})"),
+            format!("Sovrascrivi lezione ({date_it})"),
+            &before_overlap_snaps,
+            &[LessonSnapshot::from(&entry)],
         )
         .await?;
 
@@ -679,6 +714,9 @@ async fn create_schedule_entry(
             return Err(AppError::Conflict(shift_conflicts.join(" | ")));
         }
 
+        let shift_ids: Vec<i32> = shift_entries.iter().map(|e| e.id).collect();
+        let before_shift_snaps = history::fetch_snapshots_by_ids(&mut tx, &shift_ids).await?;
+
         // 2-pass GiST-safe update for all shifted entries
         for entry in &shift_entries {
             sqlx::query(
@@ -740,6 +778,22 @@ async fn create_schedule_entry(
                 "shifted_count": shift_entries.len()
             })),
             false,
+        )
+        .await?;
+
+        let mut after_shift_ids = shift_ids;
+        after_shift_ids.push(entry.id);
+        let after_shift_snaps = history::fetch_snapshots_by_ids(&mut tx, &after_shift_ids).await?;
+        let date_it = format_date_it(entry.lesson_date);
+        history::record_history(
+            &mut tx,
+            entry.course_id,
+            Some(user.id),
+            "add_lesson",
+            format!("Insert & shift right ({date_it}, {} shifted)", shift_entries.len()),
+            format!("Inserisci e sposta a destra ({date_it}, {} spostate)", shift_entries.len()),
+            &before_shift_snaps,
+            &after_shift_snaps,
         )
         .await?;
 
@@ -931,6 +985,19 @@ async fn update_schedule_entry(
     )
     .await?;
 
+    let date_it = format_date_it(updated.lesson_date);
+    history::record_history(
+        &mut tx,
+        updated.course_id,
+        Some(user.id),
+        "edit_lesson",
+        format!("Edit lesson ({date_it})"),
+        format!("Modifica lezione ({date_it})"),
+        &[LessonSnapshot::from(&existing)],
+        &[LessonSnapshot::from(&updated)],
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(CreateScheduleOutcome {
@@ -976,6 +1043,19 @@ async fn delete_schedule_entry(
         serde_json::to_value(&deleted).ok(),
         None,
         false,
+    )
+    .await?;
+
+    let date_it = format_date_it(deleted.lesson_date);
+    history::record_history(
+        &mut tx,
+        deleted.course_id,
+        Some(user.id),
+        "delete_lesson",
+        format!("Delete lesson ({date_it})"),
+        format!("Elimina lezione ({date_it})"),
+        &[LessonSnapshot::from(&deleted)],
+        &[],
     )
     .await?;
 
@@ -1457,6 +1537,20 @@ async fn swap_schedule_entries(
     )
     .await?;
 
+    let date_a_it = format_date_it(entry_a.lesson_date);
+    let date_b_it = format_date_it(entry_b.lesson_date);
+    history::record_history(
+        &mut tx,
+        entry_a.course_id,
+        Some(user.id),
+        "swap_date",
+        format!("Swap lessons ({date_a_it} ⇄ {date_b_it})"),
+        format!("Scambia lezioni ({date_a_it} ⇄ {date_b_it})"),
+        &[LessonSnapshot::from(&entry_a), LessonSnapshot::from(&entry_b)],
+        &[LessonSnapshot::from(&updated_a), LessonSnapshot::from(&updated_b)],
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(SwapScheduleResponse {
@@ -1760,6 +1854,9 @@ async fn shift_schedule_entries(
         return Err(AppError::Conflict(conflicts.join(" | ")));
     }
 
+    let slice_ids: Vec<i32> = slice.iter().map(|e| e.id).collect();
+    let before_ripple_snaps = history::fetch_snapshots_by_ids(&mut tx, &slice_ids).await?;
+
     // 2-pass GiST-safe atomic update inside transaction:
     // Pass 1: Move all affected entries to unique sentinel dates outside real schedules
     for entry in slice {
@@ -1818,6 +1915,19 @@ async fn shift_schedule_entries(
     )
     .await?;
 
+    let after_ripple_snaps = history::fetch_snapshots_by_ids(&mut tx, &slice_ids).await?;
+    history::record_history(
+        &mut tx,
+        source_course_id,
+        Some(user.id),
+        "shift_block",
+        format!("Shift {} lesson(s)", changes.len()),
+        format!("Slitta {} lezione/i", changes.len()),
+        &before_ripple_snaps,
+        &after_ripple_snaps,
+    )
+    .await?;
+
     tx.commit().await?;
 
     Ok(Json(ShiftScheduleResponse {
@@ -1832,6 +1942,7 @@ async fn shift_schedule_entries(
 #[derive(Debug, FromRow)]
 struct SwapClassroomLessonRow {
     id: i32,
+    course_id: i32,
     course_name: String,
     subject_name: String,
     employee_name: String,
@@ -1855,9 +1966,17 @@ struct SwapClassroomLessonInfo {
     is_overlapping: bool,
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct AvailableClassroomOption {
+    id: i32,
+    name: String,
+    capacity: Option<i32>,
+}
+
 #[derive(Debug, Serialize)]
 struct SwapClassroomCandidatesResponse {
     lesson: SwapClassroomLessonInfo,
+    available_classrooms: Vec<AvailableClassroomOption>,
     candidates: Vec<SwapClassroomLessonInfo>,
 }
 
@@ -1868,6 +1987,7 @@ async fn get_swap_classroom_candidates(
     let lesson_row = sqlx::query_as::<_, SwapClassroomLessonRow>(
         "SELECT
              se.id,
+             se.course_id,
              c.name AS course_name,
              s.name AS subject_name,
              e.first_name || ' ' || e.last_name AS employee_name,
@@ -1891,6 +2011,7 @@ async fn get_swap_classroom_candidates(
     let other_rows = sqlx::query_as::<_, SwapClassroomLessonRow>(
         "SELECT
              se.id,
+             se.course_id,
              c.name AS course_name,
              s.name AS subject_name,
              e.first_name || ' ' || e.last_name AS employee_name,
@@ -1916,6 +2037,27 @@ async fn get_swap_classroom_candidates(
     .bind(lesson_row.lesson_date)
     .bind(lesson_row.id)
     .bind(lesson_row.classroom_id)
+    .bind(lesson_row.start_time)
+    .bind(lesson_row.end_time)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let available_classrooms = sqlx::query_as::<_, AvailableClassroomOption>(
+        "SELECT cl.id, cl.name, cl.capacity
+         FROM classrooms cl
+         WHERE cl.id <> $1
+           AND NOT EXISTS (
+               SELECT 1
+               FROM schedule_entries se
+               WHERE se.classroom_id = cl.id
+                 AND se.lesson_date = $2
+                 AND se.start_time < $4
+                 AND se.end_time > $3
+           )
+         ORDER BY cl.name ASC, cl.id ASC",
+    )
+    .bind(lesson_row.classroom_id)
+    .bind(lesson_row.lesson_date)
     .bind(lesson_row.start_time)
     .bind(lesson_row.end_time)
     .fetch_all(&state.pool)
@@ -1948,6 +2090,7 @@ async fn get_swap_classroom_candidates(
 
     Ok(Json(SwapClassroomCandidatesResponse {
         lesson: to_info(&lesson_row, false),
+        available_classrooms,
         candidates,
     }))
 }
@@ -1955,14 +2098,18 @@ async fn get_swap_classroom_candidates(
 #[derive(Debug, Deserialize)]
 struct SwapClassroomRequest {
     lesson_a_id: i32,
-    lesson_b_id: i32,
+    #[serde(default, alias = "target_lesson_id")]
+    lesson_b_id: Option<i32>,
+    #[serde(default)]
+    target_classroom_id: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
 struct SwapClassroomResponse {
     ok: bool,
+    mode: &'static str,
     lesson_a_id: i32,
-    lesson_b_id: i32,
+    lesson_b_id: Option<i32>,
     classroom_a_old: String,
     classroom_b_old: String,
     message: String,
@@ -1974,24 +2121,167 @@ async fn swap_lesson_classrooms(
     Extension(tr): Extension<I18n>,
     Json(payload): Json<SwapClassroomRequest>,
 ) -> Result<Json<SwapClassroomResponse>, AppError> {
-    if payload.lesson_a_id <= 0
-        || payload.lesson_b_id <= 0
-        || payload.lesson_a_id == payload.lesson_b_id
-    {
+    if payload.lesson_a_id <= 0 {
         return Err(AppError::BadRequest(
             tr.t("swap_room.same_lesson").to_string(),
         ));
     }
 
+    // Mode 1: Move single lesson into an available/free classroom
+    if let Some(target_room_id) = payload.target_classroom_id.filter(|&id| id > 0) {
+        let mut tx = state.pool.begin().await?;
+
+        let lesson_a = sqlx::query_as::<_, SwapClassroomLessonRow>(
+            "SELECT
+                 se.id,
+                 se.course_id,
+                 c.name AS course_name,
+                 s.name AS subject_name,
+                 e.first_name || ' ' || e.last_name AS employee_name,
+                 se.classroom_id,
+                 cl.name AS classroom_name,
+                 se.lesson_date,
+                 se.start_time,
+                 se.end_time
+             FROM schedule_entries se
+             JOIN courses c ON c.id = se.course_id
+             JOIN subjects s ON s.id = se.subject_id
+             JOIN employees e ON e.id = se.employee_id
+             JOIN classrooms cl ON cl.id = se.classroom_id
+             WHERE se.id = $1
+             FOR UPDATE OF se",
+        )
+        .bind(payload.lesson_a_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_a_id))
+        })?;
+
+        if target_room_id == lesson_a.classroom_id {
+            return Err(AppError::BadRequest(
+                tr.t("swap_room.same_classroom").to_string(),
+            ));
+        }
+
+        let target_room_name: String =
+            sqlx::query_scalar("SELECT name FROM classrooms WHERE id = $1")
+                .bind(target_room_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| {
+                    AppError::NotFound(format!("Classroom {target_room_id} not found."))
+                })?;
+
+        // Re-verify inside the transaction that target_room_id has no overlapping lesson
+        let conflicting_entry: Option<i32> = sqlx::query_scalar(
+            "SELECT se.id
+             FROM schedule_entries se
+             WHERE se.classroom_id = $1
+               AND se.lesson_date = $2
+               AND se.start_time < $4
+               AND se.end_time > $3
+               AND se.id <> $5
+             LIMIT 1",
+        )
+        .bind(target_room_id)
+        .bind(lesson_a.lesson_date)
+        .bind(lesson_a.start_time)
+        .bind(lesson_a.end_time)
+        .bind(lesson_a.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if conflicting_entry.is_some() {
+            return Err(AppError::Conflict(
+                tr.t("swap_room.room_now_busy").to_string(),
+            ));
+        }
+
+        let before_snaps = history::fetch_snapshots_by_ids(&mut tx, &[lesson_a.id]).await?;
+
+        sqlx::query("UPDATE schedule_entries SET classroom_id = $1 WHERE id = $2")
+            .bind(target_room_id)
+            .bind(lesson_a.id)
+            .execute(&mut *tx)
+            .await?;
+
+        let date_it = format_date_it(lesson_a.lesson_date);
+        audit::log_event(
+            &mut *tx,
+            Some(&user),
+            "MOVE_CLASSROOM",
+            "schedule_entry",
+            Some(&lesson_a.id.to_string()),
+            &format!(
+                "Moved lesson #{} ({}) on {} to free classroom: {} → {}",
+                lesson_a.id,
+                lesson_a.course_name,
+                date_it,
+                lesson_a.classroom_name,
+                target_room_name
+            ),
+            Some(json!({
+                "lesson_id": lesson_a.id,
+                "classroom_id": lesson_a.classroom_id,
+                "classroom_name": lesson_a.classroom_name
+            })),
+            Some(json!({
+                "lesson_id": lesson_a.id,
+                "classroom_id": target_room_id,
+                "classroom_name": target_room_name
+            })),
+            false,
+        )
+        .await?;
+
+        let after_snaps = history::fetch_snapshots_by_ids(&mut tx, &[lesson_a.id]).await?;
+        history::record_history(
+            &mut tx,
+            lesson_a.course_id,
+            Some(user.id),
+            "move_classroom",
+            format!("Move Classroom ({} → {})", lesson_a.classroom_name, target_room_name),
+            format!("Sposta Aula ({} → {})", lesson_a.classroom_name, target_room_name),
+            &before_snaps,
+            &after_snaps,
+        )
+        .await?;
+
+        tx.commit().await?;
+
+        let message = tr
+            .t("swap_room.move_success_tpl")
+            .replace("{a}", &lesson_a.classroom_name)
+            .replace("{b}", &target_room_name);
+
+        return Ok(Json(SwapClassroomResponse {
+            ok: true,
+            mode: "move",
+            lesson_a_id: lesson_a.id,
+            lesson_b_id: None,
+            classroom_a_old: lesson_a.classroom_name,
+            classroom_b_old: target_room_name,
+            message,
+        }));
+    }
+
+    // Mode 2: Exchange classrooms between two scheduled lessons
+    let lesson_b_id = payload
+        .lesson_b_id
+        .filter(|&id| id > 0 && id != payload.lesson_a_id)
+        .ok_or_else(|| AppError::BadRequest(tr.t("swap_room.same_lesson").to_string()))?;
+
     let mut tx = state.pool.begin().await?;
 
     // Lock both rows in deterministic ID order to avoid deadlocks
-    let first_id = payload.lesson_a_id.min(payload.lesson_b_id);
-    let second_id = payload.lesson_a_id.max(payload.lesson_b_id);
+    let first_id = payload.lesson_a_id.min(lesson_b_id);
+    let second_id = payload.lesson_a_id.max(lesson_b_id);
 
     let locked_rows = sqlx::query_as::<_, SwapClassroomLessonRow>(
         "SELECT
              se.id,
+             se.course_id,
              c.name AS course_name,
              s.name AS subject_name,
              e.first_name || ' ' || e.last_name AS employee_name,
@@ -2022,9 +2312,9 @@ async fn swap_lesson_classrooms(
         })?;
     let lesson_b = locked_rows
         .iter()
-        .find(|r| r.id == payload.lesson_b_id)
+        .find(|r| r.id == lesson_b_id)
         .ok_or_else(|| {
-            AppError::NotFound(format!("Lesson {} not found.", payload.lesson_b_id))
+            AppError::NotFound(format!("Lesson {} not found.", lesson_b_id))
         })?;
 
     if lesson_a.classroom_id == lesson_b.classroom_id {
@@ -2032,6 +2322,8 @@ async fn swap_lesson_classrooms(
             tr.t("swap_room.same_classroom").to_string(),
         ));
     }
+
+    let before_snaps = history::fetch_snapshots_by_ids(&mut tx, &[first_id, second_id]).await?;
 
     sqlx::query("UPDATE schedule_entries SET classroom_id = $1 WHERE id = $2")
         .bind(lesson_b.classroom_id)
@@ -2074,6 +2366,25 @@ async fn swap_lesson_classrooms(
     )
     .await?;
 
+    let after_snaps = history::fetch_snapshots_by_ids(&mut tx, &[first_id, second_id]).await?;
+    history::record_history(
+        &mut tx,
+        lesson_a.course_id,
+        Some(user.id),
+        "swap_classroom",
+        format!(
+            "Swap Classroom ({} ⇄ {})",
+            lesson_a.classroom_name, lesson_b.classroom_name
+        ),
+        format!(
+            "Scambia Aula ({} ⇄ {})",
+            lesson_a.classroom_name, lesson_b.classroom_name
+        ),
+        &before_snaps,
+        &after_snaps,
+    )
+    .await?;
+
     tx.commit().await?;
 
     let message = tr
@@ -2083,8 +2394,9 @@ async fn swap_lesson_classrooms(
 
     Ok(Json(SwapClassroomResponse {
         ok: true,
+        mode: "swap",
         lesson_a_id: lesson_a.id,
-        lesson_b_id: lesson_b.id,
+        lesson_b_id: Some(lesson_b.id),
         classroom_a_old: lesson_a.classroom_name.clone(),
         classroom_b_old: lesson_b.classroom_name.clone(),
         message,
@@ -2295,6 +2607,8 @@ async fn swap_lesson_dates(
 
     // 3-step atomic swap of ONLY lesson_date, start_time, end_time, hours_count
     // (course_id, subject_id, employee_id, classroom_id, notes stay untouched on each lesson)
+    let before_snaps = history::fetch_snapshots_by_ids(&mut tx, &[first_id, second_id]).await?;
+
     sqlx::query(
         "UPDATE schedule_entries
          SET lesson_date = DATE '1900-01-01' + ($1::INT % 30000)
@@ -2388,6 +2702,19 @@ async fn swap_lesson_dates(
             "lesson_b": { "id": lesson_b.id, "lesson_date": lesson_a.lesson_date.format("%Y-%m-%d").to_string(), "time": time_a }
         })),
         false,
+    )
+    .await?;
+
+    let after_snaps = history::fetch_snapshots_by_ids(&mut tx, &[first_id, second_id]).await?;
+    history::record_history(
+        &mut tx,
+        lesson_a.course_id,
+        Some(user.id),
+        "swap_date",
+        format!("Swap Date ({label_a} ⇄ {label_b})"),
+        format!("Scambia Data ({label_a} ⇄ {label_b})"),
+        &before_snaps,
+        &after_snaps,
     )
     .await?;
 

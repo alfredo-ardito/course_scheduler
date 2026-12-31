@@ -729,3 +729,20 @@ FROM (VALUES
 JOIN employees e ON e.first_name = v.first_name AND e.last_name = v.last_name
 JOIN subjects s ON s.name = v.subject_name
 ON CONFLICT (employee_id, subject_id) DO NOTHING;
+
+-- Per-course multi-level Undo/Redo snapshot history
+CREATE TABLE IF NOT EXISTS course_history (
+    id              BIGSERIAL PRIMARY KEY,
+    course_id       INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id         BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    action_type     TEXT NOT NULL,
+    description_en  TEXT NOT NULL,
+    description_it  TEXT NOT NULL,
+    before_state    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    after_state     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied', 'undone')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_history_course_status
+    ON course_history (course_id, status, id DESC);

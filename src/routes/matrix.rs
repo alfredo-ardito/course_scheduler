@@ -19,6 +19,7 @@ use crate::{
     auth::AuthUser,
     email,
     errors::AppError,
+    history,
     i18n::{format_date_it, I18n},
     models::{
         Classroom, Course, CourseHostCompanyView, CourseSubjectProgress, Holiday, HostCompany,
@@ -2454,6 +2455,17 @@ async fn upsert_matrix_cell(
     };
 
     let existing_ids: Vec<i32> = existing_for_row.iter().map(|e| e.id).collect();
+    let before_day_snaps = sqlx::query_as::<_, history::LessonSnapshot>(
+        "SELECT id, course_id, employee_id, subject_id, classroom_id,
+                lesson_date, start_time, end_time, hours_count, notes
+         FROM schedule_entries
+         WHERE course_id = $1 AND lesson_date = $2
+         ORDER BY id ASC",
+    )
+    .bind(course_id)
+    .bind(req.lesson_date)
+    .fetch_all(&mut *tx)
+    .await?;
     let date_it = format_date_it(req.lesson_date);
     let tooltip: String;
     let mut resp_entry_count: usize = 0;
@@ -2958,6 +2970,52 @@ async fn upsert_matrix_cell(
     } else {
         None
     };
+
+    let after_day_snaps = sqlx::query_as::<_, history::LessonSnapshot>(
+        "SELECT id, course_id, employee_id, subject_id, classroom_id,
+                lesson_date, start_time, end_time, hours_count, notes
+         FROM schedule_entries
+         WHERE course_id = $1 AND lesson_date = $2
+         ORDER BY id ASC",
+    )
+    .bind(course_id)
+    .bind(req.lesson_date)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let cell_mutated = req.hours > Decimal::ZERO || !existing_ids.is_empty();
+    if cell_mutated {
+        let (act_type, desc_en, desc_it) = if req.hours == Decimal::ZERO {
+            (
+                "delete_lesson",
+                format!("Clear Matrix cell ({date_it})"),
+                format!("Svuota cella Matrice ({date_it})"),
+            )
+        } else if existing_ids.is_empty() {
+            (
+                "add_lesson",
+                format!("Matrix +{}h ({date_it})", format_hours_compact(req.hours)),
+                format!("Matrice +{}h ({date_it})", format_hours_compact(req.hours)),
+            )
+        } else {
+            (
+                "edit_lesson",
+                format!("Matrix {}h ({date_it})", format_hours_compact(req.hours)),
+                format!("Matrice {}h ({date_it})", format_hours_compact(req.hours)),
+            )
+        };
+        history::record_history(
+            &mut tx,
+            course_id,
+            Some(user.id),
+            act_type,
+            desc_en,
+            desc_it,
+            &before_day_snaps,
+            &after_day_snaps,
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 

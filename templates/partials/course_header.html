@@ -216,6 +216,48 @@
       </div>
     </div>
 
+    <div class="course-history-controls no-print" role="group" aria-label="{{ tr.t("history.undo_btn") }} / {{ tr.t("history.redo_btn") }}">
+      <button type="button"
+              id="course-undo-btn"
+              class="btn btn-secondary btn-sm course-history-btn"
+              disabled
+              title="{{ tr.t("history.undo_empty") }}"
+              aria-label="{{ tr.t("history.undo_btn") }}">
+        <span aria-hidden="true">&#8630;</span>
+        <span>{{ tr.t("history.undo_btn") }}</span>
+      </button>
+      <button type="button"
+              id="course-redo-btn"
+              class="btn btn-secondary btn-sm course-history-btn"
+              disabled
+              title="{{ tr.t("history.redo_empty") }}"
+              aria-label="{{ tr.t("history.redo_btn") }}">
+        <span aria-hidden="true">&#8631;</span>
+        <span>{{ tr.t("history.redo_btn") }}</span>
+      </button>
+      <div class="toolbar-dropdown">
+        <button type="button"
+                id="toolbar-history-trigger"
+                class="btn btn-secondary btn-sm toolbar-dropdown-trigger course-history-btn"
+                popovertarget="toolbar-history-menu"
+                aria-expanded="false"
+                aria-controls="toolbar-history-menu">
+          <span aria-hidden="true">&#128339;</span>
+          <span>{{ tr.t("history.btn") }}</span>
+          <span class="toolbar-dropdown-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <div id="toolbar-history-menu" popover="auto" class="toolbar-dropdown-menu course-history-popover" data-toolbar-menu="1">
+          <div class="course-history-popover-header">
+            <span>{{ tr.t("history.title") }}</span>
+            <span id="course-history-count" class="course-history-popover-count"></span>
+          </div>
+          <div id="course-history-list" class="course-history-popover-list" role="region" aria-live="polite">
+            <div class="course-history-empty">{{ tr.t("history.loading") }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="toolbar-dropdown toolbar-dropdown-end">
       <button type="button"
               id="toolbar-clear-trigger"
