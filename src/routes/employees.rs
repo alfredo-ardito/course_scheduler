@@ -36,6 +36,8 @@ pub async fn ensure_contact_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/employees", get(list_employees).post(create_employee))
+        .route("/api/employees/quick-create", post(quick_create_employee))
+        .route("/api/teachers/quick-create", post(quick_create_employee))
         .route("/staff/import", post(import_staff_bulk))
         .route(
             "/api/employees/{id}",
@@ -69,6 +71,202 @@ fn trim_opt(opt: &Option<String>) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
+}
+
+#[derive(Debug, Serialize)]
+struct QuickCreateEmployeeResponse {
+    id: i32,
+    first_name: String,
+    last_name: String,
+    display_name: String,
+    email: Option<String>,
+    phone: Option<String>,
+    color_code: String,
+    employment_type: String,
+    role_function: String,
+    qualified_subject_ids: Vec<i64>,
+}
+
+async fn insert_employee_with_subjects(
+    pool: &PgPool,
+    user: &AuthUser,
+    tr: &I18n,
+    payload: CreateEmployee,
+    audit_prefix: &str,
+) -> Result<(Employee, Vec<i64>), AppError> {
+    let first_name = payload.first_name.trim();
+    let last_name = payload.last_name.trim();
+    if first_name.is_empty() || last_name.is_empty() {
+        return Err(AppError::BadRequest(
+            tr.t("qc.teacher_name_required").to_string(),
+        ));
+    }
+
+    let email = trim_opt(&payload.email);
+    let phone = trim_opt(&payload.phone);
+    let color_code = payload
+        .color_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("#3B82F6")
+        .to_string();
+
+    let employment_type = match payload
+        .employment_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(et) => validate_employment_type(et)?,
+        None => "ESTERNO".to_string(),
+    };
+
+    let role_function = payload
+        .role_function
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Docente")
+        .to_string();
+
+    let mut tx = pool.begin().await?;
+
+    if let Some(ref em) = email {
+        let email_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM employees WHERE email IS NOT NULL AND LOWER(BTRIM(email)) = LOWER($1))",
+        )
+        .bind(em)
+        .fetch_one(&mut *tx)
+        .await?;
+        if email_exists {
+            return Err(AppError::Conflict(
+                tr.t("qc.teacher_email_duplicate").replace("{email}", em),
+            ));
+        }
+    }
+
+    let name_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM employees
+             WHERE LOWER(BTRIM(first_name)) = LOWER($1)
+               AND LOWER(BTRIM(last_name)) = LOWER($2)
+         )",
+    )
+    .bind(first_name)
+    .bind(last_name)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if name_exists {
+        let full_name = format!("{first_name} {last_name}");
+        return Err(AppError::Conflict(
+            tr.t("qc.teacher_duplicate").replace("{name}", &full_name),
+        ));
+    }
+
+    let employee = sqlx::query_as::<_, Employee>(
+        "INSERT INTO employees (
+             first_name, last_name, email, phone, color_code,
+             employment_type, role_function, contract_role,
+             holds_corporate_office, profile_description, assigned_units
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING id, first_name, last_name, email, phone, color_code,
+                   employment_type, role_function, contract_role,
+                   holds_corporate_office, profile_description, assigned_units",
+    )
+    .bind(first_name)
+    .bind(last_name)
+    .bind(&email)
+    .bind(&phone)
+    .bind(&color_code)
+    .bind(&employment_type)
+    .bind(&role_function)
+    .bind(trim_opt(&payload.contract_role))
+    .bind(payload.holds_corporate_office)
+    .bind(trim_opt(&payload.profile_description))
+    .bind(trim_opt(&payload.assigned_units))
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let mut linked_subject_ids: Vec<i64> = Vec::new();
+    let mut seen_subject_ids: HashSet<i64> = HashSet::new();
+    for sid in payload.subject_ids {
+        if sid > 0 && seen_subject_ids.insert(sid) {
+            sqlx::query(
+                "INSERT INTO employee_subjects (employee_id, subject_id)
+                 VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(i64::from(employee.id))
+            .bind(sid)
+            .execute(&mut *tx)
+            .await?;
+            linked_subject_ids.push(sid);
+        }
+    }
+
+    let mut audit_after = serde_json::to_value(&employee).ok();
+    if !linked_subject_ids.is_empty() {
+        if let Some(serde_json::Value::Object(ref mut map)) = audit_after {
+            map.insert("subject_ids".to_string(), json!(linked_subject_ids));
+        }
+    }
+
+    audit::log_event(
+        &mut *tx,
+        Some(user),
+        "CREATE",
+        "employee",
+        Some(&employee.id.to_string()),
+        &format!(
+            "{} '{} {}' ({})",
+            audit_prefix, employee.first_name, employee.last_name, employee.role_function
+        ),
+        None,
+        audit_after,
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok((employee, linked_subject_ids))
+}
+
+async fn quick_create_employee(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<CreateEmployee>,
+) -> Result<(StatusCode, Json<QuickCreateEmployeeResponse>), AppError> {
+    let (employee, qualified_subject_ids) = insert_employee_with_subjects(
+        &state.pool,
+        &user,
+        &tr,
+        payload,
+        "Quick-created employee",
+    )
+    .await?;
+
+    let display_name = format!("{} {}", employee.first_name, employee.last_name);
+
+    Ok((
+        StatusCode::CREATED,
+        Json(QuickCreateEmployeeResponse {
+            id: employee.id,
+            first_name: employee.first_name,
+            last_name: employee.last_name,
+            display_name,
+            email: employee.email,
+            phone: employee.phone,
+            color_code: employee.color_code,
+            employment_type: employee.employment_type,
+            role_function: employee.role_function,
+            qualified_subject_ids,
+        }),
+    ))
 }
 
 async fn list_employees(State(state): State<AppState>) -> Result<Json<Vec<Employee>>, AppError> {
@@ -106,103 +304,11 @@ async fn get_employee(
 async fn create_employee(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
     Json(payload): Json<CreateEmployee>,
 ) -> Result<(StatusCode, Json<Employee>), AppError> {
-    let first_name = payload.first_name.trim();
-    let last_name = payload.last_name.trim();
-    if first_name.is_empty() || last_name.is_empty() {
-        return Err(AppError::BadRequest(
-            "First name and last name are required.".to_string(),
-        ));
-    }
-
-    let color_code = payload
-        .color_code
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("#3B82F6")
-        .to_string();
-
-    let employment_type = match payload.employment_type {
-        Some(ref et) => validate_employment_type(et)?,
-        None => "ESTERNO".to_string(),
-    };
-
-    let role_function = payload
-        .role_function
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Docente")
-        .to_string();
-
-    let mut tx = state.pool.begin().await?;
-
-    let employee = sqlx::query_as::<_, Employee>(
-        "INSERT INTO employees (
-             first_name, last_name, email, phone, color_code,
-             employment_type, role_function, contract_role,
-             holds_corporate_office, profile_description, assigned_units
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING id, first_name, last_name, email, phone, color_code,
-                   employment_type, role_function, contract_role,
-                   holds_corporate_office, profile_description, assigned_units",
-    )
-    .bind(first_name)
-    .bind(last_name)
-    .bind(trim_opt(&payload.email))
-    .bind(trim_opt(&payload.phone))
-    .bind(&color_code)
-    .bind(&employment_type)
-    .bind(&role_function)
-    .bind(trim_opt(&payload.contract_role))
-    .bind(payload.holds_corporate_office)
-    .bind(trim_opt(&payload.profile_description))
-    .bind(trim_opt(&payload.assigned_units))
-    .fetch_one(&mut *tx)
-    .await?;
-
-    let mut linked_subject_ids: Vec<i64> = Vec::new();
-    let mut seen_subject_ids: HashSet<i64> = HashSet::new();
-    for sid in payload.subject_ids {
-        if sid > 0 && seen_subject_ids.insert(sid) {
-            sqlx::query(
-                "INSERT INTO employee_subjects (employee_id, subject_id)
-                 VALUES ($1, $2)
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(i64::from(employee.id))
-            .bind(sid)
-            .execute(&mut *tx)
-            .await?;
-            linked_subject_ids.push(sid);
-        }
-    }
-
-    let mut audit_after = serde_json::to_value(&employee).ok();
-    if !linked_subject_ids.is_empty() {
-        if let Some(serde_json::Value::Object(ref mut map)) = audit_after {
-            map.insert("subject_ids".to_string(), json!(linked_subject_ids));
-        }
-    }
-
-    audit::log_event(
-        &mut *tx,
-        Some(&user),
-        "CREATE",
-        "employee",
-        Some(&employee.id.to_string()),
-        &format!("Created employee '{} {}'", employee.first_name, employee.last_name),
-        None,
-        audit_after,
-        false,
-    )
-    .await?;
-
-    tx.commit().await?;
-
+    let (employee, _) =
+        insert_employee_with_subjects(&state.pool, &user, &tr, payload, "Created employee").await?;
     Ok((StatusCode::CREATED, Json(employee)))
 }
 

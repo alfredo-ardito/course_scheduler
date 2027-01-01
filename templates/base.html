@@ -1521,6 +1521,75 @@
       word-break: break-word;
       overflow-wrap: anywhere;
     }
+
+    /* Inline Quick-Create (+) Buttons, Modals & Top-Layer Toast */
+    .qc-select-row {
+      display: flex;
+      align-items: stretch;
+      gap: 0.4rem;
+      min-inline-size: 0;
+    }
+    .qc-select-row > select {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+    .qc-inline-btn {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 2.55rem;
+      padding: 0 0.65rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .qc-pill-btn {
+      flex-shrink: 0;
+      padding: 0.28rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    dialog.quick-create-dialog {
+      max-inline-size: min(440px, calc(100dvw - 1.5rem));
+      z-index: 1200;
+    }
+    dialog.quick-create-employee-dialog {
+      max-inline-size: min(560px, calc(100dvw - 1.5rem));
+      z-index: 1200;
+    }
+    dialog.quick-create-employee-dialog .dialog-body {
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+    .qc-toast {
+      position: fixed;
+      inset: auto;
+      top: 1rem;
+      right: 1rem;
+      margin: 0;
+      padding: 0.6rem 0.95rem;
+      border-radius: 0.5rem;
+      background: #065f46;
+      color: #ffffff;
+      border: 1px solid #047857;
+      box-shadow: 0 10px 25px rgb(15 23 42 / 0.24);
+      font-size: 0.86rem;
+      font-weight: 600;
+      line-height: 1.35;
+      z-index: 1400;
+      max-inline-size: min(380px, calc(100vw - 2rem));
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .qc-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
     dialog:modal {
       overscroll-behavior: contain;
     }
@@ -4224,6 +4293,92 @@
     </div>
   </dialog>
 
+  <dialog id="qc-subject-dialog"
+          class="quick-create-dialog no-print"
+          closedby="any"
+          aria-labelledby="qc-subject-title">
+    <div class="dialog-header">
+      <h1 id="qc-subject-title" style="font-size:1.05rem;">+ {{ tr.t("qc.new_subject_title") }}</h1>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="qc-subject-alert" class="alert" role="alert" aria-live="polite"></div>
+      <form id="qc-subject-form" class="form-grid" novalidate>
+        <div class="field">
+          <label for="qc-subj-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
+          <input id="qc-subj-name" name="name" type="text" required placeholder="{{ tr.t("qc.subject_name_placeholder") }}" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="qc-subj-category">{{ tr.t("common.category") }}</label>
+          <select id="qc-subj-category" name="category">
+            <option value="CLASSROOM" selected>CLASSROOM (Aula)</option>
+            <option value="STAGE">STAGE</option>
+            <option value="ORIENTAMENTO">ORIENTAMENTO</option>
+            <option value="STARTUP">STARTUP</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="qc-subj-desc">{{ tr.t("common.description") }}</label>
+          <input id="qc-subj-desc" name="description" type="text" autocomplete="off">
+        </div>
+      </form>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="qc-subject-cancel" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+      <button type="submit" id="qc-subject-submit" form="qc-subject-form" class="btn btn-primary">{{ tr.t("qc.create_btn") }}</button>
+    </div>
+  </dialog>
+
+  <dialog id="qc-classroom-dialog"
+          class="quick-create-dialog no-print"
+          closedby="any"
+          aria-labelledby="qc-classroom-title">
+    <div class="dialog-header">
+      <h1 id="qc-classroom-title" style="font-size:1.05rem;">+ {{ tr.t("qc.new_classroom_title") }}</h1>
+      <form method="dialog">
+        <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="qc-classroom-alert" class="alert" role="alert" aria-live="polite"></div>
+      <form id="qc-classroom-form" class="form-grid" novalidate>
+        <div class="field">
+          <label for="qc-room-name">{{ tr.t("common.name") }} <span aria-hidden="true">*</span></label>
+          <input id="qc-room-name" name="name" type="text" required placeholder="{{ tr.t("qc.classroom_name_placeholder") }}" autocomplete="off">
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="qc-room-capacity">{{ tr.t("room.capacity") }}</label>
+            <input id="qc-room-capacity" name="capacity" type="number" min="1" step="1" placeholder="20" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="qc-room-location">{{ tr.t("room.location") }}</label>
+            <input id="qc-room-location" name="location" type="text" autocomplete="off">
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="qc-classroom-cancel" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+      <button type="submit" id="qc-classroom-submit" form="qc-classroom-form" class="btn btn-primary">{{ tr.t("qc.create_btn") }}</button>
+    </div>
+  </dialog>
+
+  <div id="qc-toast" class="qc-toast no-print" popover="manual" role="status" aria-live="polite" hidden></div>
+  <div id="qc-i18n" hidden
+       data-create="{{ tr.t("qc.create_btn") }}"
+       data-creating="{{ tr.t("qc.creating_btn") }}"
+       data-seats-word="{{ tr.t("common.seats") }}"
+       data-hours-label="{{ tr.t("common.hours") }}"
+       data-subject-created="{{ tr.t("qc.subject_created") }}"
+       data-teacher-created="{{ tr.t("qc.teacher_created") }}"
+       data-classroom-created="{{ tr.t("qc.classroom_created") }}"
+       data-subject-name-req="{{ tr.t("qc.subject_name_required") }}"
+       data-teacher-name-req="{{ tr.t("qc.teacher_name_required") }}"
+       data-classroom-name-req="{{ tr.t("qc.classroom_name_required") }}"></div>
+
   <script>
     // Progressive light-dismiss fallback for browsers without native <dialog closedby="any">
     function wireDialogLightDismiss(root = document) {
@@ -4650,22 +4805,104 @@
         }
       }
 
+      function wireRowListeners(row) {
+        const cb = row.querySelector('input[name="subject_ids"]');
+        const inp = row.querySelector('.course-subj-hours-input');
+        cb?.addEventListener('change', () => {
+          syncRowState(row, true);
+          updateCount();
+        });
+        inp?.addEventListener('input', updateCount);
+      }
+
       if (!form.dataset.courseSubjPickerWired) {
         form.dataset.courseSubjPickerWired = '1';
         filterInput?.addEventListener('input', applyFilter);
         totalHoursInput?.addEventListener('input', updateCount);
         for (const row of rows) {
-          const cb = row.querySelector('input[name="subject_ids"]');
-          const inp = row.querySelector('.course-subj-hours-input');
-          cb?.addEventListener('change', () => {
-            syncRowState(row, true);
-            updateCount();
-          });
-          inp?.addEventListener('input', updateCount);
+          wireRowListeners(row);
         }
       }
 
       const api = {
+        addSubject(subject, opts = {}) {
+          if (!subject || !subject.id) return;
+          const sid = String(subject.id);
+          const listEl = form.querySelector('.course-subjects-list');
+          let row = rows.find((r) => {
+            const cb = r.querySelector('input[name="subject_ids"]');
+            return cb && String(cb.value) === sid;
+          });
+          if (!row && listEl) {
+            const cat = String(subject.category || 'CLASSROOM');
+            const name = String(subject.name || '');
+            const hoursPlaceholder = document.getElementById('qc-i18n')?.dataset.hoursLabel || 'Hours';
+
+            row = document.createElement('div');
+            row.className = 'course-subj-row';
+            row.dataset.search = `${name} ${cat}`.toLowerCase();
+
+            const lbl = document.createElement('label');
+            lbl.className = 'course-subj-label';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.name = 'subject_ids';
+            cb.value = sid;
+            lbl.appendChild(cb);
+            const textSpan = document.createElement('span');
+            textSpan.className = 'course-subj-text';
+            textSpan.appendChild(document.createTextNode(`${name} `));
+            const small = document.createElement('small');
+            small.style.color = 'var(--text-muted)';
+            small.textContent = `[${cat}]`;
+            textSpan.appendChild(small);
+            lbl.appendChild(textSpan);
+            row.appendChild(lbl);
+
+            const col = document.createElement('div');
+            col.className = 'course-subj-hours-col';
+            const wrap = document.createElement('div');
+            wrap.className = 'course-subj-hours-wrap';
+            wrap.hidden = true;
+            const inp = document.createElement('input');
+            inp.type = 'number';
+            inp.className = 'course-subj-hours-input';
+            inp.step = '0.5';
+            inp.min = '0.5';
+            inp.placeholder = hoursPlaceholder;
+            inp.setAttribute('aria-label', `${name} (${hoursPlaceholder})`);
+            inp.disabled = true;
+            wrap.appendChild(inp);
+            const unit = document.createElement('span');
+            unit.style.fontSize = '0.76rem';
+            unit.style.color = 'var(--text-muted)';
+            unit.textContent = 'h';
+            wrap.appendChild(unit);
+            col.appendChild(wrap);
+            row.appendChild(col);
+
+            listEl.appendChild(row);
+            rows.push(row);
+            wireRowListeners(row);
+          }
+
+          if (row && opts.select) {
+            if (filterInput && filterInput.value) {
+              const q = filterInput.value.trim().toLowerCase();
+              const hay = (row.dataset.search || '').toLowerCase();
+              if (q && !hay.includes(q)) {
+                filterInput.value = '';
+                applyFilter();
+              }
+            }
+            row.hidden = false;
+            const cb = row.querySelector('input[name="subject_ids"]');
+            if (cb) cb.checked = true;
+            syncRowState(row, true);
+            updateCount();
+            try { row.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+          }
+        },
         reset() {
           if (filterInput) filterInput.value = '';
           for (const row of rows) {
@@ -4722,6 +4959,7 @@
       };
       for (const row of rows) syncRowState(row, false);
       updateCount();
+      form._courseSubjectsPicker = api;
       return api;
     };
 
@@ -5550,6 +5788,358 @@
           th.addEventListener('click', () => sortByHeader(th));
         }
       }
+    })();
+
+    // Shared Inline Quick-Create (+) Modals for Subjects, Teachers/Staff, and Classrooms
+    (function initQuickCreateModals() {
+      const i18nEl = document.getElementById('qc-i18n');
+      const qcI18n = {
+        create: i18nEl?.dataset.create || 'Create & Select',
+        creating: i18nEl?.dataset.creating || 'Saving...',
+        seatsWord: i18nEl?.dataset.seatsWord || 'seats',
+        subjectCreated: i18nEl?.dataset.subjectCreated || 'Subject "{name}" added and selected.',
+        teacherCreated: i18nEl?.dataset.teacherCreated || 'Teacher "{name}" added and selected.',
+        classroomCreated: i18nEl?.dataset.classroomCreated || 'Classroom "{name}" added and selected.',
+        subjectNameReq: i18nEl?.dataset.subjectNameReq || 'Subject name is required.',
+        teacherNameReq: i18nEl?.dataset.teacherNameReq || 'First name and last name are required.',
+        classroomNameReq: i18nEl?.dataset.classroomNameReq || 'Classroom name is required.'
+      };
+
+      const toastEl = document.getElementById('qc-toast');
+      let toastTimer = null;
+      window.showQuickCreateToast = function showQuickCreateToast(message) {
+        if (!toastEl || !message) return;
+        clearTimeout(toastTimer);
+        toastEl.textContent = `✓ ${message}`;
+        toastEl.hidden = false;
+        if (typeof toastEl.showPopover === 'function') {
+          try { toastEl.hidePopover(); } catch (_) {}
+          try { toastEl.showPopover(); } catch (_) {}
+        }
+        requestAnimationFrame(() => toastEl.classList.add('is-visible'));
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('is-visible');
+          setTimeout(() => {
+            if (typeof toastEl.hidePopover === 'function') {
+              try { toastEl.hidePopover(); } catch (_) {}
+            }
+            toastEl.hidden = true;
+          }, 200);
+        }, 3200);
+      };
+
+      function upsertOptionInSelect(selectEl, value, text, opts = {}) {
+        if (!selectEl) return null;
+        const strVal = String(value);
+        let opt = [...selectEl.options].find((o) => String(o.value) === strVal);
+        if (!opt) {
+          opt = document.createElement('option');
+          opt.value = strVal;
+          opt.textContent = text;
+          if (opts.category) opt.dataset.category = opts.category;
+          const groups = selectEl.querySelectorAll('optgroup');
+          if (opts.preferLastGroup && groups.length > 0) {
+            groups[groups.length - 1].appendChild(opt);
+          } else {
+            selectEl.appendChild(opt);
+          }
+        }
+        if (opts.select) {
+          selectEl.value = strVal;
+          selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return opt;
+      }
+
+      const subjectDialog = document.getElementById('qc-subject-dialog');
+      const subjectForm = document.getElementById('qc-subject-form');
+      const subjectSubmit = document.getElementById('qc-subject-submit');
+      const teacherDialog = document.getElementById('qc-teacher-dialog');
+      const teacherForm = document.getElementById('qc-teacher-form');
+      const teacherSubmit = document.getElementById('qc-teacher-submit');
+      const classroomDialog = document.getElementById('qc-classroom-dialog');
+      const classroomForm = document.getElementById('qc-classroom-form');
+      const classroomSubmit = document.getElementById('qc-classroom-submit');
+
+      let activeCtx = { kind: '', targetSelectId: '', targetFormId: '' };
+
+      document.getElementById('qc-subject-cancel')?.addEventListener('click', () => subjectDialog?.close());
+      document.getElementById('qc-teacher-cancel')?.addEventListener('click', () => teacherDialog?.close());
+      document.getElementById('qc-classroom-cancel')?.addEventListener('click', () => classroomDialog?.close());
+
+      window.openQuickCreateModal = function openQuickCreateModal(kind, ctx = {}) {
+        activeCtx = {
+          kind,
+          targetSelectId: ctx.targetSelectId || '',
+          targetFormId: ctx.targetFormId || ''
+        };
+        if (kind === 'subject' && subjectDialog && subjectForm) {
+          subjectForm.reset();
+          showAlert('qc-subject-alert', '');
+          if (subjectSubmit) {
+            subjectSubmit.disabled = false;
+            subjectSubmit.textContent = qcI18n.create;
+          }
+          subjectDialog.showModal();
+          setTimeout(() => document.getElementById('qc-subj-name')?.focus(), 10);
+        } else if (kind === 'teacher' && teacherDialog && teacherForm) {
+          teacherForm.reset();
+          for (const cb of teacherForm.querySelectorAll('input[name="subject_ids"]')) {
+            cb.checked = false;
+          }
+          const roleInp = teacherForm.querySelector('input[name="role_function"]');
+          if (roleInp) roleInp.value = 'Docente';
+          const colorInp = teacherForm.querySelector('input[name="color_code"]');
+          if (colorInp) colorInp.value = '#3B82F6';
+          showAlert('qc-teacher-alert', '');
+          if (teacherSubmit) {
+            teacherSubmit.disabled = false;
+            teacherSubmit.textContent = qcI18n.create;
+          }
+          const bodyEl = teacherDialog.querySelector('.dialog-body');
+          if (bodyEl) bodyEl.scrollTop = 0;
+          teacherDialog.showModal();
+          setTimeout(() => teacherForm.querySelector('input[name="first_name"]')?.focus(), 10);
+        } else if (kind === 'classroom' && classroomDialog && classroomForm) {
+          classroomForm.reset();
+          showAlert('qc-classroom-alert', '');
+          if (classroomSubmit) {
+            classroomSubmit.disabled = false;
+            classroomSubmit.textContent = qcI18n.create;
+          }
+          classroomDialog.showModal();
+          setTimeout(() => document.getElementById('qc-room-name')?.focus(), 10);
+        }
+      };
+
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('[data-qc-open]');
+        if (!trigger) return;
+        e.preventDefault();
+        e.stopPropagation();
+        window.openQuickCreateModal(trigger.dataset.qcOpen, {
+          targetSelectId: trigger.dataset.qcTargetSelect || '',
+          targetFormId: trigger.dataset.qcTargetForm || ''
+        });
+      });
+
+      subjectForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAlert('qc-subject-alert', '');
+        const f = new FormData(subjectForm);
+        const name = String(f.get('name') || '').trim();
+        if (!name) {
+          showAlert('qc-subject-alert', qcI18n.subjectNameReq, 'error');
+          document.getElementById('qc-subj-name')?.focus();
+          return;
+        }
+        const payload = {
+          name,
+          category: String(f.get('category') || 'CLASSROOM'),
+          description: String(f.get('description') || '').trim() || null
+        };
+        if (subjectSubmit) {
+          subjectSubmit.disabled = true;
+          subjectSubmit.textContent = qcI18n.creating;
+        }
+        try {
+          const created = await apiRequest('/api/subjects/quick-create', 'POST', payload);
+          const optionLabel = `${created.name} [${created.category}]`;
+
+          // Update Course Assigned Subjects checklist pickers if present on the page
+          const targetForm = activeCtx.targetFormId ? document.getElementById(activeCtx.targetFormId) : null;
+          for (const frm of document.querySelectorAll('form')) {
+            if (frm._courseSubjectsPicker) {
+              frm._courseSubjectsPicker.addSubject(created, { select: frm === targetForm });
+            }
+          }
+
+          // Also append the newly created subject to any Employee Qualified Subjects checklist on the page
+          for (const listEl of document.querySelectorAll('.emp-qualified-subjects-list')) {
+            const strSid = String(created.id);
+            if (!listEl.querySelector(`input[name="subject_ids"][value="${strSid}"]`)) {
+              const lbl = document.createElement('label');
+              lbl.className = 'choice-item';
+              lbl.style.alignItems = 'flex-start';
+              const cb = document.createElement('input');
+              cb.type = 'checkbox';
+              cb.name = 'subject_ids';
+              cb.value = strSid;
+              const span = document.createElement('span');
+              span.appendChild(document.createTextNode(`${created.name} `));
+              const small = document.createElement('small');
+              small.style.color = 'var(--text-muted)';
+              small.textContent = `[${created.category || 'CLASSROOM'}]`;
+              span.appendChild(small);
+              lbl.appendChild(cb);
+              lbl.appendChild(span);
+              listEl.appendChild(lbl);
+            }
+          }
+
+          // Update active target <select> and any sibling subject dropdowns on the page
+          const targetSel = activeCtx.targetSelectId ? document.getElementById(activeCtx.targetSelectId) : null;
+          const siblingIds = ['sched-subject', 'bulk-subject', 'sb-scope', 'dr-scope', 'ut-scope', 're-subject'];
+          for (const id of siblingIds) {
+            const sel = document.getElementById(id);
+            if (sel && sel !== targetSel) {
+              upsertOptionInSelect(sel, created.id, optionLabel, { select: false, category: created.category });
+            }
+          }
+          if (targetSel) {
+            upsertOptionInSelect(targetSel, created.id, optionLabel, { select: true, category: created.category });
+          }
+
+          subjectDialog?.close();
+          window.showQuickCreateToast(qcI18n.subjectCreated.replace('{name}', created.name));
+        } catch (err) {
+          showAlert('qc-subject-alert', err.message, 'error');
+        } finally {
+          if (subjectSubmit) {
+            subjectSubmit.disabled = false;
+            subjectSubmit.textContent = qcI18n.create;
+          }
+        }
+      });
+
+      teacherForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAlert('qc-teacher-alert', '');
+        const f = new FormData(teacherForm);
+        const firstName = String(f.get('first_name') || '').trim();
+        const lastName = String(f.get('last_name') || '').trim();
+        if (!firstName || !lastName) {
+          showAlert('qc-teacher-alert', qcI18n.teacherNameReq, 'error');
+          teacherForm.querySelector(!firstName ? 'input[name="first_name"]' : 'input[name="last_name"]')?.focus();
+          return;
+        }
+        const qualifiedSubjectIds = f.getAll('subject_ids')
+          .map((v) => parseInt(v, 10))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        const officeCb = teacherForm.querySelector('input[name="holds_corporate_office"]');
+        const payload = {
+          first_name: firstName,
+          last_name: lastName,
+          email: String(f.get('email') || '').trim() || null,
+          phone: String(f.get('phone') || '').trim() || null,
+          color_code: String(f.get('color_code') || '#3B82F6'),
+          employment_type: String(f.get('employment_type') || 'ESTERNO'),
+          role_function: String(f.get('role_function') || '').trim() || 'Docente',
+          contract_role: String(f.get('contract_role') || '').trim() || null,
+          holds_corporate_office: Boolean(officeCb && officeCb.checked),
+          assigned_units: String(f.get('assigned_units') || '').trim() || null,
+          profile_description: String(f.get('profile_description') || '').trim() || null,
+          qualified_subject_ids: qualifiedSubjectIds
+        };
+        if (teacherSubmit) {
+          teacherSubmit.disabled = true;
+          teacherSubmit.textContent = qcI18n.creating;
+        }
+        try {
+          const created = await apiRequest('/api/employees/quick-create', 'POST', payload);
+          const displayName = created.display_name || `${created.first_name} ${created.last_name}`.trim();
+          const roleLabel = created.role_function ? `${displayName} (${created.role_function})` : displayName;
+          const qualSet = new Set((created.qualified_subject_ids || []).map(String));
+
+          let handledByHook = false;
+          if (typeof window.__qcOnTeacherCreated === 'function') {
+            handledByHook = Boolean(window.__qcOnTeacherCreated(created, activeCtx.targetSelectId));
+          }
+
+          const targetSel = activeCtx.targetSelectId ? document.getElementById(activeCtx.targetSelectId) : null;
+          if (targetSel && !handledByHook) {
+            if (targetSel.id === 'sched-employee') {
+              const strVal = String(created.id);
+              const activeSubjectId = String(document.getElementById('sched-subject')?.value || '');
+              const isQualForActive = Boolean(activeSubjectId && qualSet.has(activeSubjectId));
+              let opt = [...targetSel.options].find((o) => String(o.value) === strVal);
+              if (!opt) {
+                opt = document.createElement('option');
+                opt.value = strVal;
+                opt.textContent = displayName;
+                const groups = targetSel.querySelectorAll('optgroup');
+                if (isQualForActive && groups.length >= 2) {
+                  groups[0].appendChild(opt);
+                } else if (groups.length > 0) {
+                  groups[groups.length - 1].appendChild(opt);
+                } else {
+                  targetSel.appendChild(opt);
+                }
+              }
+              targetSel.value = strVal;
+              targetSel.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+              upsertOptionInSelect(targetSel, created.id, roleLabel, { select: true });
+            }
+          }
+
+          for (const id of ['ut-employee', 'dr-employee']) {
+            const sel = document.getElementById(id);
+            if (sel && sel !== targetSel) {
+              upsertOptionInSelect(sel, created.id, roleLabel, { select: false });
+            }
+          }
+
+          teacherDialog?.close();
+          window.showQuickCreateToast(qcI18n.teacherCreated.replace('{name}', displayName));
+        } catch (err) {
+          showAlert('qc-teacher-alert', err.message, 'error');
+        } finally {
+          if (teacherSubmit) {
+            teacherSubmit.disabled = false;
+            teacherSubmit.textContent = qcI18n.create;
+          }
+        }
+      });
+
+      classroomForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAlert('qc-classroom-alert', '');
+        const f = new FormData(classroomForm);
+        const name = String(f.get('name') || '').trim();
+        if (!name) {
+          showAlert('qc-classroom-alert', qcI18n.classroomNameReq, 'error');
+          document.getElementById('qc-room-name')?.focus();
+          return;
+        }
+        const capRaw = String(f.get('capacity') || '').trim();
+        const capacity = capRaw ? parseInt(capRaw, 10) : null;
+        const payload = {
+          name,
+          capacity: Number.isFinite(capacity) ? capacity : null,
+          location: String(f.get('location') || '').trim() || null
+        };
+        if (classroomSubmit) {
+          classroomSubmit.disabled = true;
+          classroomSubmit.textContent = qcI18n.creating;
+        }
+        try {
+          const created = await apiRequest('/api/classrooms/quick-create', 'POST', payload);
+          const capPart = created.capacity ? ` (${created.capacity} ${qcI18n.seatsWord})` : '';
+          const label = `${created.name}${capPart}`;
+
+          const targetSel = activeCtx.targetSelectId ? document.getElementById(activeCtx.targetSelectId) : null;
+          for (const id of ['sched-classroom', 'bulk-classroom', 'cr-room', 'ec-room']) {
+            const sel = document.getElementById(id);
+            if (sel && sel !== targetSel) {
+              upsertOptionInSelect(sel, created.id, label, { select: false });
+            }
+          }
+          if (targetSel) {
+            upsertOptionInSelect(targetSel, created.id, label, { select: true });
+          }
+
+          classroomDialog?.close();
+          window.showQuickCreateToast(qcI18n.classroomCreated.replace('{name}', created.name));
+        } catch (err) {
+          showAlert('qc-classroom-alert', err.message, 'error');
+        } finally {
+          if (classroomSubmit) {
+            classroomSubmit.disabled = false;
+            classroomSubmit.textContent = qcI18n.create;
+          }
+        }
+      });
     })();
   </script>
   <script type="module">

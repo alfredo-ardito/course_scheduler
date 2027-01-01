@@ -546,12 +546,20 @@
 
       <div class="field">
         <label for="re-to-emp">{{ tr.t("rep_emp.to_emp") }} <span aria-hidden="true">*</span></label>
-        <select id="re-to-emp" name="to_employee_id" required>
-          <option value="">{{ tr.t("rep_emp.select_to") }}</option>
-          {% for emp in bulk_employees %}
-          <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
-          {% endfor %}
-        </select>
+        <div class="qc-select-row">
+          <select id="re-to-emp" name="to_employee_id" required>
+            <option value="">{{ tr.t("rep_emp.select_to") }}</option>
+            {% for emp in bulk_employees %}
+            <option value="{{ emp.id }}">{{ emp.full_name }}{% if !emp.role_function.is_empty() %} ({{ emp.role_function }}){% endif %}</option>
+            {% endfor %}
+          </select>
+          <button type="button"
+                  class="btn btn-secondary qc-inline-btn"
+                  data-qc-open="teacher"
+                  data-qc-target-select="re-to-emp"
+                  title="{{ tr.t("qc.new_teacher_btn") }}"
+                  aria-label="{{ tr.t("qc.new_teacher_btn") }}">+</button>
+        </div>
         <label style="display:inline-flex;align-items:center;gap:0.45rem;margin-top:0.4rem;font-size:0.83rem;font-weight:500;color:var(--text-muted);cursor:pointer;user-select:none;">
           <input type="checkbox" id="re-only-qualified" autocomplete="off">
           <span>{{ tr.t("rep_emp.only_qualified") }}</span>
@@ -615,6 +623,28 @@
     <button type="button" id="cancel-replace-employee" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
     <button type="button" id="preview-replace-employee-btn" class="btn btn-secondary">{{ tr.t("del_range.preview_btn") }}</button>
     <button type="button" id="apply-replace-employee-btn" class="btn btn-primary" disabled>{{ tr.t("rep_emp.apply_btn") }}</button>
+  </div>
+</dialog>
+
+<dialog id="qc-teacher-dialog"
+        class="quick-create-dialog quick-create-employee-dialog no-print"
+        closedby="any"
+        aria-labelledby="qc-teacher-title">
+  <div class="dialog-header">
+    <h1 id="qc-teacher-title" style="font-size:1.08rem;">+ {{ tr.t("emp.add_heading") }}</h1>
+    <form method="dialog">
+      <button type="submit" class="btn btn-secondary btn-sm" aria-label="{{ tr.t("common.close") }}">{{ tr.t("common.close") }}</button>
+    </form>
+  </div>
+  <div class="dialog-body">
+    <div id="qc-teacher-alert" class="alert" role="alert" aria-live="polite"></div>
+    <form id="qc-teacher-form" class="form-grid" novalidate>
+      {% include "partials/employee_form_fields.html" %}
+    </form>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" id="qc-teacher-cancel" class="btn btn-secondary">{{ tr.t("common.cancel") }}</button>
+    <button type="submit" id="qc-teacher-submit" form="qc-teacher-form" class="btn btn-primary">{{ tr.t("qc.create_btn") }}</button>
   </div>
 </dialog>
 

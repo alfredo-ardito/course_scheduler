@@ -4,11 +4,13 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
+use serde::Deserialize;
 
 use crate::{
     audit,
     auth::AuthUser,
     errors::AppError,
+    i18n::I18n,
     models::{Classroom, CreateClassroom, UpdateClassroom},
     AppState,
 };
@@ -19,6 +21,7 @@ pub fn router() -> Router<AppState> {
             "/api/classrooms",
             get(list_classrooms).post(create_classroom),
         )
+        .route("/api/classrooms/quick-create", post(quick_create_classroom))
         .route(
             "/api/classrooms/{id}",
             get(get_classroom)
@@ -82,6 +85,85 @@ async fn create_classroom(
         "classroom",
         Some(&classroom.id.to_string()),
         &format!("Created classroom '{}'", classroom.name),
+        None,
+        serde_json::to_value(&classroom).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(classroom)))
+}
+
+#[derive(Debug, Deserialize)]
+struct QuickCreateClassroomRequest {
+    name: String,
+    #[serde(default, alias = "seats")]
+    capacity: Option<i32>,
+    #[serde(default)]
+    location: Option<String>,
+}
+
+async fn quick_create_classroom(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<QuickCreateClassroomRequest>,
+) -> Result<(StatusCode, Json<Classroom>), AppError> {
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest(
+            tr.t("qc.classroom_name_required").to_string(),
+        ));
+    }
+    if let Some(cap) = payload.capacity {
+        if cap <= 0 {
+            return Err(AppError::BadRequest(
+                tr.t("qc.classroom_capacity_invalid").to_string(),
+            ));
+        }
+    }
+    let location = payload
+        .location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let mut tx = state.pool.begin().await?;
+
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM classrooms WHERE LOWER(BTRIM(name)) = LOWER($1))",
+    )
+    .bind(name)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if exists {
+        return Err(AppError::Conflict(
+            tr.t("qc.classroom_duplicate").replace("{name}", name),
+        ));
+    }
+
+    let classroom = sqlx::query_as::<_, Classroom>(
+        "INSERT INTO classrooms (name, capacity, location)
+         VALUES ($1, $2, $3)
+         RETURNING id, name, capacity, location",
+    )
+    .bind(name)
+    .bind(payload.capacity)
+    .bind(&location)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "classroom",
+        Some(&classroom.id.to_string()),
+        &format!("Quick-created classroom '{}'", classroom.name),
         None,
         serde_json::to_value(&classroom).ok(),
         false,

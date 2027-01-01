@@ -1,4 +1,4 @@
-# Course & Timetable Scheduler (`course-scheduler` v1.4.0)
+# Course & Timetable Scheduler (`course-scheduler` v1.5.0)
 
 A fast, self-hosted **Course & Timetable Scheduler** built with **Rust** (**Axum 0.8**, **SQLx 0.8**, **Askama 0.12**, **HTMX**, and **PostgreSQL 16**). Designed for training institutes and vocational academies managing courses, classroom & stage/internship hours, instructors, classrooms, students, and host companies.
 
@@ -109,7 +109,7 @@ chmod 600 .env
    ```
    Expected response:
    ```json
-   {"db":"connected","status":"ok","version":"1.4.0"}
+   {"db":"connected","status":"ok","version":"1.5.0"}
    ```
 
 > **Schema Initialization & Migrations:** On first PostgreSQL initialization, `db/init.sql` is automatically executed by the `postgres:16-alpine` container (`/docker-entrypoint-initdb.d/init.sql`). On every application startup, `src/main.rs` also runs idempotent Rust schema-migration helpers (`ensure_schema` / `ensure_*_columns`), automatically adding any newly introduced tables or columns to existing databases.

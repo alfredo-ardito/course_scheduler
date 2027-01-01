@@ -5,6 +5,7 @@ use axum::{
     Extension, Json, Router,
 };
 use rust_decimal::Decimal;
+use serde::Deserialize;
 
 use crate::{
     audit,
@@ -18,6 +19,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/subjects", get(list_subjects).post(create_subject))
+        .route("/api/subjects/quick-create", post(quick_create_subject))
         .route(
             "/api/subjects/{id}",
             get(get_subject)
@@ -110,6 +112,83 @@ async fn create_subject(
         "subject",
         Some(&subject.id.to_string()),
         &format!("Created subject '{}' ({})", subject.name, subject.category),
+        None,
+        serde_json::to_value(&subject).ok(),
+        false,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(subject)))
+}
+
+#[derive(Debug, Deserialize)]
+struct QuickCreateSubjectRequest {
+    name: String,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+async fn quick_create_subject(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Extension(tr): Extension<I18n>,
+    Json(payload): Json<QuickCreateSubjectRequest>,
+) -> Result<(StatusCode, Json<Subject>), AppError> {
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest(
+            tr.t("qc.subject_name_required").to_string(),
+        ));
+    }
+    let category = match payload.category.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(c) => validate_category(c)?,
+        None => "CLASSROOM".to_string(),
+    };
+    let description = payload
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let mut tx = state.pool.begin().await?;
+
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM subjects WHERE LOWER(BTRIM(name)) = LOWER($1))",
+    )
+    .bind(name)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if exists {
+        return Err(AppError::Conflict(
+            tr.t("qc.subject_duplicate").replace("{name}", name),
+        ));
+    }
+
+    let subject = sqlx::query_as::<_, Subject>(
+        "INSERT INTO subjects (name, description, default_hours, category)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, name, description, default_hours, category",
+    )
+    .bind(name)
+    .bind(&description)
+    .bind(Decimal::ZERO)
+    .bind(&category)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    audit::log_event(
+        &mut *tx,
+        Some(&user),
+        "CREATE",
+        "subject",
+        Some(&subject.id.to_string()),
+        &format!("Quick-created subject '{}' ({})", subject.name, subject.category),
         None,
         serde_json::to_value(&subject).ok(),
         false,

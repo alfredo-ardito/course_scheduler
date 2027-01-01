@@ -1,0 +1,85 @@
+<div class="form-row">
+  <div class="field">
+    <label for="e-first">{{ tr.t("emp.first_name") }} <span aria-hidden="true">*</span></label>
+    <input id="e-first" name="first_name" type="text" required autocomplete="given-name" autofocus>
+  </div>
+  <div class="field">
+    <label for="e-last">{{ tr.t("emp.last_name") }} <span aria-hidden="true">*</span></label>
+    <input id="e-last" name="last_name" type="text" required autocomplete="family-name">
+  </div>
+</div>
+
+<fieldset>
+  <legend>{{ tr.t("emp.employment_type") }} <span aria-hidden="true">*</span></legend>
+  <div class="choice-group">
+    <label class="choice-item">
+      <input type="radio" name="employment_type" value="ESTERNO" checked>
+      <span>Esterno</span>
+    </label>
+    <label class="choice-item">
+      <input type="radio" name="employment_type" value="INTERNO">
+      <span>Interno</span>
+    </label>
+  </div>
+</fieldset>
+
+<div class="field">
+  <label for="e-role">{{ tr.t("emp.role_function") }} <span aria-hidden="true">*</span></label>
+  <input id="e-role" name="role_function" type="text" value="Docente" list="role-suggestions" required>
+  <datalist id="role-suggestions">
+    <option value="Docente"></option>
+    <option value="Docente / Orientamento"></option>
+    <option value="Tutor"></option>
+    <option value="Direzione"></option>
+    <option value="Coordinamento"></option>
+    <option value="Segreteria"></option>
+  </datalist>
+</div>
+
+<div class="field">
+  <label for="e-contract">{{ tr.t("emp.contract_role") }}</label>
+  <input id="e-contract" name="contract_role" type="text" placeholder="CCNL Formazione Professionale">
+</div>
+
+<label class="choice-item">
+  <input id="e-office" name="holds_corporate_office" type="checkbox">
+  <span>{{ tr.t("emp.holds_office") }}</span>
+</label>
+
+<fieldset>
+  <legend>{{ tr.t("emp.qualified_subjects_label") }}</legend>
+  <div class="emp-qualified-subjects-list" style="max-block-size:180px;overflow-y:auto;display:grid;gap:0.35rem;padding-block-start:0.25rem;">
+    {% for s in all_subjects %}
+    <label class="choice-item" style="align-items:flex-start;">
+      <input type="checkbox" name="subject_ids" value="{{ s.id }}">
+      <span>{{ s.name }} <small style="color:var(--text-muted);">[{{ s.category }}]</small></span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+
+<div class="field">
+  <label for="e-units">{{ tr.t("emp.assigned_units") }}</label>
+  <textarea id="e-units" name="assigned_units" rows="2"></textarea>
+</div>
+
+<div class="field">
+  <label for="e-profile">{{ tr.t("emp.profile") }}</label>
+  <textarea id="e-profile" name="profile_description" rows="2"></textarea>
+</div>
+
+<div class="form-row">
+  <div class="field">
+    <label for="e-email">{{ tr.t("common.email") }}</label>
+    <input id="e-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nome@esempio.it">
+  </div>
+  <div class="field">
+    <label for="e-phone">{{ tr.t("emp.mobile_phone") }}</label>
+    <input id="e-phone" name="phone" type="tel" autocomplete="tel" placeholder="+39 3...">
+  </div>
+</div>
+
+<div class="field">
+  <label for="e-color">{{ tr.t("emp.color") }}</label>
+  <input id="e-color" name="color_code" type="color" value="#3B82F6">
+</div>

@@ -313,12 +313,20 @@
 
       <div class="field">
         <label for="cr-room">{{ tr.t("course.default_classroom") }}</label>
-        <select id="cr-room" name="classroom_id">
-          <option value="">— {{ tr.t("common.unassigned") }} —</option>
-          {% for room in classrooms %}
-          <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} {{ tr.t("common.seats") }}){% when None %}{% endmatch %}</option>
-          {% endfor %}
-        </select>
+        <div class="qc-select-row">
+          <select id="cr-room" name="classroom_id">
+            <option value="">— {{ tr.t("common.unassigned") }} —</option>
+            {% for room in classrooms %}
+            <option value="{{ room.id }}">{{ room.name }}{% match room.capacity %}{% when Some with (cap) %} ({{ cap }} {{ tr.t("common.seats") }}){% when None %}{% endmatch %}</option>
+            {% endfor %}
+          </select>
+          <button type="button"
+                  class="btn btn-secondary qc-inline-btn"
+                  data-qc-open="classroom"
+                  data-qc-target-select="cr-room"
+                  title="{{ tr.t("qc.new_classroom_btn") }}"
+                  aria-label="{{ tr.t("qc.new_classroom_btn") }}">+</button>
+        </div>
       </div>
 
       <div class="form-row">
@@ -352,20 +360,25 @@
 
       <fieldset>
         <legend>{{ tr.t("course.assigned_subjects") }}</legend>
-        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
           <input type="search"
                  class="course-subjects-filter"
                  placeholder="{{ tr.t("course.filter_subjects_placeholder") }}"
                  aria-label="{{ tr.t("course.filter_subjects_placeholder") }}"
-                 style="flex:1;min-inline-size:150px;padding:0.32rem 0.55rem;font-size:0.84rem;">
+                 style="flex:1;min-inline-size:140px;padding:0.32rem 0.55rem;font-size:0.84rem;">
           <span class="course-subjects-count badge badge-neutral"
                 data-selected-tpl="{{ tr.t("course.subjects_selected_tpl") }}"
                 data-selected-vs-total-tpl="{{ tr.t("course.subjects_selected_vs_total_tpl") }}"
                 data-none-text="{{ tr.t("course.subjects_none_selected") }}"
                 data-hours-required-msg="{{ tr.t("course.subjects_hours_required") }}"
                 style="font-size:0.75rem;white-space:nowrap;font-variant-numeric:tabular-nums;"></span>
+          <button type="button"
+                  class="btn btn-secondary qc-pill-btn"
+                  data-qc-open="subject"
+                  data-qc-target-form="create-course-form"
+                  title="{{ tr.t("qc.new_subject_tooltip") }}">{{ tr.t("qc.new_subject_btn") }}</button>
         </div>
-        <div style="max-block-size:210px;overflow-y:auto;display:grid;gap:0.2rem;padding-block-start:0.35rem;margin-block-start:0.4rem;border-top:1px solid var(--border);">
+        <div class="course-subjects-list" style="max-block-size:210px;overflow-y:auto;display:grid;gap:0.2rem;padding-block-start:0.35rem;margin-block-start:0.4rem;border-top:1px solid var(--border);">
           {% for s in all_subjects %}
           <div class="course-subj-row" data-search="{{ s.name|lower }} {{ s.category|lower }}">
             <label class="course-subj-label">

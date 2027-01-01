@@ -58,27 +58,51 @@
 
       <div class="field">
         <label for="sched-subject">{{ tr.t("cal.subject_module") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-subject" name="subject_id" required>
-          <option value="">{{ tr.t("cal.select_subject") }}</option>
-          {% for s in modal_subjects %}
-          <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
-          {% endfor %}
-        </select>
+        <div class="qc-select-row">
+          <select id="sched-subject" name="subject_id" required>
+            <option value="">{{ tr.t("cal.select_subject") }}</option>
+            {% for s in modal_subjects %}
+            <option value="{{ s.id }}">{{ s.name }} [{{ s.category }}]</option>
+            {% endfor %}
+          </select>
+          <button type="button"
+                  class="btn btn-secondary qc-inline-btn"
+                  data-qc-open="subject"
+                  data-qc-target-select="sched-subject"
+                  title="{{ tr.t("qc.new_subject_btn") }}"
+                  aria-label="{{ tr.t("qc.new_subject_btn") }}">+</button>
+        </div>
       </div>
 
       <div class="field">
         <label for="sched-employee">{{ tr.t("cal.employee_live") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-employee" name="employee_id" required>
-          <option value="">{{ tr.t("common.loading") }}</option>
-        </select>
+        <div class="qc-select-row">
+          <select id="sched-employee" name="employee_id" required>
+            <option value="">{{ tr.t("common.loading") }}</option>
+          </select>
+          <button type="button"
+                  class="btn btn-secondary qc-inline-btn"
+                  data-qc-open="teacher"
+                  data-qc-target-select="sched-employee"
+                  title="{{ tr.t("qc.new_teacher_btn") }}"
+                  aria-label="{{ tr.t("qc.new_teacher_btn") }}">+</button>
+        </div>
         <span id="employee-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
       </div>
 
       <div class="field">
         <label for="sched-classroom">{{ tr.t("cal.classroom_live") }} <span aria-hidden="true">*</span></label>
-        <select id="sched-classroom" name="classroom_id" required>
-          <option value="">{{ tr.t("common.loading") }}</option>
-        </select>
+        <div class="qc-select-row">
+          <select id="sched-classroom" name="classroom_id" required>
+            <option value="">{{ tr.t("common.loading") }}</option>
+          </select>
+          <button type="button"
+                  class="btn btn-secondary qc-inline-btn"
+                  data-qc-open="classroom"
+                  data-qc-target-select="sched-classroom"
+                  title="{{ tr.t("qc.new_classroom_btn") }}"
+                  aria-label="{{ tr.t("qc.new_classroom_btn") }}">+</button>
+        </div>
         <span id="room-avail-hint" style="font-size:0.78rem;color:var(--text-muted);"></span>
       </div>
 

@@ -146,13 +146,14 @@ pub struct CreateEmployee {
     pub phone: Option<String>,
     pub color_code: Option<String>,
     pub employment_type: Option<String>,
+    #[serde(default, alias = "role")]
     pub role_function: Option<String>,
     pub contract_role: Option<String>,
     #[serde(default)]
     pub holds_corporate_office: bool,
     pub profile_description: Option<String>,
     pub assigned_units: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "qualified_subject_ids")]
     pub subject_ids: Vec<i64>,
 }
 

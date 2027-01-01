@@ -853,6 +853,49 @@
     subjects: new Set((opt.dataset.subjects || '').split(',').filter(Boolean))
   }));
 
+  window.__qcOnTeacherCreated = function qcOnTeacherCreated(emp, targetSelectId) {
+    if (!emp || !emp.id) return false;
+    const strId = String(emp.id);
+    const displayName = emp.display_name || `${emp.first_name || ''} ${emp.last_name || ''}`.trim();
+    const qualSubjects = new Set((emp.qualified_subject_ids || []).map(String));
+    const existing = bulkEmployeesData.find((e) => String(e.id) === strId);
+    if (existing) {
+      existing.name = displayName;
+      existing.role = emp.role_function || '';
+      existing.subjects = qualSubjects;
+    } else {
+      bulkEmployeesData.push({
+        id: strId,
+        name: displayName,
+        role: emp.role_function || '',
+        subjects: qualSubjects
+      });
+    }
+    if (typeof renderBulkEmployeesForSubject === 'function') {
+      renderBulkEmployeesForSubject();
+    }
+    if (targetSelectId === 're-to-emp' && reToEmpSelect) {
+      if (typeof renderReplaceToEmployeeOptions === 'function') {
+        renderReplaceToEmployeeOptions();
+      }
+      // If "Only show qualified teachers" hid the newly created teacher, uncheck it so they can be selected
+      const hasOption = [...reToEmpSelect.options].some((o) => String(o.value) === strId && !o.disabled);
+      if (!hasOption && reOnlyQualifiedCb && reOnlyQualifiedCb.checked) {
+        reOnlyQualifiedCb.checked = false;
+        if (typeof renderReplaceToEmployeeOptions === 'function') {
+          renderReplaceToEmployeeOptions();
+        }
+      }
+      reToEmpSelect.value = strId;
+      reToEmpSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    if (typeof renderReplaceToEmployeeOptions === 'function') {
+      renderReplaceToEmployeeOptions();
+    }
+    return false;
+  };
+
   function renderBulkEmployeesForSubject() {
     if (!bulkSubjectSelect || !bulkEmployeeSelect) return;
     const selectedOpt = bulkSubjectSelect.selectedOptions[0];
